@@ -47,10 +47,17 @@ on public.conversations
 for each row
 execute function billing.check_product_limit();
 
--- Update conversation usage after insert or delete
-create trigger update_billing_conversation_usage
+-- Update conversation usage after insert or delete, at commit. Conversations
+-- are created by the message insert trigger, mid-statement: counted there, a
+-- batch would hold the organization's usage rows until it ends, and a
+-- concurrent batch creating one of the same conversations deadlocks with it
+-- (one counter row for every conversation, so key order can't help). At
+-- commit every row lock is already taken. No plan caps conversations; a cap
+-- would see the count as of the transaction's start.
+create constraint trigger update_billing_conversation_usage
 after insert or delete
 on public.conversations
+deferrable initially deferred
 for each row
 execute function billing.update_product_usage();
 
