@@ -82,6 +82,23 @@ function collectOrgAddresses(payload: MetaWebhookPayload): Array<string> {
   return Array.from(addresses);
 }
 
+// Concurrent batches lock the same rows: a history import arrives as parallel
+// chunks, and a message for a new contact creates its conversation from the
+// insert trigger. Taken in key order, one batch waits for the other instead of
+// the two deadlocking.
+function byKey<T>(key: (row: T) => string) {
+  return (a: T, b: T) => {
+    const [ka, kb] = [key(a), key(b)];
+    return ka < kb ? -1 : ka > kb ? 1 : 0;
+  };
+}
+
+const byMessageKey = byKey<MessageInsert>((m) =>
+  `${m.organization_id}|${m.organization_address}|${
+    m.conversation_address ?? ""
+  }|${m.external_id ?? ""}`
+);
+
 Deno.serve(async (request) => {
   switch (request.method) {
     case "GET":
@@ -1160,6 +1177,10 @@ async function processMessage(request: Request): Promise<Response> {
           ca,
         ]),
       ).values(),
+    ).sort(
+      byKey<ContactAddressInsert>((ca) =>
+        `${ca.organization_id}|${ca.organization_address}|${ca.service}|${ca.address}`
+      ),
     );
 
     const { error: contactsError } = await client
@@ -1205,7 +1226,7 @@ async function processMessage(request: Request): Promise<Response> {
 
     const { error } = await client
       .from("messages")
-      .upsert(rows, { onConflict: "external_id" });
+      .upsert(rows.toSorted(byMessageKey), { onConflict: "external_id" });
 
     if (error) {
       log.error(`Failed to upsert ${label}`, {
