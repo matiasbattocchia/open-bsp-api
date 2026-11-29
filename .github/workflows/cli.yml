@@ -1,0 +1,33 @@
+name: CLI
+
+# Publishes @openbsp/cli to npm on a cli-v<version> tag (cli-v0.1.0), with a
+# provenance attestation. With the NPM_TOKEN secret (a granular token that may
+# publish to @openbsp, bypassing 2FA) npm publishes with it; without it, through
+# npm's trusted publishing.
+on:
+  push:
+    tags: ["cli-v*"]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: The tag is the package's version
+        run: test "cli-v$(node -p 'require("./cli/package.json").version')" = "$GITHUB_REF_NAME"
+      - run: cd plugin && deno task bundle:cli && node ../cli/openbsp.mjs --version
+      - name: Publish
+        run: |
+          [ -n "$NPM_TOKEN" ] && npm config set //registry.npmjs.org/:_authToken "$NPM_TOKEN"
+          cd cli && npx -y npm@11 publish --access public --provenance
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}

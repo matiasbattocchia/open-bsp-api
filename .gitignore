@@ -16,6 +16,9 @@ supabase/.temp
 node_modules
 package.json
 package-lock.json
+# The CLI's npm package: built from plugin/cli.ts when published.
+!cli/package.json
+cli/openbsp.mjs
 
 mise.toml
 

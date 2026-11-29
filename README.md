@@ -205,6 +205,20 @@ asks you, one question at a time in the terminal, about Google or GitHub sign-in
 connecting accounts and how often it checks. No visit to the web app is needed.
 See [`plugin/README.md`](plugin/README.md) for full documentation.
 
+## CLI
+
+The same from any terminal, script or agent with a shell, without Claude Code:
+
+```bash
+npx @openbsp/cli login
+openbsp inbox
+openbsp reply <conversation> "Sí, nos queda uno."
+openbsp api "/rest/v1/conversations?select=id,name&limit=5"
+```
+
+It signs in in the browser, or takes an organization's API key in
+`OPENBSP_API_KEY`. See [`cli/README.md`](cli/README.md).
+
 ## Description
 
 OpenBSP API is a multi-tenant platform that connects to the official WhatsApp

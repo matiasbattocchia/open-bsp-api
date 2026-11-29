@@ -109,6 +109,6 @@ export type OutgoingMessageInsert = {
   organization_address: string;
   conversation_address: string;
   sender_address: null;
-  agent_id: string;
+  agent_id: string | null; // none: sent with an API key
   content: MessageContent;
 };

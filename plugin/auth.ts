@@ -188,7 +188,7 @@ export async function startLogin(
           });
         }
         return new Response(
-          "<html><body><h2>Signed in!</h2><p>You can close this tab and return to Claude Code.</p></body></html>",
+          "<html><body><h2>Signed in!</h2><p>You can close this tab.</p></body></html>",
           { headers: { "content-type": "text/html" } },
         );
       }

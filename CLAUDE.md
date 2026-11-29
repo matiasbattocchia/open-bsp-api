@@ -30,6 +30,12 @@ rebundle too, and they must use neither Node nor Deno APIs. The task bundles
 with a pinned deno through npx (each deno version bundles a little differently),
 so it needs Node and gives the same output whatever deno you have.
 
+**The CLI, npm's `@openbsp/cli`, is `plugin/cli.ts`** on the plugin's modules
+(what both do is in `plugin/core.ts`). `deno task bundle:cli` builds
+`cli/openbsp.mjs`, which is not committed: the CLI workflow publishes it when a
+`cli-v<version>` tag matching `cli/package.json` is pushed, with the `NPM_TOKEN`
+secret (a granular token: the npm account has no 2FA).
+
 **`plugin/hooks/register.ts` is a Claude Code mod, not part of the bundle.**
 Claude Code loads it as it is (no Node: everything outside goes through `$`),
 and its types come with Claude Code, so `deno check` skips `hooks/` (hence

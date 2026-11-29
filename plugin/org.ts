@@ -24,7 +24,7 @@ export {
 export type Org = {
   orgId: string;
   orgName: string;
-  agentId: string; // the signed-in user in this org; replies are theirs
+  agentId?: string; // the signed-in user in this org, whose replies are theirs; none with an API key
   role: Role;
 };
 

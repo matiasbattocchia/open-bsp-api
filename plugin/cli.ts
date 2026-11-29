@@ -1,0 +1,457 @@
+#!/usr/bin/env node
+/**
+ * The OpenBSP CLI: the plugin's tools as commands, for people and for agents
+ * with a shell. Published to npm as @openbsp/cli (cli/package.json), bundled
+ * from here by `deno task bundle:cli`.
+ *
+ * It signs in like the plugin (a browser sign-in, the session kept in
+ * ~/.openbsp), or with OPENBSP_API_KEY, an organization's API key. Whoever
+ * runs a command is the one who approves it: nothing asks first.
+ */
+
+import { parseArgs } from "node:util";
+import process from "node:process";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import pkg from "../cli/package.json" with { type: "json" };
+import {
+  clearSavedSession,
+  createSupabaseClient,
+  type Provider,
+  PROVIDERS,
+  restoreSession,
+  startLogin,
+} from "./auth.ts";
+import { loadConfig, STATE_DIR, updateConfig } from "./config.ts";
+import { ALLOWED_PATH_PREFIXES, request } from "./api.ts";
+import { readInbox } from "./inbox.ts";
+import {
+  acceptInvitation,
+  createOrg,
+  listInvitations,
+  listOrgs,
+  type Org,
+  resolveAccounts,
+  type Role,
+} from "./org.ts";
+import { describeSession, sendReply } from "./core.ts";
+import { API_REFERENCE } from "../supabase/functions/_shared/api_reference.ts";
+
+const HELP =
+  `openbsp ${pkg.version}: read and answer WhatsApp, Instagram, TikTok and
+Slack messages, and reach the whole OpenBSP API.
+
+Usage:
+  openbsp login [--github]          Sign in in the browser (Google, or GitHub)
+  openbsp logout                    Sign out on this computer
+  openbsp status                    Who is signed in, the organization, its accounts
+
+  openbsp orgs                      Your organizations and invitations
+  openbsp orgs use <id|name>        Work in another organization
+  openbsp orgs create <name>        Create one, and work in it
+  openbsp orgs join [invitation]    Accept an invitation, and work in it
+
+  openbsp inbox [--since <when>]    What people wrote since the last check
+  openbsp inbox <conversation>      One conversation, opened
+  openbsp reply <conversation> [text] [--reply-to <message>]
+                                    Send a text (no text: read from stdin)
+
+  openbsp api [method] <path> [--data <json|@file|->] [-H "Name: value"]
+                                    Call the API: GET (default), POST, PATCH,
+                                    PUT, DELETE on /rest/v1/ or /functions/v1/
+  openbsp docs                      The API reference
+
+Options:
+  --since <when>   A time (2026-11-28T10:00:00Z) or an age (30m, 2h, 1d);
+                   reading from it leaves the last check's place alone
+  --json           status and orgs as JSON
+  -h, --help       This help
+  -v, --version    The version
+
+Environment:
+  OPENBSP_API_KEY  An organization's API key, instead of signing in
+  SUPABASE_URL, SUPABASE_ANON_KEY   Another OpenBSP backend
+
+State (sign-in, organization, the inbox's place): ${STATE_DIR}`;
+
+// ── Signing in ──────────────────────────────────────────────────────────
+
+class UsageError extends Error {}
+
+type Session = {
+  supabase: SupabaseClient;
+  /** Who is signed in; an API key's name with a key. */
+  user: string;
+  /** With an API key, its organization; else chosen on demand. */
+  org?: Org;
+  apiKey?: string;
+};
+
+async function signedIn(): Promise<Session> {
+  const apiKey = process.env.OPENBSP_API_KEY;
+
+  if (apiKey) {
+    const { supabaseUrl, supabaseAnonKey } = loadConfig();
+    // The key goes in its own header; RLS resolves the organization from it.
+    const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { "api-key": apiKey } },
+    });
+    const { data: key } = await supabase
+      .from("api_keys")
+      .select("name, organization_id, role, organizations(name)")
+      .eq("key", apiKey)
+      .maybeSingle()
+      .throwOnError();
+    if (!key) throw new Error("OPENBSP_API_KEY is not a key OpenBSP knows");
+
+    const orgName = (key.organizations as unknown as { name?: string } | null)
+      ?.name;
+    return {
+      supabase,
+      user: `the API key ${key.name}`,
+      org: {
+        orgId: key.organization_id,
+        orgName: orgName ?? key.organization_id,
+        role: key.role as Role,
+      },
+      apiKey,
+    };
+  }
+
+  const supabase = createSupabaseClient();
+  const user = await restoreSession(supabase);
+  if (!user) {
+    throw new Error(
+      "not signed in: run `openbsp login`, or set OPENBSP_API_KEY",
+    );
+  }
+  return { supabase, user };
+}
+
+/** The organization to work in: the one chosen with `orgs use`, else the first. */
+async function workingOrg(session: Session): Promise<Org> {
+  if (session.org) return session.org;
+
+  const orgs = await listOrgs(session.supabase);
+  if (orgs.length === 0) {
+    throw new Error(
+      "no organization yet: `openbsp orgs create <name>`, or `openbsp orgs join` an invitation",
+    );
+  }
+
+  const { orgId } = loadConfig();
+  const org = orgId ? orgs.find((o) => o.orgId === orgId) : orgs[0];
+  if (!org) {
+    throw new Error(
+      `the organization ${orgId} is gone: \`openbsp orgs use\` another`,
+    );
+  }
+  return session.org = org;
+}
+
+async function login(provider: Provider): Promise<void> {
+  const supabase = createSupabaseClient();
+  const pending = await startLogin(supabase, provider);
+  process.once("SIGINT", () => pending.cancel());
+
+  console.error(
+    `Sign in with ${
+      PROVIDERS[provider]
+    } in your browser. If it didn't open, visit:\n\n  ${pending.url}\n`,
+  );
+  const user = await pending.session;
+  console.log(`Signed in as ${user}.`);
+
+  const orgs = await listOrgs(supabase);
+  console.log(
+    orgs.length
+      ? `Organizations: ${orgs.map((o) => o.orgName).join(", ")}.`
+      : "No organization yet: `openbsp orgs create <name>`, or `openbsp orgs join` an invitation.",
+  );
+}
+
+async function logout(): Promise<void> {
+  const supabase = createSupabaseClient();
+  if (await restoreSession(supabase)) {
+    await supabase.auth.signOut({ scope: "local" }).catch(() => {});
+  }
+  clearSavedSession();
+  console.log("Signed out.");
+}
+
+// ── Organizations ───────────────────────────────────────────────────────
+
+async function status(json: boolean): Promise<void> {
+  const session = await signedIn();
+  const org = await workingOrg(session).catch(() => null);
+  const accounts = org
+    ? await resolveAccounts(session.supabase, org.orgId)
+    : new Map();
+
+  if (json) {
+    return print({
+      user: session.user,
+      organization: org && { id: org.orgId, name: org.orgName, role: org.role },
+      accounts: [...accounts].map(([address, a]) => ({ address, ...a })),
+    });
+  }
+  console.log(describeSession(session.user, org, accounts).join("\n"));
+}
+
+async function orgs(args: string[], json: boolean): Promise<void> {
+  const session = await signedIn();
+  if (session.org) {
+    throw new Error("an API key is for one organization: sign in to choose");
+  }
+  const { supabase } = session;
+  const [sub, ...rest] = args;
+
+  if (!sub) {
+    const list = await listOrgs(supabase);
+    const invitations = await listInvitations(supabase);
+    const current = list.length ? await workingOrg(session) : undefined;
+    if (json) {
+      return print({
+        organizations: list.map((o) => ({
+          id: o.orgId,
+          name: o.orgName,
+          role: o.role,
+          current: o.orgId === current?.orgId,
+        })),
+        invitations,
+      });
+    }
+    for (const o of list) {
+      const mark = o.orgId === current?.orgId ? "*" : " ";
+      console.log(`${mark} ${o.orgName}  ${o.role}  ${o.orgId}`);
+    }
+    if (!list.length) console.log("No organization yet.");
+    for (const i of invitations) {
+      console.log(
+        `  invited to ${i.organization_name ?? i.organization_id} as ${i.role}${
+          i.invited_by_name ? ` by ${i.invited_by_name}` : ""
+        }: \`openbsp orgs join ${i.id}\``,
+      );
+    }
+    return;
+  }
+
+  if (sub === "use") {
+    const wanted = rest.join(" ").trim();
+    if (!wanted) throw new UsageError("orgs use <id|name>");
+    const list = await listOrgs(supabase);
+    const org = list.find((o) => o.orgId === wanted) ??
+      list.find((o) => o.orgName.toLowerCase() === wanted.toLowerCase());
+    if (!org) {
+      throw new Error(
+        `no organization ${wanted}; yours: ${
+          list.map((o) => o.orgName).join(", ") || "none"
+        }`,
+      );
+    }
+    updateConfig({ orgId: org.orgId });
+    console.log(`Working in ${org.orgName}.`);
+    return;
+  }
+
+  if (sub === "create") {
+    const name = rest.join(" ").trim();
+    if (!name) throw new UsageError("orgs create <name>");
+    updateConfig({ orgId: await createOrg(supabase, name) });
+    console.log(`Created ${name}, and working in it.`);
+    return;
+  }
+
+  if (sub === "join") {
+    const invitations = await listInvitations(supabase);
+    const invitation = rest[0]
+      ? invitations.find((i) => i.id === rest[0])
+      : invitations.length === 1
+      ? invitations[0]
+      : undefined;
+    if (!invitation) {
+      throw new Error(
+        invitations.length
+          ? "say which: `openbsp orgs` lists the invitations"
+          : "no invitation waiting for you",
+      );
+    }
+    updateConfig({ orgId: await acceptInvitation(supabase, invitation) });
+    console.log(
+      `Joined ${
+        invitation.organization_name ?? invitation.organization_id
+      }, and working in it.`,
+    );
+    return;
+  }
+
+  throw new UsageError(`orgs ${sub}`);
+}
+
+// ── Messages ────────────────────────────────────────────────────────────
+
+/** An age (30m, 2h, 1d) or a time, as an ISO timestamp. */
+function since(value: string): string {
+  const age = value.match(/^(\d+)([mhd])$/);
+  if (age) {
+    const unit = { m: 60_000, h: 3_600_000, d: 86_400_000 }[age[2]]!;
+    return new Date(Date.now() - Number(age[1]) * unit).toISOString();
+  }
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) {
+    throw new UsageError(`--since ${value}: a time, or an age like 2h`);
+  }
+  return new Date(time).toISOString();
+}
+
+async function inbox(args: string[], from?: string): Promise<void> {
+  const session = await signedIn();
+  const org = await workingOrg(session);
+  const accounts = await resolveAccounts(session.supabase, org.orgId);
+  console.log(
+    await readInbox(session.supabase, org, accounts, args[0], {
+      since: from && since(from),
+      notes: [],
+    }),
+  );
+}
+
+async function reply(args: string[], replyTo?: string): Promise<void> {
+  const [conversationId, ...words] = args;
+  if (!conversationId) throw new UsageError("reply <conversation> [text]");
+
+  const text = words.length ? words.join(" ") : await stdin();
+  if (!text.trim()) throw new UsageError("reply: no text to send");
+
+  const session = await signedIn();
+  const service = await sendReply(
+    session.supabase,
+    await workingOrg(session),
+    { conversationId, text, replyTo },
+  );
+  console.log(`Queued on ${service}.`);
+}
+
+/** What was piped in, without its last line break. */
+async function stdin(): Promise<string> {
+  if (process.stdin.isTTY) return "";
+  const chunks: Buffer[] = [];
+  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
+  return Buffer.concat(chunks).toString("utf8").replace(/\r?\n$/, "");
+}
+
+// ── API ─────────────────────────────────────────────────────────────────
+
+const METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+
+async function api(
+  args: string[],
+  data: string | undefined,
+  headerLines: string[],
+): Promise<void> {
+  const [method, path] = args[0]?.startsWith("/")
+    ? ["GET", args[0]]
+    : [args[0]?.toUpperCase(), args[1]];
+
+  if (!method || !METHODS.includes(method) || !path) {
+    throw new UsageError("api [method] <path>");
+  }
+  if (!ALLOWED_PATH_PREFIXES.some((p) => path.startsWith(p))) {
+    throw new UsageError(
+      `the path starts with ${ALLOWED_PATH_PREFIXES.join(" or ")}`,
+    );
+  }
+
+  const headers: Record<string, string> = {};
+  for (const line of headerLines) {
+    const at = line.indexOf(":");
+    if (at < 1) throw new UsageError(`-H ${line}: "Name: value"`);
+    headers[line.slice(0, at).trim()] = line.slice(at + 1).trim();
+  }
+
+  const raw = data === "-"
+    ? await stdin()
+    : data?.startsWith("@")
+    ? (await import("node:fs")).readFileSync(data.slice(1), "utf8")
+    : data;
+  let body: unknown;
+  try {
+    body = raw === undefined ? undefined : JSON.parse(raw);
+  } catch {
+    throw new UsageError("--data is not JSON");
+  }
+
+  const session = await signedIn();
+  // The database takes an API key in its own header; the functions, as the
+  // bearer.
+  if (session.apiKey) {
+    if (path.startsWith("/functions/v1/")) {
+      headers["Authorization"] = `Bearer ${session.apiKey}`;
+    } else headers["api-key"] = session.apiKey;
+  }
+  const res = await request(session.supabase, method, path, body, headers);
+
+  if (!res.ok) {
+    console.error(JSON.stringify({ status: res.status, error: res.data }));
+    process.exitCode = 1;
+    return;
+  }
+  print(res.data);
+}
+
+// ── Main ────────────────────────────────────────────────────────────────
+
+function print(value: unknown): void {
+  console.log(JSON.stringify(value, null, 2));
+}
+
+async function main(): Promise<void> {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      github: { type: "boolean" },
+      since: { type: "string" },
+      "reply-to": { type: "string" },
+      data: { type: "string", short: "d" },
+      header: { type: "string", short: "H", multiple: true },
+      json: { type: "boolean" },
+      help: { type: "boolean", short: "h" },
+      version: { type: "boolean", short: "v" },
+    },
+  });
+  const [command, ...args] = positionals;
+
+  if (values.version) return console.log(pkg.version);
+  if (values.help || !command) return console.log(HELP);
+
+  switch (command) {
+    case "login":
+      return await login(values.github ? "github" : "google");
+    case "logout":
+      return await logout();
+    case "status":
+      return await status(values.json ?? false);
+    case "orgs":
+      return await orgs(args, values.json ?? false);
+    case "inbox":
+      return await inbox(args, values.since);
+    case "reply":
+      return await reply(args, values["reply-to"]);
+    case "api":
+      return await api(args, values.data, values.header ?? []);
+    case "docs":
+      return console.log(API_REFERENCE);
+    default:
+      throw new UsageError(`no command ${command}`);
+  }
+}
+
+main().catch((error) => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(
+    error instanceof UsageError
+      ? `openbsp: ${message} (openbsp --help)`
+      : `openbsp: ${message}`,
+  );
+  process.exitCode = error instanceof UsageError ? 2 : 1;
+});

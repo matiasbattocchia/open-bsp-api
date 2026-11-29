@@ -1,0 +1,56 @@
+# @openbsp/cli
+
+Read and answer your WhatsApp, Instagram, TikTok and Slack messages, and reach
+the whole [OpenBSP](https://openbsp.dev) API, from the terminal: for you, your
+scripts, and any agent with a shell.
+
+```bash
+npx @openbsp/cli login        # or: npm install -g @openbsp/cli
+openbsp inbox                 # what people wrote since the last check
+openbsp reply <conversation> "Sí, nos queda uno."
+```
+
+## Signing in
+
+`openbsp login` signs in with Google in your browser (`--github` for GitHub); a
+first sign-in creates your account. The session stays in `~/.openbsp`.
+
+On a server or in CI, set `OPENBSP_API_KEY` to an organization's API key
+(OpenBSP > Settings > API Keys) instead. A reply sent with a key goes out as the
+organization rather than as a member.
+
+## Commands
+
+| Command                                         | What it does                                                |
+| ----------------------------------------------- | ----------------------------------------------------------- |
+| `openbsp status [--json]`                       | Who is signed in, the organization, its connected accounts  |
+| `openbsp orgs [--json]`                         | Your organizations and the invitations waiting for you      |
+| `openbsp orgs use <id\|name>`                   | Work in another organization                                |
+| `openbsp orgs create <name>`                    | Create one                                                  |
+| `openbsp orgs join [invitation]`                | Accept an invitation                                        |
+| `openbsp inbox [--since 2h]`                    | What people wrote since the last check                      |
+| `openbsp inbox <conversation>`                  | One conversation, opened                                    |
+| `openbsp reply <conversation> [text]`           | Send a text; without one, it reads stdin                    |
+| `openbsp api [method] <path> [-d json] [-H ..]` | Call the API: `/rest/v1/…` (PostgREST) or `/functions/v1/…` |
+| `openbsp docs`                                  | The API reference                                           |
+
+`--since` reads from a time or an age without moving the inbox's place, so the
+next plain `openbsp inbox` still has everything new. `--reply-to <message>`
+answers a given message: a thread on Slack, a quote elsewhere, a public answer
+to an Instagram or TikTok comment.
+
+`api` prints the response as JSON and exits 1 on an error status, with the error
+on stderr. `-d` takes JSON, `@file` or `-` (stdin):
+
+```bash
+openbsp api "/rest/v1/conversations?select=id,name,service&limit=5"
+openbsp api post /rest/v1/rpc/text_limit -d '{"service":"instagram","type":"text"}'
+```
+
+Nothing asks before sending: whoever runs the command approves it. To have
+Claude ask you before each answer goes out, use the
+[Claude Code plugin](https://github.com/matiasbattocchia/open-bsp-api/tree/main/plugin)
+instead.
+
+`SUPABASE_URL` and `SUPABASE_ANON_KEY` point it at another OpenBSP backend, such
+as a local one.

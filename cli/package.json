@@ -1,0 +1,32 @@
+{
+  "name": "@openbsp/cli",
+  "version": "0.1.0",
+  "description": "Read and answer WhatsApp, Instagram, TikTok and Slack messages, and reach the whole OpenBSP API, from the terminal.",
+  "keywords": [
+    "whatsapp",
+    "instagram",
+    "tiktok",
+    "slack",
+    "cli",
+    "openbsp"
+  ],
+  "homepage": "https://openbsp.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/matiasbattocchia/open-bsp-api.git",
+    "directory": "cli"
+  },
+  "bugs": "https://github.com/matiasbattocchia/open-bsp-api/issues",
+  "license": "Unlicense",
+  "author": "Matías Battocchia (https://github.com/matiasbattocchia)",
+  "type": "module",
+  "bin": {
+    "openbsp": "openbsp.mjs"
+  },
+  "files": [
+    "openbsp.mjs"
+  ],
+  "engines": {
+    "node": ">=20"
+  }
+}

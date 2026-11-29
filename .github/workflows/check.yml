@@ -19,6 +19,8 @@ jobs:
       - run: cd plugin && deno lint && deno check *.ts
       # The plugin runs on Node from plugin/dist, committed with the sources.
       - run: cd plugin && deno task bundle && git diff --exit-code dist
+      # The CLI (npm's @openbsp/cli) bundles from plugin/cli.ts when published.
+      - run: cd plugin && deno task bundle:cli && node ../cli/openbsp.mjs --version
       # The example types against the schema and takes supabase-js from the functions.
       - run: cd examples && deno lint && deno check *.ts && deno test
       - name: Plugin starts on Node

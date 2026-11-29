@@ -6,7 +6,8 @@
     "strict": true
   },
   "tasks": {
-    "bundle": "npx -y deno@2.9.6 bundle --platform deno --minify --quiet -o dist/server.mjs server.ts"
+    "bundle": "npx -y deno@2.9.6 bundle --platform deno --minify --quiet -o dist/server.mjs server.ts",
+    "bundle:cli": "npx -y deno@2.9.6 bundle --platform deno --minify --quiet -o ../cli/openbsp.mjs cli.ts"
   },
   "fmt": {
     "lineWidth": 80,

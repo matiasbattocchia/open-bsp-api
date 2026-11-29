@@ -35,12 +35,20 @@ function saveCursor(cursor: Cursor): void {
   });
 }
 
+export type InboxOptions = {
+  /** Read what came after this time instead; the place stays. */
+  since?: string;
+  /** Lines it ends with; absent, the permission mode's. */
+  notes?: string[];
+};
+
 /** What arrived since the last check; or one conversation, opened. */
 export async function readInbox(
   supabase: SupabaseClient,
   org: Org,
   accounts: Accounts,
   conversationId?: string,
+  options: InboxOptions = {},
 ): Promise<string> {
   const reader = { orgId: org.orgId, agentId: org.agentId, accounts };
   if (conversationId) {
@@ -50,10 +58,10 @@ export async function readInbox(
   const cursor = readCursor();
   const note = modeNote();
   const { text, cursor: next } = await read(supabase, reader, {
-    since: cursor[org.orgId] ??
+    since: options.since ?? cursor[org.orgId] ??
       new Date(Date.now() - FIRST_LOOK_BACK_MS).toISOString(),
-    notes: note ? [note] : [],
+    notes: options.notes ?? (note ? [note] : []),
   });
-  if (next) saveCursor({ ...cursor, [org.orgId]: next });
+  if (next && !options.since) saveCursor({ ...cursor, [org.orgId]: next });
   return text;
 }
