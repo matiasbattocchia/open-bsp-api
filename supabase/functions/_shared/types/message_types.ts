@@ -327,8 +327,85 @@ export type CommentPart =
  * `url` is the post's permalink.
  */
 export type PostPart =
-  & DataPart<"post", { story?: boolean; url?: string; thumbnail?: string }>
+  & DataPart<"post", {
+    story?: boolean;
+    url?: string;
+    thumbnail?: string;
+    options?: PostOptions;
+  }>
   & { file?: FilePart["file"]; text?: string };
+
+/**
+ * How the service publishes a post, in its API's own words: OpenBSP offers
+ * what the API takes, nothing more (editing the medium — a frame, a trim, the
+ * sound — is the client's). The publication's service decides which apply; one
+ * it doesn't take is refused (POST_OPTIONS). Values go out as given, and the
+ * service judges them.
+ *
+ * Instagram (POST /{ig-user-id}/media): `collaborators` (up to 3 usernames; not
+ * on stories), `user_tags` (usernames, at x/y on an image), `alt_text`
+ * (images), `share_to_feed` (reels), `is_ai_generated`, a reel's cover —
+ * `thumb_offset` (a frame, in ms) or `cover_url` (an image) — and
+ * `comment_enabled: false`, set right after publishing.
+ *
+ * TikTok (/business/video/publish/, /business/photo/publish/):
+ * `disable_comment`, `disable_duet`, `disable_stitch` (within what the account
+ * allows), `is_brand_organic` ("Promotional content"), `is_branded_content`
+ * ("Paid partnership"), `is_ai_generated`, the cover — `thumbnail_offset` (ms)
+ * or `custom_thumbnail_url` — and a photo post's `title`.
+ */
+export type PostOptions = {
+  collaborators?: string[];
+  user_tags?: { username: string; x?: number; y?: number }[];
+  alt_text?: string;
+  share_to_feed?: boolean;
+  is_ai_generated?: boolean;
+  thumb_offset?: number;
+  cover_url?: string;
+  comment_enabled?: boolean;
+  disable_comment?: boolean;
+  disable_duet?: boolean;
+  disable_stitch?: boolean;
+  is_brand_organic?: boolean;
+  is_branded_content?: boolean;
+  thumbnail_offset?: number;
+  custom_thumbnail_url?: string;
+  title?: string;
+};
+
+/** The publish options each service's API takes (see PostOptions). */
+export const POST_OPTIONS: Record<string, readonly (keyof PostOptions)[]> = {
+  instagram: [
+    "collaborators",
+    "user_tags",
+    "alt_text",
+    "share_to_feed",
+    "is_ai_generated",
+    "thumb_offset",
+    "cover_url",
+    "comment_enabled",
+  ],
+  tiktok: [
+    "disable_comment",
+    "disable_duet",
+    "disable_stitch",
+    "is_brand_organic",
+    "is_branded_content",
+    "is_ai_generated",
+    "thumbnail_offset",
+    "custom_thumbnail_url",
+    "title",
+  ],
+};
+
+/** The options a service's API doesn't take, of those given. */
+export function foreignPostOptions(
+  service: string,
+  options: object | undefined,
+): string[] {
+  const taken: readonly string[] = POST_OPTIONS[service] ?? [];
+  return Object.keys(options ?? {}).filter((key) => !taken.includes(key));
+}
 
 // Multi-part messages
 

@@ -8,7 +8,12 @@ import {
   releasePost,
   saveContainer,
 } from "../_shared/publish.ts";
-import type { MessageRow, PostPart } from "../_shared/supabase.ts";
+import {
+  foreignPostOptions,
+  type MessageRow,
+  type PostOptions,
+  type PostPart,
+} from "../_shared/supabase.ts";
 import { tiktokApi } from "../_shared/tiktok.ts";
 
 /**
@@ -133,22 +138,80 @@ async function startPublishing(
 
   const url = await resolveAppMediaUrl(client, uri);
 
+  // As TikTok's API names them; it judges the values (comments off where the
+  // account allows them).
+  const options = content.data?.options ?? {};
+  const foreign = foreignPostOptions("tiktok", options);
+  if (foreign.length) {
+    throw new PublishError(
+      `TikTok takes no ${foreign.join(", ")} when publishing`,
+    );
+  }
+
+  const given = (keys: readonly (keyof PostOptions)[]) =>
+    Object.fromEntries(
+      keys.flatMap((key) =>
+        options[key] === undefined ? [] : [[key, options[key]]]
+      ),
+    );
+
   const post_info = {
     ...(content.text && { caption: content.text }),
     // Required: whether the post promotes the account's own business, which
-    // would label it "Promotional content". Not stated in a post, so not.
+    // would label it "Promotional content". Unsaid, it doesn't.
     is_brand_organic: false,
+    ...given([
+      "is_brand_organic",
+      "is_branded_content",
+      "is_ai_generated",
+      "disable_comment",
+    ]),
+  };
+
+  // Each kind of post takes its own: a video, a cover and duets and stitches;
+  // a photo, a title.
+  const only = (keys: (keyof PostOptions)[], kind: string) => {
+    const wrong = keys.filter((key) => options[key] !== undefined);
+    if (wrong.length) {
+      throw new PublishError(`A TikTok ${kind} takes no ${wrong.join(", ")}`);
+    }
   };
 
   if (VIDEO_TYPES.has(mime_type)) {
+    only(["title"], "video");
     const { share_id } = await tiktokApi<{ share_id: string }>(
       "/business/video/publish/",
-      { access_token, body: { business_id, video_url: url, post_info } },
+      {
+        access_token,
+        body: {
+          business_id,
+          video_url: url,
+          ...(options.custom_thumbnail_url && {
+            custom_thumbnail_url: await resolveAppMediaUrl(
+              client,
+              options.custom_thumbnail_url,
+            ),
+          }),
+          post_info: {
+            ...post_info,
+            ...given(["disable_duet", "disable_stitch", "thumbnail_offset"]),
+          },
+        },
+      },
     );
     return share_id;
   }
 
   if (PHOTO_TYPES.has(mime_type)) {
+    only(
+      [
+        "disable_duet",
+        "disable_stitch",
+        "thumbnail_offset",
+        "custom_thumbnail_url",
+      ],
+      "photo",
+    );
     const { share_id } = await tiktokApi<{ share_id: string }>(
       "/business/photo/publish/",
       {
@@ -157,7 +220,11 @@ async function startPublishing(
           business_id,
           photo_images: [url],
           photo_cover_index: 0,
-          post_info: { ...post_info, privacy_level: "PUBLIC_TO_EVERYONE" },
+          post_info: {
+            ...post_info,
+            ...given(["title"]),
+            privacy_level: "PUBLIC_TO_EVERYONE",
+          },
         },
       },
     );

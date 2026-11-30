@@ -13,7 +13,7 @@ import {
   replyContent,
   resolveAccounts,
 } from "../_shared/inbox.ts";
-import type { MessageInsert } from "../_shared/supabase.ts";
+import type { MessageInsert, PostOptions } from "../_shared/supabase.ts";
 import { type Caller, type Key, remember, workspace } from "./caller.ts";
 
 const digits = (text: string | null) => (text ?? "").replace(/\D/g, "");
@@ -197,6 +197,7 @@ export async function publish(
     caption?: string;
     story?: boolean;
     at?: string;
+    options?: PostOptions;
   },
 ): Promise<string> {
   const { orgId, membership } = await workspace(caller);
@@ -211,6 +212,7 @@ export async function publish(
     caption: args.caption,
     story: args.story,
     at: args.at,
+    options: args.options,
   });
 
   return `Queued on ${post.service} (${post.account}), to publish at ${post.at}: publication ${post.id}. Cancel it before then by deleting the conversation (DELETE /rest/v1/conversations?id=eq.${post.id}).`;

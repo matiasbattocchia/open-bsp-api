@@ -9,10 +9,11 @@ import {
   saveContainer,
 } from "../_shared/publish.ts";
 import { commitDispatchedMessage } from "../_shared/dispatch.ts";
-import type {
-  IgErrorResponse,
-  MessageRow,
-  PostPart,
+import {
+  foreignPostOptions,
+  type IgErrorResponse,
+  type MessageRow,
+  type PostPart,
 } from "../_shared/supabase.ts";
 import { graph, InstagramError } from "./graph.ts";
 
@@ -111,6 +112,23 @@ export async function publishPost({
       "Could not publish the post on Instagram",
     );
 
+    // Not a publishing option: comments are turned off on the post, once it
+    // is there. Failing, the post stays published.
+    if (content.data?.options?.comment_enabled === false) {
+      await graph(
+        "POST",
+        id,
+        { comment_enabled: "false" },
+        access_token,
+        "Could not turn off comments on the post",
+      ).catch((error) =>
+        log.warn("Published, but comments stay on", {
+          message_id: message.id,
+          error: error instanceof Error ? error.message : String(error),
+        })
+      );
+    }
+
     const url = await graph<{ permalink?: string }>(
       "GET",
       id,
@@ -164,6 +182,33 @@ async function createContainer(
     params.media_type = "STORIES";
   } else if (content.text) {
     params.caption = content.text;
+  }
+
+  // As Instagram's API names them; it judges the values (a collaborator on a
+  // story, alt text on a reel).
+  const options = content.data?.options ?? {};
+  const foreign = foreignPostOptions("instagram", options);
+  if (foreign.length) {
+    throw new PublishError(
+      `Instagram takes no ${foreign.join(", ")} when publishing`,
+    );
+  }
+
+  for (const key of ["collaborators", "user_tags"] as const) {
+    if (options[key]) params[key] = JSON.stringify(options[key]);
+  }
+  for (
+    const key of [
+      "alt_text",
+      "share_to_feed",
+      "is_ai_generated",
+      "thumb_offset",
+    ] as const
+  ) {
+    if (options[key] !== undefined) params[key] = String(options[key]);
+  }
+  if (options.cover_url) {
+    params.cover_url = await resolveMediaUrl(client, options.cover_url);
   }
 
   const { id } = await graph<{ id: string }>(

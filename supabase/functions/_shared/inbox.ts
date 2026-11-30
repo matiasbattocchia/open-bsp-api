@@ -15,6 +15,9 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { type ChatConversation, chatOfComment, readChat } from "./chat.ts";
+import { foreignPostOptions, type PostOptions } from "./types/message_types.ts";
+
+export type { PostOptions };
 
 // A first check looks this far back.
 export const FIRST_LOOK_BACK_MS = 24 * 60 * 60 * 1000;
@@ -453,7 +456,13 @@ export type NewPost = {
   story?: boolean;
   /** When to publish it, an ISO 8601 date; now when omitted. */
   at?: string;
+  /** How the service publishes it, in its API's words (PostOptions). */
+  options?: PostOptions;
 };
+
+/** The publish options, for a tool's description. */
+export const POST_OPTIONS_HELP =
+  'How the service publishes it, named as its API names them. Instagram: collaborators (up to 3 usernames; not on stories), user_tags ([{username, x, y}]; x/y, from 0 to 1, on images), alt_text (images), share_to_feed (reels), is_ai_generated, a reel\'s cover — thumb_offset (a frame, in ms) or cover_url (an image) — and comment_enabled: false to turn comments off. TikTok: disable_comment, disable_duet, disable_stitch (videos), is_brand_organic ("Promotional content"), is_branded_content ("Paid partnership"), is_ai_generated, a video\'s cover — thumbnail_offset (ms) or custom_thumbnail_url — and a photo\'s title. Editing the medium (a frame, a trim, the sound) is not an option: publish it already edited.';
 
 export type CreatedPost = {
   /** The publication's id: deleting it while unpublished cancels the post. */
@@ -504,6 +513,13 @@ export async function createPost(
 ): Promise<CreatedPost> {
   const account = publishingAccount(reader.accounts, post.account);
 
+  const foreign = foreignPostOptions(account.service, post.options);
+  if (foreign.length) {
+    throw new Error(
+      `${account.service} takes no ${foreign.join(", ")} when publishing`,
+    );
+  }
+
   const at = post.at ? new Date(post.at) : new Date();
   if (Number.isNaN(at.getTime())) {
     throw new Error(`${post.at} is not a date: give one in ISO 8601`);
@@ -532,7 +548,11 @@ export async function createPost(
       version: "1",
       type: "data",
       kind: "post",
-      data: post.story ? { story: true } : {},
+      data: {
+        ...(post.story && { story: true }),
+        ...(post.options && Object.keys(post.options).length &&
+          { options: post.options }),
+      },
       file: post.file,
       ...(post.caption && { text: post.caption }),
     },

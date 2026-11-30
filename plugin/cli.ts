@@ -24,6 +24,7 @@ import {
 import { loadConfig, STATE_DIR, updateConfig } from "./config.ts";
 import { ALLOWED_PATH_PREFIXES, request } from "./api.ts";
 import { readInbox } from "./inbox.ts";
+import type { PostOptions } from "../supabase/functions/_shared/inbox.ts";
 import {
   acceptInvitation,
   createOrg,
@@ -68,6 +69,8 @@ Options:
                    reading from it leaves the last check's place alone
   --story          publish: an Instagram story instead of a post or reel
   --at <time>      publish: when (2026-12-01T15:00:00Z); now when omitted
+  --options <json> publish: how the service publishes it, in its API's words
+                   ({"collaborators": ["ana"]}; see openbsp docs)
   --json           status and orgs as JSON
   -h, --help       This help
   -v, --version    The version
@@ -341,6 +344,7 @@ async function publish(
   args: string[],
   story: boolean,
   at?: string,
+  json?: string,
 ): Promise<void> {
   const [account, media, ...words] = args;
   if (!account || !media) {
@@ -353,11 +357,32 @@ async function publish(
     session.supabase,
     org,
     await resolveAccounts(session.supabase, org.orgId),
-    { account, media, caption: words.join(" ") || undefined, story, at },
+    {
+      account,
+      media,
+      caption: words.join(" ") || undefined,
+      story,
+      at,
+      options: json ? parseOptions(json) : undefined,
+    },
   );
   console.log(
     `Queued on ${post.service} (${post.account}), to publish at ${post.at}: publication ${post.id}.`,
   );
+}
+
+/** --options: a JSON object. */
+function parseOptions(json: string): PostOptions {
+  let options: unknown;
+  try {
+    options = JSON.parse(json);
+  } catch {
+    throw new UsageError("publish: --options takes a JSON object");
+  }
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    throw new UsageError("publish: --options takes a JSON object");
+  }
+  return options as PostOptions;
 }
 
 /** What was piped in, without its last line break. */
@@ -442,6 +467,7 @@ async function main(): Promise<void> {
       "reply-to": { type: "string" },
       story: { type: "boolean" },
       at: { type: "string" },
+      options: { type: "string" },
       data: { type: "string", short: "d" },
       header: { type: "string", short: "H", multiple: true },
       json: { type: "boolean" },
@@ -468,7 +494,12 @@ async function main(): Promise<void> {
     case "reply":
       return await reply(args, values["reply-to"]);
     case "publish":
-      return await publish(args, values.story ?? false, values.at);
+      return await publish(
+        args,
+        values.story ?? false,
+        values.at,
+        values.options,
+      );
     case "api":
       return await api(args, values.data, values.header ?? []);
     case "docs":

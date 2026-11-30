@@ -38,6 +38,10 @@ import {
 } from "./auth.ts";
 import { loadConfig, moveOldState, STATE_DIR, updateConfig } from "./config.ts";
 import { API_REFERENCE } from "../supabase/functions/_shared/api_reference.ts";
+import {
+  POST_OPTIONS_HELP,
+  type PostOptions,
+} from "../supabase/functions/_shared/inbox.ts";
 import { ALLOWED_PATH_PREFIXES, request } from "./api.ts";
 import { readInbox } from "./inbox.ts";
 import { Back, canShowDialogs, Stopped, type Ui, waitFor } from "./dialogs.ts";
@@ -166,6 +170,7 @@ async function handlePublish(
       caption: args.caption as string | undefined,
       story: args.story === true,
       at: args.at as string | undefined,
+      options: args.options as PostOptions | undefined,
     },
     (on, what) => approvePublish(ui, on, what),
   );
@@ -416,6 +421,10 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => {
             type: "string",
             description:
               "When to publish it, an ISO 8601 time; now when omitted",
+          },
+          options: {
+            type: "object",
+            description: POST_OPTIONS_HELP,
           },
         },
         required: ["account", "media"],

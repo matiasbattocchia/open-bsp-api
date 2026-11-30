@@ -17,6 +17,7 @@ import {
   type PostFile,
   postFileFromUrl,
   postMimeType,
+  type PostOptions,
   publishingAccount,
   replyContent,
 } from "../supabase/functions/_shared/inbox.ts";
@@ -113,6 +114,8 @@ export type Post = {
   story?: boolean;
   /** When to publish it, an ISO 8601 time; now when omitted. */
   at?: string;
+  /** How the service publishes it, in its API's words (POST_OPTIONS_HELP). */
+  options?: PostOptions;
 };
 
 /**

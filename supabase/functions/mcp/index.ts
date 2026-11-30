@@ -20,6 +20,8 @@ import { WebStandardStreamableHTTPServerTransport } from "npm:@modelcontextproto
 import { z } from "zod";
 import { createApiClientFromKey, createClient } from "../_shared/supabase.ts";
 import { API_REFERENCE } from "../_shared/api_reference.ts";
+import { POST_OPTIONS_HELP } from "../_shared/inbox.ts";
+import type { PostOptions } from "../_shared/supabase.ts";
 import { authBaseUrl, functionsBaseUrl } from "../_shared/urls.ts";
 import * as log from "../_shared/logger.ts";
 import * as tools from "./tools.ts";
@@ -366,10 +368,19 @@ function createMcpServer(caller: Caller) {
           at: z.string().optional().describe(
             "When to publish it, an ISO 8601 time; now when omitted",
           ),
+          options: z.record(z.string(), z.unknown()).optional().describe(
+            POST_OPTIONS_HELP,
+          ),
         },
         annotations: SENDS,
       },
-      async (args) => text(await publish(caller, args)),
+      async (args) =>
+        text(
+          await publish(caller, {
+            ...args,
+            options: args.options as PostOptions | undefined,
+          }),
+        ),
     );
 
     const headers = z.record(z.string(), z.string()).optional().describe(

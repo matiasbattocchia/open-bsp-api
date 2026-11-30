@@ -75,7 +75,13 @@ export type {
   OutgoingText,
   OutgoingVideo,
 } from "./types/whatsapp_endpoint_types.ts";
-export { isInternal, isToolTrace, MediaTypes } from "./types/message_types.ts";
+export {
+  foreignPostOptions,
+  isInternal,
+  isToolTrace,
+  MediaTypes,
+  POST_OPTIONS,
+} from "./types/message_types.ts";
 export type {
   CommentPart,
   DataPart,
@@ -87,6 +93,7 @@ export type {
   OutgoingMessage,
   Part,
   Parts,
+  PostOptions,
   PostPart,
   TaskInfo,
   TextPart,
