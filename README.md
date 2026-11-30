@@ -212,7 +212,7 @@ The same from any terminal, script or agent with a shell, without Claude Code:
 ```bash
 npx @openbsp/cli login
 openbsp inbox
-openbsp reply <conversation> "Sí, nos queda uno."
+openbsp reply <conversation> "Yes, we have one left."
 openbsp api "/rest/v1/conversations?select=id,name&limit=5"
 ```
 
@@ -959,6 +959,12 @@ publishes videos and photos, now or scheduled.
 Configure the TikTok app
 </summary>
 
+TikTok takes three kinds of setup: steps in its developer portal, one step
+through its API (the portal has no screen for it), and what OpenBSP sets up on
+its own.
+
+### In the developer portal
+
 1. Create an app in the
    [TikTok API for Business developer portal](https://business-api.tiktok.com/portal)
 2. Copy the following values from the app's basic information:
@@ -972,14 +978,34 @@ Configure the TikTok app
    through it)
 5. Copy the scopes in the portal's **TikTok account holder authorization URL**
    into `SCOPES` in `supabase/functions/_shared/tiktok.ts`
-6. To publish posts: TikTok fetches a post's file only from a domain verified in
-   the portal's URL properties, and Storage's links are on Supabase's. The UI
-   ([open-bsp-ui](https://github.com/matiasbattocchia/open-bsp-ui), on
-   Cloudflare Pages) serves them from its own domain, `{PUBLIC_URL}/media`:
-   verify that domain (a DNS TXT record covers its subdomains). The functions
-   know it as the **APP_URL** secret (default `https://web.openbsp.dev`).
 
-### The webhooks
+### Through TikTok's API: the domain posts come from
+
+Only publishing needs it. TikTok fetches a post's file only from a domain the
+app verified it owns, and Storage's links are on Supabase's domain. The UI
+([open-bsp-ui](https://github.com/matiasbattocchia/open-bsp-ui), on Cloudflare
+Pages) serves them from its own, `{PUBLIC_URL}/media`, which the functions build
+from the **APP_URL** secret (default `https://web.openbsp.dev`). Verify that
+domain once, or its base domain, which covers its subdomains, with the app's id
+and secret:
+
+1. Register the domain:
+
+   ```bash
+   curl -X POST 'https://business-api.tiktok.com/open_api/v1.3/business/property/add/' \
+     -H 'Content-Type: application/json' \
+     -d '{"app_id": "{TIKTOK_APP_ID}", "secret": "{TIKTOK_APP_SECRET}", "url_property_meta": {"property_type": 1, "url": "{DOMAIN}"}}'
+   ```
+
+   The answer's `signature` (`tiktok-developers-site-verification=…`) is the
+   content of a DNS record.
+
+2. Add a TXT record on the domain with that content, and keep it.
+3. Once the record is published, verify it: the same request to
+   `/business/property/verify/`. A `property_status` of 1 is verified.
+   `GET /business/property/list/?app_id=…&secret=…` lists the app's domains.
+
+### Set up by OpenBSP: the webhooks
 
 TikTok has two webhooks per app, not per account: one for direct messages, one
 for comments. They need no setup: the first account connected points them at

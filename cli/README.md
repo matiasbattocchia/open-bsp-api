@@ -7,7 +7,7 @@ scripts, and any agent with a shell.
 ```bash
 npx @openbsp/cli login        # or: npm install -g @openbsp/cli
 openbsp inbox                 # what people wrote since the last check
-openbsp reply <conversation> "Sí, nos queda uno."
+openbsp reply <conversation> "Yes, we have one left."
 ```
 
 ## Signing in
