@@ -3,9 +3,10 @@
 -- (public.render_whatsapp_template). A template belongs to a WhatsApp Business
 -- Account (WABA), named and translated: one row per name and language.
 --
--- Kept by whatsapp-management: after every change it makes to a template,
--- every listing, a connection, a sweep every 6 hours, and Meta's template
--- webhooks (status, components and category updates).
+-- Kept from Meta: whatsapp-management copies them after every change it makes
+-- to a template, on every listing and on connection; the webhook on Meta's
+-- template updates (status, components, category); and the dispatcher the
+-- first time an account with no copy sends a template.
 create table public.whatsapp_templates (
   organization_id uuid not null,
   waba_id text not null,

@@ -16,11 +16,49 @@ import { commitDispatchedMessage } from "../_shared/dispatch.ts";
 import { Json } from "../_shared/db_types.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 import { markdownToWhatsApp } from "../_shared/markdown.ts";
+import { syncTemplates } from "../_shared/whatsapp_templates.ts";
 
 const API_VERSION = "v24.0";
 const DEFAULT_ACCESS_TOKEN = Deno.env.get("META_SYSTEM_USER_ACCESS_TOKEN") ||
   "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+
+// Template messages are checked and rendered at insert from the organization's
+// copy of the account's templates (public.render_whatsapp_template), and an
+// account with no copy sends them as written. The first template it sends
+// copies them: the next ones are checked. Asked at most every few minutes per
+// account and isolate, so a campaign does not list them once per message.
+const TEMPLATES_CHECKED = new Map<string, number>();
+const TEMPLATES_COOLDOWN_MS = 5 * 60 * 1000;
+
+async function copyTemplatesIfMissing(
+  client: SupabaseClient,
+  organization_id: string,
+  waba_id: string | null,
+  access_token: string | null,
+) {
+  if (!waba_id || !access_token) return;
+
+  const key = `${organization_id} ${waba_id}`;
+  if (Date.now() - (TEMPLATES_CHECKED.get(key) ?? 0) < TEMPLATES_COOLDOWN_MS) {
+    return;
+  }
+  TEMPLATES_CHECKED.set(key, Date.now());
+
+  const { count } = await client
+    .from("whatsapp_templates")
+    .select("*", { count: "exact", head: true })
+    .eq("organization_id", organization_id)
+    .eq("waba_id", waba_id)
+    .throwOnError();
+  if (count) return;
+
+  log.info("Copying the account's WhatsApp templates", {
+    organization_id,
+    waba_id,
+  });
+  await syncTemplates(client, organization_id, waba_id, access_token);
+}
 
 // A business-scoped user ID (BSUID) is the user's ISO 3166 alpha-2 country code,
 // a period, then alphanumerics (e.g. US.13491208655302741918; parent BSUIDs add
@@ -433,7 +471,7 @@ Deno.serve(async (req) => {
 
   const { data: account } = await client
     .from("organizations_addresses")
-    .select("extra->>access_token, issue")
+    .select("extra->>access_token, extra->>waba_id, issue")
     .eq("organization_id", message.organization_id)
     .eq("address", message.organization_address)
     .single()
@@ -482,6 +520,27 @@ Deno.serve(async (req) => {
   // is a send; a contact's row only ever comes here for read receipts and
   // typing indicators.
   if (message.sender_address === null) {
+    if ((message.content as OutgoingMessage).kind === "template") {
+      // Beside the send, not before it. waitUntil exists on the deployed edge
+      // runtime; local tooling waits.
+      const copy = copyTemplatesIfMissing(
+        client,
+        message.organization_id,
+        account.waba_id,
+        account.access_token,
+      ).catch((error) =>
+        log.warn("Could not copy the WhatsApp templates", {
+          organization_id: message.organization_id,
+          error: error instanceof Error ? error.message : error,
+        })
+      );
+      const runtime = globalThis as unknown as {
+        EdgeRuntime?: { waitUntil(p: Promise<unknown>): void };
+      };
+      if (runtime.EdgeRuntime?.waitUntil) runtime.EdgeRuntime.waitUntil(copy);
+      else await copy;
+    }
+
     try {
       const patchedMessage = await uploadMediaItem({
         message,

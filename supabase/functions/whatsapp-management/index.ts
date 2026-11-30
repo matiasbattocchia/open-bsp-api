@@ -18,7 +18,6 @@ import {
   fetchTemplate,
   listTemplates,
 } from "./templates.ts";
-import { syncTemplates } from "../_shared/whatsapp_templates.ts";
 import {
   deleteSignup,
   performEmbeddedSignup,
@@ -40,8 +39,6 @@ type TemplatePayload = {
 };
 
 type AppEnv = ManagementEnv;
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 const app = new Hono<AppEnv>();
 
@@ -67,13 +64,10 @@ app.onError((err, c) => {
   return c.json({ message: "Internal Server Error" }, 500);
 });
 
-// Validate user or key (skip for public onboard routes, and the cron's, which
-// checks the service-role key itself)
+// Validate user or key (skip for public onboard routes)
 app.use("*", async (c, next) => {
   if (
-    c.req.path.endsWith("/onboard") ||
-    c.req.path.endsWith("/onboard/events") ||
-    c.req.path.endsWith("/templates/sync")
+    c.req.path.endsWith("/onboard") || c.req.path.endsWith("/onboard/events")
   ) {
     await next();
     return;
@@ -230,78 +224,6 @@ app.delete(
     return c.json(response);
   },
 );
-
-// Every connected account's templates, from Meta (invoked by the cron with the
-// service-role key): changes no webhook announced, and the first copy of the
-// accounts connected before templates were kept.
-app.post("/whatsapp-management/templates/sync", async (c) => {
-  if (
-    c.req.header("Authorization")?.replace("Bearer ", "") !== SERVICE_ROLE_KEY
-  ) {
-    throw new HTTPException(401, { message: "Unauthorized" });
-  }
-
-  const client = createUnsecureClient();
-  const { data: rows } = await client
-    .from("organizations_addresses")
-    .select("organization_id, extra->>waba_id, extra->>access_token")
-    .eq("service", "whatsapp")
-    .eq("status", "connected")
-    .throwOnError();
-
-  // One per organization and WABA: numbers of one WABA share its templates.
-  const accounts = new Map<
-    string,
-    { organization_id: string; waba_id: string; access_token: string }
-  >();
-  for (const { organization_id, waba_id, access_token } of rows ?? []) {
-    if (!waba_id || !access_token) continue;
-    accounts.set(`${organization_id} ${waba_id}`, {
-      organization_id,
-      waba_id,
-      access_token,
-    });
-  }
-
-  const work = (async () => {
-    const queue = [...accounts.values()];
-    let failed = 0;
-
-    // A few at a time: Meta is asked once per account.
-    while (queue.length) {
-      await Promise.all(
-        queue.splice(0, 5).map(({ organization_id, waba_id, access_token }) =>
-          syncTemplates(client, organization_id, waba_id, access_token).catch(
-            (error) => {
-              failed++;
-              log.warn("Could not sync the WhatsApp templates", {
-                organization_id,
-                waba_id,
-                error: error instanceof Error ? error.message : error,
-              });
-            },
-          )
-        ),
-      );
-    }
-
-    log.info("WhatsApp templates synced", { accounts: accounts.size, failed });
-  })();
-
-  // Answer now, sync after: the cron's request would time out first. Local
-  // tooling has no waitUntil, and waits.
-  const runtime = globalThis as unknown as {
-    EdgeRuntime?: { waitUntil(p: Promise<unknown>): void };
-  };
-
-  if (runtime.EdgeRuntime?.waitUntil) {
-    runtime.EdgeRuntime.waitUntil(work);
-  } else {
-    await work;
-  }
-
-  return c.json({ accounts: accounts.size }, 202);
-});
 
 // Embedded signup routes
 

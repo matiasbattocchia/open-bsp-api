@@ -461,8 +461,8 @@ export async function performEmbeddedSignup(
   });
 
   // The account's templates, which its template messages are checked against
-  // and rendered from. Best-effort: the sweep every 6 hours and the next
-  // listing bring them too.
+  // and rendered from. Best-effort: the next listing, or the first template
+  // sent, brings them too.
   await syncTemplates(
     client,
     payload.organization_id,

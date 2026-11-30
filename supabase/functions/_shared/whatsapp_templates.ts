@@ -37,10 +37,13 @@ export async function fetchAllTemplates(
     });
 
     if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
       throw new MetaError(
-        `Meta answered ${response.status} listing the templates of WABA ${waba_id}`,
+        `Meta answered ${response.status} listing the templates of WABA ${waba_id}: ${
+          body?.error?.message ?? "no message"
+        }`,
         response.status,
-        await response.json().catch(() => ({})),
+        body,
       );
     }
 
@@ -62,8 +65,22 @@ export async function saveTemplates(
   client: SupabaseClient<Database>,
   organization_id: string,
   waba_id: string,
-  templates: TemplateData[],
+  listed: TemplateData[],
 ): Promise<void> {
+  // Meta can list one name and language twice; the copy holds one: the
+  // approved one, else the first listed.
+  const unique = new Map<string, TemplateData>();
+  for (const template of listed) {
+    const key = `${template.name} ${template.language}`;
+    const kept = unique.get(key);
+    if (
+      !kept || (kept.status !== "APPROVED" && template.status === "APPROVED")
+    ) {
+      unique.set(key, template);
+    }
+  }
+  const templates = [...unique.values()];
+
   if (templates.length) {
     await client
       .from("whatsapp_templates")
