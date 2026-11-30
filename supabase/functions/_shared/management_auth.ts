@@ -192,7 +192,8 @@ export async function ownsAddress(
 /**
  * The same rule as middleware, for routes that carry `:address` and
  * `?organization_id=`: lets a member through when the target address is
- * their own, and falls back to `byRole` otherwise.
+ * their own, and falls back to `byRole` otherwise. Either way the address is
+ * one of the organization's: a role there says nothing about another's.
  */
 export function requireRolesOrOwnAddress(
   service: Service,
@@ -210,6 +211,25 @@ export function requireRolesOrOwnAddress(
       return;
     }
 
-    await byRole(c, next);
+    await byRole(c, async () => {
+      const { data: row } = organization_id && address
+        ? await c.get("supabase")
+          .from("organizations_addresses")
+          .select("address")
+          .eq("organization_id", organization_id)
+          .eq("service", service)
+          .eq("address", address)
+          .maybeSingle()
+        : { data: null };
+
+      if (!row) {
+        throw new HTTPException(404, {
+          message:
+            `${address} is not an account of organization ${organization_id}`,
+        });
+      }
+
+      await next();
+    });
   };
 }

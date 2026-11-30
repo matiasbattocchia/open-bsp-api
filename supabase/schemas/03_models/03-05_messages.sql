@@ -233,6 +233,18 @@ when (
 )
 execute function public.limit_text_length();
 
+-- Any row, whoever writes it: a member's insert as much as a function's. An
+-- upsert's update is left alone; the row it proposes was checked.
+create trigger refuse_foreign_media
+before insert
+on public.messages
+for each row
+when (
+  new.content ? 'file'
+  or new.content ->> 'type' = 'parts'
+)
+execute function public.refuse_foreign_media();
+
 create trigger handle_message_to_media_preprocessor
 after insert
 on public.messages
