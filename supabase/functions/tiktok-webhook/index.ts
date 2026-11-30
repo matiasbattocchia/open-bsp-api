@@ -38,6 +38,12 @@ import {
   uploadToStorage,
   withoutMedia,
 } from "../_shared/media.ts";
+import {
+  ensureDirect,
+  ensurePublication,
+  type PostAccount,
+  type PostSeen,
+} from "../_shared/publications.ts";
 
 // 24 hours. Profile is refreshed when older than this, as Instagram's.
 const PROFILE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -639,6 +645,8 @@ async function persist(client: Client, event: Event) {
     await client.from("contacts_addresses").upsert(contact).throwOnError();
   }
 
+  await linkShares(client, event.account, messages);
+
   const downloaded = await Promise.all(
     messages.map((message) => downloadMediaItem(client, event, message, media)),
   );
@@ -663,6 +671,91 @@ async function persist(client: Client, event: Event) {
 }
 
 // Comments
+
+/** The account a row of this organization address is on, for its posts. */
+function postAccount(account: OrganizationAddressRow): PostAccount {
+  return {
+    organization_id: account.organization_id,
+    service: "tiktok",
+    address: account.address,
+  };
+}
+
+/**
+ * One of the account's posts for its publication, as TikTok describes it: the
+ * caption, the link and its cover, stored (TikTok's link to it expires).
+ * Unread, the post is known by its id alone.
+ */
+async function describeVideo(
+  client: Client,
+  account: PostAccount,
+  video_id: string,
+  video: TikTokVideo | undefined,
+): Promise<PostSeen> {
+  const thumbnail = await storePostThumbnail(
+    client,
+    account.organization_id,
+    "tiktok",
+    video_id,
+    video?.thumbnail_url,
+  );
+
+  return {
+    content: {
+      type: "data",
+      kind: "post",
+      data: {
+        ...(video?.share_url && { url: video.share_url }),
+        ...(thumbnail && { thumbnail }),
+      },
+      ...(video?.caption && { text: video.caption }),
+    },
+  };
+}
+
+/**
+ * A shared post in a DM is one of the account's own (TikTok sends only those):
+ * it becomes a forward of the post's row, in its publication, made when the
+ * post is first named. Without TikTok's word on the post it stays a link card.
+ */
+async function linkShares(
+  client: Client,
+  account: OrganizationAddressRow,
+  messages: MessageInsert[],
+): Promise<void> {
+  for (const message of messages) {
+    const content = message.content as IncomingMessage;
+    if (content.kind !== "share" || content.type !== "data") continue;
+
+    const video_id = (content.data as { item_id?: string }).item_id;
+    if (!video_id) continue;
+
+    try {
+      const posts = postAccount(account);
+      await ensurePublication(client, posts, video_id, async () => {
+        const access_token = await ensureFreshToken(
+          client,
+          account.organization_id,
+          account.address,
+          account.extra as TikTokOrganizationAddressExtra,
+        );
+        const video = await getVideo(account.address, video_id, access_token);
+        return await describeVideo(client, posts, video_id, video);
+      });
+
+      message.content = {
+        ...content,
+        forwarded: true,
+        re_message_id: video_id,
+      } as IncomingMessage;
+    } catch (error) {
+      log.warn("Could not file the shared TikTok post", {
+        video_id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
 
 /**
  * The comment as TikTok's API has it (who wrote it, whether the account did)
@@ -713,12 +806,12 @@ async function readComment(
 }
 
 /**
- * A comment on one of the account's posts, or a reply under one, lands in its
- * author's conversation (where their DMs land too) with the post it is on.
- * The account's own replies from the TikTok app land in the conversation of
- * the comment they sit under; the ones sent from here are rows already, and
- * its own top-level comments sit under nobody's. A deleted comment is marked
- * deleted; a change of visibility changes nothing here.
+ * A comment on one of the account's posts, or a reply under one, is filed in
+ * the post's publication, made the first time the post is commented on, and
+ * its author gets a direct conversation (their chat shows their comments,
+ * _shared/chat.ts). The account's own comments from the TikTok app are filed
+ * there too, as sent; the ones sent from here are rows already. A deleted
+ * comment is marked deleted; a change of visibility changes nothing here.
  */
 async function persistComment(client: Client, payload: TikTokWebhookPayload) {
   const event = readContent<TikTokCommentEvent>(payload);
@@ -772,12 +865,12 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
     video_id,
   );
 
-  const thumbnail = await storePostThumbnail(
+  const posts = postAccount(account);
+  const conversation_id = await ensurePublication(
     client,
-    account.organization_id,
-    "tiktok",
+    posts,
     video_id,
-    video?.thumbnail_url,
+    () => describeVideo(client, posts, video_id, video),
   );
 
   // A top-level comment says "0" for its parent.
@@ -788,15 +881,7 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
     version: "1",
     type: "data",
     kind: "comment",
-    data: {
-      post: {
-        type: "tiktok_post",
-        item_id: video_id,
-        ...(video?.share_url && { url: video.share_url }),
-        ...(video?.caption && { title: video.caption }),
-        ...(thumbnail && { thumbnail }),
-      },
-    },
+    data: {},
     text: comment?.text ?? event.text ?? "",
     ...(parent_id && { re_message_id: parent_id }),
   } satisfies CommentPart & { version: "1"; re_message_id?: string };
@@ -808,28 +893,11 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
   };
 
   if (comment?.owner) {
-    const { data: parent } = parent_id
-      ? await client
-        .from("messages")
-        .select("conversation_address")
-        .eq("organization_id", account.organization_id)
-        .eq("external_id", parent_id)
-        .maybeSingle()
-        .throwOnError()
-      : { data: null };
-
-    if (!parent) {
-      log.info("Own TikTok comment under no known comment, skipped", {
-        comment_id,
-      });
-      return;
-    }
-
     await client
       .from("messages")
       .upsert({
         ...addressing,
-        conversation_address: parent.conversation_address,
+        conversation_id,
         external_id: comment_id,
         content,
         status: { sent: timestamp },
@@ -863,11 +931,13 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
       .throwOnError();
   }
 
+  await ensureDirect(client, posts, author);
+
   await client
     .from("messages")
     .upsert({
       ...addressing,
-      conversation_address: author,
+      conversation_id,
       sender_address: author,
       external_id: comment_id,
       content,

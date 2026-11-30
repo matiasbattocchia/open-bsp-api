@@ -30,6 +30,7 @@ import type {
 } from "./protocols/base.ts";
 import { getFileMetadata } from "../_shared/media.ts";
 import { splitText } from "../_shared/split_text.ts";
+import { chatOfComment, holdsComments, readChat } from "../_shared/chat.ts";
 
 const sanitizeLabel = (label: string) => {
   return label
@@ -161,15 +162,40 @@ Deno.serve(async (req) => {
 
   // RETRIEVE CONVERSATION + ORGANIZATION + AGENTS (via organization, one-hop join)
 
-  const { data: conv } = await client
-    .from("conversations")
-    .select(`
+  const loadConversation = async (id: string) =>
+    (await client
+      .from("conversations")
+      .select(`
       *,
       organizations (*, agents (*))
     `)
-    .eq("id", incoming.conversation_id)
-    .single()
-    .throwOnError();
+      .eq("id", id)
+      .single()
+      .throwOnError()).data;
+
+  const filedIn = await loadConversation(incoming.conversation_id);
+
+  // A COMMENT IS ANSWERED IN ITS AUTHOR'S CHAT
+  //
+  // A contact's comment is filed in its post's publication, and the agent runs
+  // once for it, as their chat: their direct conversation, whose history is
+  // the chat rebuilt (their DMs and comments, _shared/chat.ts), whose memory
+  // is the agent's, and where what it says goes out — on Instagram, the one DM
+  // the comment opens the window for.
+
+  const chat = filedIn.type === "publication"
+    ? await chatOfComment(client, incoming)
+    : incoming.conversation_id;
+
+  if (!chat) {
+    log.info(
+      `Message ${incoming.id} is in a publication, with no chat to answer it in. Skipping response.`,
+    );
+
+    return new Response("ok", { headers: corsHeaders });
+  }
+
+  const conv = chat === filedIn.id ? filedIn : await loadConversation(chat);
 
   if (!conv.extra) {
     conv.extra = {};
@@ -309,15 +335,17 @@ Deno.serve(async (req) => {
 
   // RETRIEVE MESSAGES
 
-  const { data: messagesMixedVersions } = await client
-    .from("messages")
-    .select()
-    .eq("conversation_id", incoming.conversation_id)
-    .gt("timestamp", new Date(+new Date() - MESSAGES_TIME_LIMIT).toISOString()) // Time constraint for the conversation.
-    .lte("timestamp", new Date().toISOString()) // Scheduled messages have a future timestamp.
-    .order("timestamp", { ascending: false })
-    .limit(MESSAGES_QUANTITY_LIMIT) // Size constraint for the conversation.
-    .throwOnError();
+  // The chat: a contact's comments too.
+  const messagesMixedVersions = await readChat<MessageRow>(client, conv, "*", {
+    scope: (q) =>
+      q
+        .gt(
+          "timestamp",
+          new Date(+new Date() - MESSAGES_TIME_LIMIT).toISOString(),
+        ) // Time constraint for the conversation.
+        .lte("timestamp", new Date().toISOString()), // Scheduled messages have a future timestamp.
+    limit: MESSAGES_QUANTITY_LIMIT, // Size constraint for the conversation.
+  });
 
   // v0 is out of support: rows that predate the v1 content schema are
   // simply not part of the context window any more.
@@ -379,7 +407,7 @@ Deno.serve(async (req) => {
       await client
         .from("conversations")
         .update({ extra: conv.extra })
-        .eq("id", incoming.conversation_id)
+        .eq("id", conv.id)
         .throwOnError();
     }
   }
@@ -669,27 +697,42 @@ Deno.serve(async (req) => {
 
       // CHECK IF THERE IS A NEWER INCOMING MESSAGE (posterior to the incoming one)
 
-      const newerQuery = client
-        .from("messages")
-        .select()
-        .eq("conversation_id", incoming.conversation_id)
-        .gt("created_at", incoming.created_at);
+      // In the chat: a newer comment of the contact's counts too.
+      const new_message = holdsComments(conv)
+        ? (await readChat<MessageRow>(client, conv, "*", {
+          scope: (q) =>
+            q.not("sender_address", "is", null).gt(
+              "created_at",
+              incoming.created_at,
+            ),
+          limit: 1,
+        }))[0]
+        : await (async () => {
+          const newerQuery = client
+            .from("messages")
+            .select()
+            .eq("conversation_id", conv.id)
+            .gt("created_at", incoming.created_at);
 
-      // The fromPeer predicate, expressed as filters the database can apply.
-      if (conv.service === "local") {
-        newerQuery
-          .not("agent_id", "is", null)
-          .neq("agent_id", agent.id)
-          .is("content->internal", null);
-      } else {
-        newerQuery.not("sender_address", "is", null);
-      }
+          // The fromPeer predicate, expressed as filters the database can
+          // apply.
+          if (conv.service === "local") {
+            newerQuery
+              .not("agent_id", "is", null)
+              .neq("agent_id", agent.id)
+              .is("content->internal", null);
+          } else {
+            newerQuery.not("sender_address", "is", null);
+          }
 
-      const { data: new_message } = await newerQuery
-        .order("created_at", { ascending: true })
-        .limit(1)
-        .maybeSingle()
-        .throwOnError();
+          const { data } = await newerQuery
+            .order("created_at", { ascending: true })
+            .limit(1)
+            .maybeSingle()
+            .throwOnError();
+
+          return data;
+        })();
 
       if (new_message) {
         log.info(

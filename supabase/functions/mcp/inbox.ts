@@ -63,7 +63,9 @@ async function keyLimits(
 async function conversation(caller: Caller, orgId: string, id: string) {
   const { data: conv } = await caller.supabase
     .from("conversations")
-    .select("service, organization_address, address, name")
+    .select(
+      "id, organization_id, service, organization_address, address, name, type",
+    )
     .eq("organization_id", orgId)
     .eq("id", id)
     .maybeSingle()
@@ -140,20 +142,20 @@ export async function reply(
   // that holds it, and the peer.
   const conv = await conversation(caller, orgId, args.conversation_id);
 
-  const content = await replyContent(
+  // Filed where it goes: an answer to a comment with the comment, in its
+  // post's publication.
+  const { content, conversation_id } = await replyContent(
     caller.supabase,
-    orgId,
-    { id: args.conversation_id, service: conv.service },
+    conv,
     args.text,
     args.reply_to,
   );
 
   const insert = {
     organization_id: orgId,
-    conversation_id: args.conversation_id,
+    conversation_id,
     service: conv.service,
     organization_address: conv.organization_address,
-    conversation_address: conv.address,
     sender_address: null,
     // Sent as the person: Slack posts it with their own identity. A key's
     // message is the account's.
@@ -167,6 +169,12 @@ export async function reply(
     throw new Error(
       `not sent: ${error.message}${error.hint ? ` (${error.hint})` : ""}`,
     );
+  }
+
+  if (content.kind === "comment") {
+    return `Queued on ${conv.service}, in public: a comment${
+      content.re_message_id ? " under theirs" : " on the post"
+    }.`;
   }
 
   const to = conv.name ??

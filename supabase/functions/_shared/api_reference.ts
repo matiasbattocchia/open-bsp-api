@@ -134,6 +134,13 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 \`\`\`
 
 Types: text, file, data. Kinds vary by type (text: text/caption; file: audio/image/video/document/sticker; data: location/contacts/reaction/share/comment/post/poll/template/media_placeholder/unsupported).
+
+**Comments (Instagram, TikTok):** a comment on one of the account's posts is filed in the post's publication (a conversation of type \`publication\`, its first message the post), with \`sender_address\` its author and, for a reply, \`content.re_message_id\` the comment it answers. A contact's chat is their direct conversation's messages plus their comments and the account's answers under them — three reads, merged by \`timestamp\`:
+1. \`GET /rest/v1/messages?conversation_id=eq.<direct id>\`
+2. \`GET /rest/v1/messages?organization_id=eq.<org>&organization_address=eq.<account>&sender_address=eq.<contact>&content->>kind=eq.comment\` (their comments)
+3. \`GET /rest/v1/messages?conversation_id=in.(<their comments' conversations>)&sender_address=is.null&content->>kind=eq.comment&content->>re_message_id=in.(<their comments' external_ids>)\` (the answers)
+Comments filed before publications sit in the commenter's direct conversation and carry the post in \`content.data.post\`.
+To answer a comment in public, insert a message with \`{"type": "data", "kind": "comment", "data": {}, "text": "...", "re_message_id": "<the comment's external_id>"}\` in the comment's conversation; without \`re_message_id\`, in a publication, it is a comment on the post. On Instagram a comment also opens a window for one DM to its author (7 days): a text in their direct conversation whose \`re_message_id\` names the comment.
 \`content.internal: true\` marks a record-only row (AI tool traces, errors): never dispatched, not part of the conversation.
 
 **Text limits:** an outgoing text (or caption) longer than its service sends is refused at insert — whatsapp 4096 (caption 1024), instagram 1000, tiktok 6000, slack 40000, whatsapp-web 65536 characters; a post's caption 2200. \`POST /rest/v1/rpc/text_limit\` with \`{"service": "...", "type": "text"|"file"|"post"}\` returns it. Split longer texts into several messages.

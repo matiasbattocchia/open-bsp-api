@@ -131,7 +131,7 @@ export const MediaTypes = [
   "story",
   "ig_story",
   "story_mention",
-  "story_reply", // synthetic: the story a user replied to (reply_to.story)
+  "story_reply", // the story a user replied to, on rows filed before story replies named the story's row
 ] as const;
 
 /**
@@ -279,22 +279,26 @@ export type SharePart = DataPart<"share", {
 }>;
 
 /**
- * A comment on one of the account's posts or reels, filed in the commenter's
- * conversation. `external_id` is the service's comment id, and a reply in the
- * comment's thread names its parent in `re_message_id`, as any reply does.
- * `post` is what was commented: always its id, and its link, caption and
+ * A comment on one of the account's posts, filed in the post's publication
+ * (the conversation of type `publication` whose post it is on). `external_id`
+ * is the service's comment id, and a reply in the comment's thread names its
+ * parent in `re_message_id`, as any reply does. A contact's chat shows their
+ * comments and the account's answers under them (_shared/chat.ts).
+ *
+ * Rows filed before publications sit in the commenter's conversation and
+ * carry the post in `data.post`: always its id, and its link, caption and
  * cover (`thumbnail`, a stored image's uri) when the service gave them.
  *
- * Outgoing, it is the account answering in public, under the comment its
- * `re_message_id` names (TikTok, up to 1,200 characters). On Instagram a
- * comment also opens a window for one DM to its author, within 7 days of it,
- * which Instagram addresses by the comment: that DM is a text naming it, and
- * answers nothing. TikTok has no such window, and refuses a text naming a
- * comment.
+ * Outgoing, it is the account speaking in public: under the comment its
+ * `re_message_id` names (TikTok, up to 1,200 characters), or on the post
+ * itself without one. On Instagram a comment also opens a window for one DM to
+ * its author, within 7 days of it, which Instagram addresses by the comment:
+ * that DM is a text naming it, and answers nothing. TikTok has no such window,
+ * and refuses a text naming a comment.
  */
 export type CommentPart =
   & DataPart<"comment", {
-    post: {
+    post?: {
       type: SharePart["data"]["type"];
       item_id: string;
       url?: string;
@@ -306,20 +310,25 @@ export type CommentPart =
 
 /**
  * A post of the account's: the first row of its publication (a conversation
- * of type `publication`), the medium in `file`, the caption in `text`.
+ * of type `publication`), the caption in `text`.
  *
- * Outgoing, the dispatcher publishes it instead of sending it to anyone. On
- * Instagram an image (JPEG only) is a feed post and a video a reel; `story`
- * makes either a story, which shows no caption. Scheduling is the row's
- * `timestamp`, as for any message.
+ * Outgoing, the dispatcher publishes it instead of sending it to anyone: the
+ * medium is `file`. On Instagram an image (JPEG only) is a feed post and a
+ * video a reel; `story` makes either a story, which shows no caption. On
+ * TikTok a video is a video post, an image a photo post. Scheduling is the
+ * row's `timestamp`, as for any message.
+ *
+ * A post the account made elsewhere (the Instagram or TikTok app) gets its row
+ * when something first names it: a comment, a story reply, a share. That row
+ * holds no medium, only its cover in `thumbnail` (a stored image's uri).
  *
  * The platform's id for the post is the row's `external_id`, and its
  * publication's: a story reply or a shared post names it in `re_message_id`.
- * `url` is the post's permalink, filled in on publishing.
+ * `url` is the post's permalink.
  */
 export type PostPart =
-  & DataPart<"post", { story?: boolean; url?: string }>
-  & { file: FilePart["file"]; text?: string };
+  & DataPart<"post", { story?: boolean; url?: string; thumbnail?: string }>
+  & { file?: FilePart["file"]; text?: string };
 
 // Multi-part messages
 

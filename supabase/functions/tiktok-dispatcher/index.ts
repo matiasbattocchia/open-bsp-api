@@ -12,6 +12,7 @@ import {
 import { downloadFromStorage, fetchMedia } from "../_shared/media.ts";
 import { commitDispatchedMessage } from "../_shared/dispatch.ts";
 import {
+  commentOnPost,
   ensureFreshToken,
   flagExpiredToken,
   isDeadToken,
@@ -135,10 +136,28 @@ async function toSends({
   }
 }
 
+/** The post a publication holds, by its id on TikTok. */
+async function postOf(
+  client: Client,
+  conversation_id: string,
+): Promise<string | undefined> {
+  const { data } = await client
+    .from("conversations")
+    .select("type, external_id")
+    .eq("id", conversation_id)
+    .maybeSingle()
+    .throwOnError();
+
+  return data?.type === "publication"
+    ? data.external_id ?? undefined
+    : undefined;
+}
+
 /**
- * Answers a comment in public, under it, and returns the reply's id. TikTok's
- * threads are one level deep: answering a reply posts under the comment that
- * reply sits under.
+ * Speaks in public and returns the comment's id: under the comment
+ * `re_message_id` names, or without one, on the post itself — the
+ * publication the row is filed in. TikTok's threads are one level deep:
+ * answering a reply posts under the comment that reply sits under.
  */
 async function replyInPublic({
   client,
@@ -153,16 +172,31 @@ async function replyInPublic({
   business_id: string;
   access_token: string;
 }): Promise<string | undefined> {
-  if (!content.re_message_id || !content.text) {
-    throw new UnsendableError(
-      "A comment answers another: it needs a text and the comment in re_message_id",
+  if (!content.text) {
+    throw new UnsendableError("A comment needs a text");
+  }
+
+  if (!content.re_message_id) {
+    const video_id = await postOf(client, message.conversation_id);
+
+    if (!video_id) {
+      throw new UnsendableError(
+        "A comment answers another (re_message_id), or is written on a published post (in its publication)",
+      );
+    }
+
+    return await commentOnPost(
+      business_id,
+      video_id,
+      content.text,
+      access_token,
     );
   }
 
   const { data: comment } = await client
     .from("messages")
     .select(
-      "video_id:content->data->post->>item_id, parent_id:content->>re_message_id",
+      "conversation_id, video_id:content->data->post->>item_id, parent_id:content->>re_message_id",
     )
     .eq("organization_id", message.organization_id)
     .eq("external_id", content.re_message_id)
@@ -170,7 +204,12 @@ async function replyInPublic({
     .maybeSingle()
     .throwOnError();
 
-  if (!comment?.video_id) {
+  // The post: the publication the comment is filed in, or on a comment filed
+  // before publications, the one it carries.
+  const video_id = comment &&
+    (comment.video_id ?? await postOf(client, comment.conversation_id));
+
+  if (!video_id) {
     throw new UnsendableError(
       `re_message_id names no comment on a TikTok post: ${content.re_message_id}`,
     );
@@ -178,7 +217,7 @@ async function replyInPublic({
 
   return await replyToComment(
     business_id,
-    comment.video_id,
+    video_id,
     comment.parent_id ?? content.re_message_id,
     content.text,
     access_token,

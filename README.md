@@ -776,6 +776,11 @@ insert into public.organizations_addresses (
 
 ## Instagram integration
 
+OpenBSP connects Instagram professional accounts: DMs arrive in the inbox;
+comments on the account's posts arrive in each post's publication and in the
+commenter's chat, where they are answered in public or, once, with a DM; and the
+account publishes posts, reels and stories, now or scheduled.
+
 To connect your OpenBSP project to the Instagram API, you'll need to setup a
 Meta App with the Instagram product and configure the following Edge Functions
 secrets.
@@ -939,9 +944,10 @@ https://github.com/user-attachments/assets/b7232324-8769-4914-87c2-8b8db804147a
 OpenBSP connects TikTok Business Accounts through TikTok's Business Messaging
 API, part of TikTok API for Business: customers' direct messages arrive in the
 inbox, and the team or an AI agent answers them. Comments on the account's posts
-arrive too, in the commenter's conversation, and the team answers them in
-public, under the comment; AI agents leave comments alone. The account also
-publishes videos and photos, now or scheduled.
+arrive too, each in its post's publication and in the commenter's chat, and the
+team answers them in public, under the comment, or comments on the post; AI
+agents leave comments alone. The account also publishes videos and photos, now
+or scheduled.
 
 > [!IMPORTANT]
 > TikTok reviews the Business Messaging API separately from the app itself. Only

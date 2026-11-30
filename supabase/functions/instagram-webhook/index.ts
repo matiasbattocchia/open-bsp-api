@@ -3,7 +3,6 @@ import * as log from "../_shared/logger.ts";
 import { timingSafeEqual } from "../_shared/crypto.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import {
-  type CommentPart,
   type ContactAddressInsert,
   createUnsecureClient,
   type Database,
@@ -32,6 +31,12 @@ import {
   uploadToStorage,
   withoutMedia,
 } from "../_shared/media.ts";
+import {
+  ensureDirect,
+  ensurePublication,
+  type PostAccount,
+  type PostSeen,
+} from "../_shared/publications.ts";
 
 const API_VERSION = "v25.0";
 const VERIFY_TOKEN = Deno.env.get("INSTAGRAM_VERIFY_TOKEN");
@@ -401,8 +406,7 @@ async function fetchProfile(
 }
 
 // TODO(retention): the native shares (ig_post/ig_reel/reel/story/ig_story/
-// story_mention, plus the synthetic story_reply) persist third-party creators'
-// media in our storage. Add a cron job to purge those stored files after a
+// story_mention) persist third-party creators' media in our storage. Add a cron job to purge those stored files after a
 // retention window (the message rows can keep a reference/placeholder). Plain DM
 // media is the contact's own message content and is exempt.
 
@@ -488,10 +492,8 @@ function instagramMessageToContent(
 ): IncomingMessage | undefined {
   const base = {
     version: "1" as const,
-    // A reply targets a prior DM (mid) or a story. We store whichever id we get
-    // in re_message_id; for a story this is the story id, not a message id — a
-    // benign abuse, since there is no message row to thread to (it just marks
-    // the reply and lets the story media live on a `story_reply` file below).
+    // A reply targets a prior DM (mid) or one of the account's stories, whose
+    // row (in its publication) holds the story's id as its external_id.
     ...(msg.reply_to?.mid && { re_message_id: msg.reply_to.mid }),
     ...(msg.reply_to?.story?.id && { re_message_id: msg.reply_to.story.id }),
     ...(msg.referral && { referral: msg.referral }),
@@ -503,23 +505,6 @@ function instagramMessageToContent(
       type: "data",
       kind: "unsupported",
       data: { type: "edit" }, // placeholder to satisfy the unsupported shape
-    };
-  }
-
-  // Story reply: the replied-to story media becomes a `story_reply` file so it
-  // is downloaded/persisted like any attachment (its CDN url is ephemeral); the
-  // user's text rides along as the caption. The story id is in re_message_id.
-  if (msg.reply_to?.story?.url) {
-    return {
-      ...base,
-      type: "file",
-      kind: "story_reply",
-      file: {
-        mime_type: "image/jpeg", // corrected from CDN Content-Type on download
-        uri: msg.reply_to.story.url,
-        size: 0,
-      },
-      ...(msg.text && { text: msg.text }),
     };
   }
 
@@ -581,97 +566,118 @@ function instagramMessageToContent(
   };
 }
 
-type CommentPost = CommentPart["data"]["post"];
-
-/**
- * The post or reel a comment is on. The webhook names only its id and type;
- * the link, caption and cover come from Graph, and without them the comment
- * still keeps the id, and the cover an earlier comment stored.
- */
-async function fetchPost(
-  client: SupabaseClient,
-  organization_id: string,
-  media: InstagramComment["media"],
-  accessToken: string | undefined,
-): Promise<CommentPost> {
-  const { cover, ...post } = await readPost(media, accessToken);
-
-  const thumbnail = await storePostThumbnail(
-    client,
-    organization_id,
-    "instagram",
-    media.id,
-    cover,
-  );
-
-  return { ...post, ...(thumbnail && { thumbnail }) };
-}
-
-/** The post as Graph has it, with the link to its cover. */
+/** One of the account's posts as Graph has it, with the link to its cover. */
 async function readPost(
-  media: InstagramComment["media"],
+  mediaId: string,
   accessToken: string | undefined,
-): Promise<CommentPost & { cover?: string }> {
-  const post: CommentPost = {
-    type: media.media_product_type === "REELS" ? "ig_reel" : "ig_post",
-    item_id: media.id,
-  };
-
-  if (!accessToken) return post;
+): Promise<{
+  url?: string;
+  caption?: string;
+  story?: boolean;
+  timestamp?: string;
+  cover?: string;
+}> {
+  if (!accessToken) return {};
 
   try {
     const response = await fetch(
-      `https://graph.instagram.com/${API_VERSION}/${media.id}?fields=permalink,caption,media_product_type,media_type,media_url,thumbnail_url&access_token=${accessToken}`,
+      `https://graph.instagram.com/${API_VERSION}/${mediaId}?fields=permalink,caption,media_product_type,media_type,media_url,thumbnail_url,timestamp&access_token=${accessToken}`,
     );
 
     if (!response.ok) {
-      log.warn(`Failed to fetch IG media ${media.id}: ${response.status}`, {
+      log.warn(`Failed to fetch IG media ${mediaId}: ${response.status}`, {
         error: await response.text().catch(() => ""),
       });
-      return post;
+      return {};
     }
 
-    const {
-      permalink,
-      caption,
-      media_product_type,
-      media_type,
-      media_url,
-      thumbnail_url,
-    } = await response.json() as {
+    const media = await response.json() as {
       permalink?: string;
       caption?: string;
       media_product_type?: string;
       media_type?: string;
       media_url?: string;
       thumbnail_url?: string;
+      timestamp?: string;
     };
 
     // A video's cover is its thumbnail; anything else is an image already.
-    const cover = media_type === "VIDEO" ? thumbnail_url : media_url;
+    const cover = media.media_type === "VIDEO"
+      ? media.thumbnail_url
+      : media.media_url;
 
     return {
-      ...post,
-      ...(media_product_type === "REELS" && { type: "ig_reel" as const }),
-      ...(permalink && { url: permalink }),
-      ...(caption && { title: caption }),
+      ...(media.permalink && { url: media.permalink }),
+      ...(media.caption && { caption: media.caption }),
+      ...(media.media_product_type === "STORY" && { story: true }),
+      ...(media.timestamp &&
+        { timestamp: new Date(media.timestamp).toISOString() }),
       ...(cover && { cover }),
     };
   } catch (error) {
-    log.warn(`Error fetching IG media ${media.id}`, {
+    log.warn(`Error fetching IG media ${mediaId}`, {
       error: error instanceof Error ? error.message : String(error),
     });
-    return post;
+    return {};
   }
 }
 
 /**
- * Files each comment in its author's conversation, with the post it is on.
+ * One of the account's posts for its publication, as Graph describes it: the
+ * caption, the link, whether it is a story, and its cover, stored (a story's
+ * goes away with it). Graph failing, the post is known by its id alone.
+ */
+async function describePost(
+  client: SupabaseClient,
+  account: PostAccount,
+  mediaId: string,
+  accessToken: string | undefined,
+): Promise<PostSeen> {
+  const { url, caption, story, timestamp, cover } = await readPost(
+    mediaId,
+    accessToken,
+  );
+
+  const thumbnail = await storePostThumbnail(
+    client,
+    account.organization_id,
+    "instagram",
+    mediaId,
+    cover,
+  );
+
+  return {
+    content: {
+      type: "data",
+      kind: "post",
+      data: {
+        ...(story && { story }),
+        ...(url && { url }),
+        ...(thumbnail && { thumbnail }),
+      },
+      ...(caption && { text: caption }),
+    },
+    ...(timestamp && { timestamp }),
+  };
+}
+
+/** The account a row of this organization address is on, for its posts. */
+function postAccount(account: OrganizationAddressRow): PostAccount {
+  return {
+    organization_id: account.organization_id,
+    service: "instagram",
+    address: account.address,
+  };
+}
+
+/**
+ * Files each comment in its post's publication, which is made the first time
+ * a post is commented on, and makes sure its author has a direct conversation
+ * (their chat shows their comments, _shared/chat.ts).
  *
- * The account's own comments are its answers. One sent from here is a row
- * already, and stays as it is; one written in the Instagram app is filed as
- * sent, in the conversation of whoever wrote the comment it answers. A
- * top-level one answers nobody, and is not filed.
+ * The account's own comments are filed too: one sent from here is a row
+ * already and stays as it is; one written in the Instagram app is filed as
+ * sent — an answer under someone's comment, or a comment on the post.
  */
 async function commentsToMessages(
   client: SupabaseClient<Database>,
@@ -680,23 +686,18 @@ async function commentsToMessages(
 ): Promise<MessageInsert[]> {
   if (comments.length === 0) return [];
 
-  // The rows these comments may already be, or answer.
+  // The ones that are rows already: sent from here.
   const { data: known } = await client
     .from("messages")
-    .select("external_id, conversation_address, sender_address")
+    .select("external_id")
     .eq("service", "instagram")
-    .in(
-      "external_id",
-      comments.flatMap(({ comment }) =>
-        comment.parent_id ? [comment.id, comment.parent_id] : [comment.id]
-      ),
-    )
+    .in("external_id", comments.map(({ comment }) => comment.id))
     .throwOnError();
 
-  const rows = new Map(known.map((row) => [row.external_id, row]));
+  const rows = new Set(known.map((row) => row.external_id));
 
   // One post often brings several comments at once.
-  const posts = new Map<string, Promise<CommentPost>>();
+  const publications = new Map<string, Promise<string>>();
 
   const filed = await Promise.all(comments.map(async ({ entry, comment }) => {
     const account = orgAddressMap.get(entry.id);
@@ -709,28 +710,33 @@ async function commentsToMessages(
     }
 
     const own = isOwnComment(entry, comment, account);
+    if (own && rows.has(comment.id)) return [];
 
-    // An answer from here (already a row), or to no one we know of.
-    const answered = comment.parent_id ? rows.get(comment.parent_id) : null;
-    if (own && (rows.has(comment.id) || !answered?.sender_address)) return [];
+    const posts = postAccount(account);
+    const key = `${account.address}|${comment.media.id}`;
 
-    if (!posts.has(comment.media.id)) {
-      posts.set(
-        comment.media.id,
-        fetchPost(
-          client,
-          account.organization_id,
-          comment.media,
-          account.extra?.access_token ?? undefined,
-        ),
+    if (!publications.has(key)) {
+      publications.set(
+        key,
+        ensurePublication(client, posts, comment.media.id, () =>
+          describePost(
+            client,
+            posts,
+            comment.media.id,
+            account.extra?.access_token ?? undefined,
+          )),
       );
     }
+
+    const conversation_id = await publications.get(key)!;
+
+    if (!own) await ensureDirect(client, posts, comment.from.id);
 
     const content: IncomingMessage = {
       version: "1",
       type: "data",
       kind: "comment",
-      data: { post: await posts.get(comment.media.id)! },
+      data: {},
       text: comment.text,
       ...(comment.parent_id && { re_message_id: comment.parent_id }),
     };
@@ -746,6 +752,7 @@ async function commentsToMessages(
 
     const base = {
       organization_id: account.organization_id,
+      conversation_id,
       external_id: comment.id,
       service: "instagram" as const,
       organization_address: account.address,
@@ -756,20 +763,102 @@ async function commentsToMessages(
       own
         ? {
           ...base,
-          conversation_address: answered!.conversation_address,
           content: content as OutgoingMessage,
           status: { sent: timestamp },
         }
         : {
           ...base,
-          conversation_address: comment.from.id,
           sender_address: comment.from.id,
           content,
+          // The column default, stated: rows upserted together take the same
+          // columns, and the account's own comments state theirs.
+          status: { pending: timestamp },
         },
     ];
   }));
 
   return filed.flat();
+}
+
+/**
+ * The account's stories that DMs answer get their publication (the reply
+ * names the story's row); a story Graph no longer has is left unnamed.
+ */
+async function linkStoryReplies(
+  client: SupabaseClient,
+  replies: { account: OrganizationAddressRow; storyId: string }[],
+): Promise<void> {
+  await Promise.all(replies.map(async ({ account, storyId }) => {
+    const posts = postAccount(account);
+
+    try {
+      await ensurePublication(client, posts, storyId, () =>
+        describePost(
+          client,
+          posts,
+          storyId,
+          account.extra?.access_token ?? undefined,
+        ));
+    } catch (error) {
+      log.warn("Could not file the story a DM answers", {
+        story_id: storyId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }));
+}
+
+/** The post a shared Instagram link names: its shortcode. */
+function shortcode(url: string): string | undefined {
+  return url.match(/instagram\.com\/(?:p|reels?|tv)\/([^/?#]+)/)?.[1];
+}
+
+/**
+ * A share of one of the account's posts whose publication we have becomes a
+ * forward of the post's row. Instagram names a shared post by its link alone,
+ * so a post with no publication yet stays a link card.
+ */
+async function linkShares(
+  client: SupabaseClient<Database>,
+  messages: MessageInsert[],
+): Promise<void> {
+  const shares = messages.flatMap((message) => {
+    const content = message.content as IncomingMessage;
+    const url = content.kind === "share" && content.type === "data"
+      ? (content.data as { url?: string }).url
+      : undefined;
+    const code = url && shortcode(url);
+    return code ? [{ message, code }] : [];
+  });
+
+  if (shares.length === 0) return;
+
+  const links = shares.flatMap(({ code }) =>
+    ["p", "reel"].map((kind) => `https://www.instagram.com/${kind}/${code}/`)
+  );
+
+  const { data: posts } = await client
+    .from("messages")
+    .select("organization_id, external_id, url:content->data->>url")
+    .eq("service", "instagram")
+    .eq("content->>kind", "post")
+    .in("content->data->>url", links)
+    .throwOnError();
+
+  for (const { message, code } of shares) {
+    const post = posts.find((p) =>
+      p.organization_id === message.organization_id && p.url &&
+      shortcode(p.url) === code
+    );
+
+    if (post?.external_id) {
+      message.content = {
+        ...message.content,
+        forwarded: true,
+        re_message_id: post.external_id,
+      } as IncomingMessage;
+    }
+  }
 }
 
 async function processMessage(request: Request): Promise<Response> {
@@ -956,6 +1045,9 @@ async function processMessage(request: Request): Promise<Response> {
   // of the messages upsert below, so nothing here awaits it.
   const messages: MessageInsert[] = [];
   const statuses: MessageInsert[] = [];
+  // DMs answering one of the account's stories.
+  const storyReplies: { account: OrganizationAddressRow; storyId: string }[] =
+    [];
 
   for (const entry of payload.entry) {
     for (const event of extractEvents(entry)) {
@@ -1154,6 +1246,13 @@ async function processMessage(request: Request): Promise<Response> {
             content,
             timestamp,
           });
+
+          if (msg.reply_to?.story?.id) {
+            storyReplies.push({
+              account: orgAddressRow,
+              storyId: msg.reply_to.story.id,
+            });
+          }
         }
         continue;
       }
@@ -1161,6 +1260,9 @@ async function processMessage(request: Request): Promise<Response> {
       log.info("Unhandled Instagram event shape", event);
     }
   }
+
+  await linkStoryReplies(client, storyReplies);
+  await linkShares(client, messages);
 
   messages.push(
     ...await commentsToMessages(

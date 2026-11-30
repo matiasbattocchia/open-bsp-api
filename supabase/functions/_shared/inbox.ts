@@ -14,6 +14,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { type ChatConversation, chatOfComment, readChat } from "./chat.ts";
 
 // A first check looks this far back.
 export const FIRST_LOOK_BACK_MS = 24 * 60 * 60 * 1000;
@@ -68,17 +69,17 @@ type Row = {
   agent_id: string | null;
   external_id: string | null;
   content: Content;
+  timestamp: string;
   created_at: string;
 };
 
 const COLUMNS =
-  "id, conversation_id, service, organization_id, organization_address, conversation_address, sender_address, agent_id, external_id, content, created_at";
+  "id, conversation_id, service, organization_id, organization_address, conversation_address, sender_address, agent_id, external_id, content, timestamp, created_at";
 
-type Conversation = {
-  address: string;
-  name: string | null;
-  type: string | null;
-};
+type Conversation = ChatConversation & { name: string | null };
+
+const CONVERSATION_COLUMNS =
+  "id, organization_id, service, organization_address, address, name, type";
 
 // organization_address → how a person names the account
 export type Accounts = Map<string, { service: string; label: string }>;
@@ -142,6 +143,8 @@ export type ContactName = {
 export function createLookup(supabase: SupabaseClient) {
   const contacts = new Map<string, Promise<ContactName>>();
   const conversations = new Map<string, Promise<Conversation | null>>();
+  const chats = new Map<string, Promise<string | undefined>>();
+  const posts = new Map<string, Promise<Content | null>>();
 
   return {
     contact(
@@ -182,11 +185,50 @@ export function createLookup(supabase: SupabaseClient) {
         found = Promise.resolve(
           supabase
             .from("conversations")
-            .select("address, name, type")
+            .select(CONVERSATION_COLUMNS)
             .eq("id", id)
             .maybeSingle(),
-        ).then(({ data }) => data);
+        ).then(({ data }) => data as Conversation | null);
         conversations.set(id, found);
+      }
+      return found;
+    },
+
+    /**
+     * The chat a row is read in: its conversation's, or for a contact's
+     * comment in a publication, their direct conversation's.
+     */
+    async chatOf(row: Row): Promise<string> {
+      if (row.content?.kind !== "comment" || !row.sender_address) {
+        return row.conversation_id;
+      }
+      const conv = await this.conversation(row.conversation_id);
+      if (conv?.type !== "publication") return row.conversation_id;
+
+      const key =
+        `${row.organization_id}:${row.service}:${row.organization_address}:${row.sender_address}`;
+      let found = chats.get(key);
+      if (!found) {
+        found = chatOfComment(supabase, row);
+        chats.set(key, found);
+      }
+      return await found ?? row.conversation_id;
+    },
+
+    /** A publication's post: what a comment on it is about. */
+    post(conversationId: string): Promise<Content | null> {
+      let found = posts.get(conversationId);
+      if (!found) {
+        found = Promise.resolve(
+          supabase
+            .from("messages")
+            .select("content")
+            .eq("conversation_id", conversationId)
+            .eq("content->>kind", "post")
+            .limit(1)
+            .maybeSingle(),
+        ).then(({ data }) => (data?.content as Content) ?? null);
+        posts.set(conversationId, found);
       }
       return found;
     },
@@ -214,6 +256,7 @@ export type Reach = {
 
 type ReachRow = {
   id: string;
+  conversation_id: string;
   external_id: string | null;
   sender_address: string | null;
   timestamp: string;
@@ -226,23 +269,20 @@ type ReachRow = {
 
 export async function readReach(
   supabase: SupabaseClient,
-  organization_id: string,
-  conversation_id: string,
-  service: string,
+  conv: ChatConversation,
 ): Promise<Reach | undefined> {
-  const hours = WINDOW_HOURS[service];
+  const hours = WINDOW_HOURS[conv.service];
   if (!hours) return undefined;
+  const service = conv.service;
 
-  const { data } = await supabase
-    .from("messages")
-    .select(
-      "id, external_id, sender_address, timestamp, kind:content->>kind, type:content->>type, re:content->>re_message_id, internal:content->>internal, failed:status->>failed",
-    )
-    .eq("organization_id", organization_id)
-    .eq("conversation_id", conversation_id)
-    .order("timestamp", { ascending: false })
-    .limit(REACH_ROWS)
-    .throwOnError();
+  // The chat, the contact's comments included: their latest opens the window
+  // for one DM.
+  const data = await readChat<ReachRow>(
+    supabase,
+    conv,
+    "id, conversation_id, external_id, sender_address, timestamp, kind:content->>kind, type:content->>type, re:content->>re_message_id, internal:content->>internal, failed:status->>failed",
+    { limit: REACH_ROWS },
+  );
 
   // Notes and reactions are no word in the conversation.
   const rows = ((data ?? []) as ReachRow[]).filter((r) =>
@@ -282,7 +322,7 @@ export async function readReach(
     : { open: false, until };
 }
 
-// What a reply writes: a text, or an answer under a comment.
+// What a reply writes: a text, or a comment.
 export type ReplyContent = {
   version: "1";
   type: "text" | "data";
@@ -292,28 +332,48 @@ export type ReplyContent = {
   re_message_id?: string;
 };
 
+/** A reply, and the conversation it is filed in. */
+export type Reply = {
+  content: ReplyContent;
+  conversation_id: string;
+};
+
 /**
- * A reply as the services take it. Answering a comment (`reply_to` naming
- * one) is a comment under it, in public. Anything else is a text naming what
- * it answers, by the service's id for it (a local row, which has none, by its
- * own id); Slack posts it in that message's thread. On Instagram, with the
- * window closed, a text answering nothing is the one DM the contact's latest
- * comment opens it for: it names that comment, which is how Instagram
- * addresses it, not what it answers.
+ * A reply as the services take it, read in a conversation's chat.
+ *
+ * Answering a comment (`reply_to` naming one) is a comment under it, in
+ * public, filed with it in its post's publication. Answering a post (its row,
+ * or a publication with no `reply_to`) is a comment on it. Anything else is a
+ * text naming what it answers, by the service's id for it (a local row, which
+ * has none, by its own id); Slack posts it in that message's thread. On
+ * Instagram, with the window closed, a text answering nothing is the one DM
+ * the contact's latest comment opens it for: it names that comment, which is
+ * how Instagram addresses it, not what it answers.
  */
 export async function replyContent(
   supabase: SupabaseClient,
-  organization_id: string,
-  conversation: { id: string; service: string },
+  conversation: ChatConversation,
   text: string,
   reply_to?: string,
-): Promise<ReplyContent> {
+): Promise<Reply> {
+  const comment = (re_message_id?: string, data: unknown = {}) => ({
+    version: "1" as const,
+    type: "data" as const,
+    kind: "comment" as const,
+    data,
+    text,
+    ...(re_message_id && { re_message_id }),
+  });
+
   if (reply_to) {
+    // Anywhere on the account: a chat holds the contact's comments, filed in
+    // the posts' publications.
     const { data: answered } = await supabase
       .from("messages")
-      .select("id, external_id, content")
-      .eq("organization_id", organization_id)
-      .eq("conversation_id", conversation.id)
+      .select("id, conversation_id, external_id, content")
+      .eq("organization_id", conversation.organization_id)
+      .eq("organization_address", conversation.organization_address)
+      .eq("service", conversation.service)
       .eq("id", reply_to)
       .maybeSingle()
       .throwOnError();
@@ -325,33 +385,49 @@ export async function replyContent(
     const re_message_id: string = answered.external_id ?? answered.id;
     const content = answered.content as Content;
 
-    return content.kind === "comment"
-      ? {
+    if (content.kind === "comment") {
+      return {
+        content: comment(re_message_id, content.data ?? {}),
+        conversation_id: answered.conversation_id,
+      };
+    }
+
+    if (content.kind === "post") {
+      return {
+        content: comment(),
+        conversation_id: answered.conversation_id,
+      };
+    }
+
+    return {
+      content: {
         version: "1",
-        type: "data",
-        kind: "comment",
-        data: content.data,
+        type: "text",
+        kind: "text",
         text,
         re_message_id,
-      }
-      : { version: "1", type: "text", kind: "text", text, re_message_id };
+      },
+      conversation_id: conversation.id,
+    };
+  }
+
+  if (conversation.type === "publication") {
+    return { content: comment(), conversation_id: conversation.id };
   }
 
   const reach = conversation.service === "instagram"
-    ? await readReach(
-      supabase,
-      organization_id,
-      conversation.id,
-      conversation.service,
-    )
+    ? await readReach(supabase, conversation)
     : undefined;
 
   return {
-    version: "1",
-    type: "text",
-    kind: "text",
-    text,
-    ...(reach?.privately && { re_message_id: reach.privately.external_id }),
+    content: {
+      version: "1",
+      type: "text",
+      kind: "text",
+      text,
+      ...(reach?.privately && { re_message_id: reach.privately.external_id }),
+    },
+    conversation_id: conversation.id,
   };
 }
 
@@ -766,18 +842,18 @@ export async function readInbox(
   const rows = (data ?? []) as Row[];
   const cursor = rows.at(-1)?.created_at;
 
+  // By chat: a contact's comment, filed in its post's publication, is read
+  // in their direct conversation.
+  const lookup = createLookup(supabase);
   const byConversation = new Map<string, Row[]>();
   for (const m of rows) {
     if (m.content?.internal) continue;
     if (options.visible && !options.visible(m)) continue;
-    byConversation.set(m.conversation_id, [
-      ...(byConversation.get(m.conversation_id) ?? []),
-      m,
-    ]);
+    const chat = await lookup.chatOf(m);
+    byConversation.set(chat, [...(byConversation.get(chat) ?? []), m]);
   }
 
   // A conversation where only reactions arrived needs no answer.
-  const lookup = createLookup(supabase);
   let reactionsOnly = 0;
   const direct: [string, Row[]][] = [];
   const groups: [string, Row[]][] = [];
@@ -866,16 +942,16 @@ export async function readConversation(
   reader: Reader,
   conversationId: string,
 ): Promise<string> {
-  const { data } = await supabase
-    .from("messages")
-    .select(COLUMNS)
-    .eq("organization_id", reader.orgId)
-    .eq("conversation_id", conversationId)
-    .order("created_at", { ascending: false })
-    .limit(OPENED_SHOWN * 3)
-    .throwOnError();
+  const lookup = createLookup(supabase);
+  const conv = await lookup.conversation(conversationId);
+  if (!conv || conv.organization_id !== reader.orgId) {
+    throw new Error(`Conversation ${conversationId} not found, or empty`);
+  }
 
-  const rows = ((data ?? []) as Row[])
+  // Its chat: a contact's comments too.
+  const rows = (await readChat<Row>(supabase, conv, COLUMNS, {
+    limit: OPENED_SHOWN * 3,
+  }))
     .filter((r) => !r.content?.internal)
     .slice(0, OPENED_SHOWN)
     .reverse();
@@ -883,7 +959,6 @@ export async function readConversation(
     throw new Error(`Conversation ${conversationId} not found, or empty`);
   }
 
-  const lookup = createLookup(supabase);
   const agents = await agentNames(supabase, reader.orgId);
   return [
     `Now: ${stamp(Date.now(), reader.timeZone)} (${
@@ -955,39 +1030,36 @@ async function renderConversation(
   const hidden = fresh ? all.length - messages.length : 0;
   const shownAll = fresh ? messages : all;
 
-  const [conv, before, after] = await Promise.all([
-    lookup.conversation(conversationId),
-    // What was said before: what a campaign reply answers.
+  const conv: Conversation = await lookup.conversation(conversationId) ?? {
+    id: conversationId,
+    organization_id: first.organization_id,
+    service: first.service,
+    organization_address: first.organization_address,
+    address: first.conversation_address ?? "",
+    name: null,
+    type: null,
+  };
+
+  const [before, after] = await Promise.all([
+    // What was said before, in the chat: what a campaign reply answers, or
+    // the DM a comment follows.
     fresh
-      ? Promise.resolve(
-        supabase
-          .from("messages")
-          .select(COLUMNS)
-          .eq("conversation_id", conversationId)
-          .lt("created_at", first.created_at)
-          .order("created_at", { ascending: false })
-          .limit(BEFORE_SHOWN * 3),
-      ).then(({ data }) =>
-        ((data ?? []) as Row[])
-          .filter((r) => !r.content?.internal)
-          .slice(0, BEFORE_SHOWN)
+      ? readChat<Row>(supabase, conv, COLUMNS, {
+        scope: (q) => q.lt("timestamp", first.timestamp),
+        limit: BEFORE_SHOWN * 3,
+      }).then((rows) =>
+        rows.filter((r) => !r.content?.internal).slice(0, BEFORE_SHOWN)
           .reverse()
       )
       : [],
     // Whether the account spoke after them (from the phone, the app, an
-    // agent): that conversation is answered already.
+    // agent, in public): that conversation is answered already.
     fresh
-      ? Promise.resolve(
-        supabase
-          .from("messages")
-          .select("content")
-          .eq("conversation_id", conversationId)
-          .is("sender_address", null)
-          .gt("created_at", last.created_at)
-          .limit(20),
-      ).then(({ data }) =>
-        (data ?? []).some((r) => !(r.content as Content)?.internal)
-      )
+      ? readChat<Row>(supabase, conv, COLUMNS, {
+        scope: (q) =>
+          q.is("sender_address", null).gt("timestamp", last.timestamp),
+        limit: 20,
+      }).then((rows) => rows.some((r) => !r.content?.internal))
       : false,
   ]);
 
@@ -998,11 +1070,13 @@ async function renderConversation(
     .filter((id): id is string =>
       !!id && !shown.some((r) => r.external_id === id)
     );
+  // Anywhere on the account: Bob's reply quotes Ana's comment.
   const quoted = missing.length
     ? ((await supabase
       .from("messages")
       .select("external_id, content")
-      .eq("conversation_id", conversationId)
+      .eq("organization_id", first.organization_id)
+      .eq("organization_address", first.organization_address)
       .in("external_id", missing)).data ?? []) as Row[]
     : [];
   const quote = (m: Row) => {
@@ -1037,7 +1111,7 @@ async function renderConversation(
         saved: c.saved ? "yes" : "no",
         address: r.sender_address!,
       }));
-    const text = formatMessageContent(r.content);
+    const text = await withPost(r, formatMessageContent(r.content));
     return `<msg${
       attrs({
         ...(clipAt ? {} : { id: r.id }),
@@ -1049,13 +1123,24 @@ async function renderConversation(
     }>${esc(clipAt ? clip(text, clipAt) : text)}</msg>`;
   };
 
-  // What can go out now, where the service gives a window.
-  const reach = await readReach(
-    supabase,
-    first.organization_id,
-    conversationId,
-    first.service,
-  );
+  // A comment read in a chat says which post it is on.
+  const withPost = async (r: Row, text: string) => {
+    if (r.content?.kind !== "comment" || r.conversation_id === conv.id) {
+      return text;
+    }
+    const post = await lookup.post(r.conversation_id);
+    if (!post) return text;
+    const data = (post.data ?? {}) as { story?: boolean; url?: string };
+    return `(comment on ${data.story ? "a story" : "a post"}${
+      post.text ? `: «${clip(post.text, 60)}»` : ""
+    }) ${r.content.text ?? ""}${data.url ? `\n(post: ${data.url})` : ""}`;
+  };
+
+  // What can go out now, where the service gives a window. In public, under
+  // a post, there is none.
+  const reach = conv.type === "publication"
+    ? undefined
+    : await readReach(supabase, conv);
   const replyWindow = !reach
     ? undefined
     : reach.open
@@ -1085,7 +1170,12 @@ async function renderConversation(
             saved: peer.saved ? "yes" : "no",
             address: peerAddress!,
           }
-          : { name: conv?.name ?? conv?.address, type: conv?.type ?? "" }),
+          : {
+            name: conv.type === "publication"
+              ? clip((await lookup.post(conv.id))?.text ?? "a post", 60)
+              : conv.name ?? conv.address,
+            type: conv.type ?? "",
+          }),
         window: replyWindow,
         answered: after ? "yes" : undefined,
       })

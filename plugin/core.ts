@@ -50,7 +50,9 @@ export async function sendReply(
   // that holds it, and the peer.
   const { data: conv } = await supabase
     .from("conversations")
-    .select("service, organization_address, address, name")
+    .select(
+      "id, organization_id, service, organization_address, address, name, type",
+    )
     .eq("organization_id", org.orgId)
     .eq("id", conversationId)
     .maybeSingle()
@@ -58,29 +60,31 @@ export async function sendReply(
 
   if (!conv) throw new Error(`Conversation ${conversationId} not found`);
 
-  const content = await replyContent(
+  // Filed where it goes: an answer to a comment with the comment, in its
+  // post's publication.
+  const { content, conversation_id } = await replyContent(
     supabase,
-    org.orgId,
-    { id: conversationId, service: conv.service },
+    conv,
     text,
     replyTo,
   );
 
   if (approve) {
-    const to = conv.name ??
-      (await createLookup(supabase).contact(
-        { ...conv, organization_id: org.orgId },
-        conv.address,
-      )).name;
+    const to = content.kind === "comment"
+      ? "everyone (a public comment)"
+      : conv.name ??
+        (await createLookup(supabase).contact(
+          { ...conv, organization_id: org.orgId },
+          conv.address,
+        )).name;
     await approve(`${to} on ${conv.service}`, text);
   }
 
   const insert: OutgoingMessageInsert = {
     organization_id: org.orgId,
-    conversation_id: conversationId,
+    conversation_id,
     service: conv.service,
     organization_address: conv.organization_address,
-    conversation_address: conv.address,
     sender_address: null,
     // Sent as the signed-in member: Slack posts it with their own identity.
     // With an API key, as the organization.

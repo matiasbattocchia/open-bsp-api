@@ -102,6 +102,14 @@ create index messages_org_conv_timestamp_idx
 on public.messages
 using btree (organization_id, conversation_id, timestamp desc);
 
+-- A contact's comments, wherever they are filed: a comment lives in its
+-- post's publication, and a contact's chat is read as its own rows plus their
+-- comments (_shared/chat.ts). Partial, so it holds the comments alone.
+create index messages_comments_by_sender_idx
+on public.messages
+using btree (organization_id, sender_address, timestamp desc)
+where content->>'kind' = 'comment';
+
 -- Media-object → referencing-message lookup (is_media_visible, used by the
 -- storage.objects download policy). v1 file parts only: v0 legacy media is
 -- not matched, so it stays org-scoped like any unreferenced object.

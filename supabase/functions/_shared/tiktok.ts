@@ -582,6 +582,24 @@ export async function replyToComment(
 }
 
 /**
+ * Comments on one of the account's posts (text up to 1,200 characters), and
+ * returns the comment's id. Not idempotent: each call posts a comment.
+ */
+export async function commentOnPost(
+  business_id: string,
+  video_id: string,
+  text: string,
+  access_token: string,
+): Promise<string | undefined> {
+  const data = await tiktokApi<{ comment_id?: string }>(
+    "/business/comment/create/",
+    { access_token, body: { business_id, video_id, text } },
+  );
+
+  return data?.comment_id || undefined;
+}
+
+/**
  * The app's webhook subscriptions: DMs (DIRECT_MESSAGE) and comments on the
  * accounts' posts (COMMENT). Each is one per app, not per account: every
  * authorized account's events go there.

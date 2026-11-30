@@ -108,7 +108,8 @@ export type OutgoingMessageInsert = {
   conversation_id: string;
   service: Service;
   organization_address: string;
-  conversation_address: string;
+  // Filled from the conversation when omitted.
+  conversation_address?: string;
   sender_address: null;
   agent_id: string | null; // none: sent with an API key
   content: MessageContent;

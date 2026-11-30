@@ -18,7 +18,7 @@ import { resolveMediaUrl } from "../_shared/media.ts";
 import { commitDispatchedMessage } from "../_shared/dispatch.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import { Json } from "../_shared/db_types.ts";
-import { API_VERSION, InstagramError } from "./graph.ts";
+import { API_VERSION, graph, InstagramError } from "./graph.ts";
 import { publishPost } from "./publish.ts";
 
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -104,8 +104,10 @@ async function privateReplyTarget(
 }
 
 /**
- * Answers a comment in public, under it. Instagram threads go one level deep,
- * so an answer to a reply goes under the comment the reply is in.
+ * Speaks in public: under the comment `re_message_id` names, or without one,
+ * on the post itself — the publication the row is filed in. Instagram threads
+ * go one level deep, so an answer to a reply goes under the comment the reply
+ * is in.
  */
 async function replyInPublic({
   client,
@@ -118,10 +120,31 @@ async function replyInPublic({
   content: OutgoingMessage;
   access_token: string;
 }): Promise<string> {
-  if (!content.re_message_id || !content.text) {
-    throw new InstagramError(
-      "A comment answers another: it needs a text and the comment in re_message_id",
-    );
+  if (!content.text) {
+    throw new InstagramError("A comment needs a text");
+  }
+
+  if (!content.re_message_id) {
+    const { data: publication } = await client
+      .from("conversations")
+      .select("type, external_id")
+      .eq("id", message.conversation_id)
+      .single()
+      .throwOnError();
+
+    if (publication.type !== "publication" || !publication.external_id) {
+      throw new InstagramError(
+        "A comment answers another (re_message_id), or is written on a published post (in its publication)",
+      );
+    }
+
+    return (await graph<{ id: string }>(
+      "POST",
+      `${publication.external_id}/comments`,
+      { message: content.text },
+      access_token,
+      "Could not comment on the Instagram post",
+    )).id;
   }
 
   const comment = await findComment(
