@@ -1080,6 +1080,67 @@ export type Database = {
           },
         ]
       }
+      metrics: {
+        Row: {
+          breakdown: string | null
+          conversation_id: string | null
+          created_at: string
+          id: number
+          metric: string
+          organization_address: string
+          organization_id: string
+          period: string
+          service: Database["public"]["Enums"]["service"]
+          timestamp: string
+          unit: string
+          value: number
+        }
+        ComputedFields: never
+        Insert: {
+          breakdown?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          id?: never
+          metric: string
+          organization_address: string
+          organization_id: string
+          period: string
+          service: Database["public"]["Enums"]["service"]
+          timestamp: string
+          unit: string
+          value: number
+        }
+        Update: {
+          breakdown?: string | null
+          conversation_id?: string | null
+          created_at?: string
+          id?: never
+          metric?: string
+          organization_address?: string
+          organization_id?: string
+          period?: string
+          service?: Database["public"]["Enums"]["service"]
+          timestamp?: string
+          unit?: string
+          value?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "metrics_conversation_id_fkey"
+            columns: ["conversation_id"]
+            isOneToOne: false
+            referencedRelation: "conversations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "metrics_organization_address_fkey"
+            columns: ["organization_id", "service", "organization_address"]
+            isOneToOne: false
+            referencedRelation: "organizations_addresses"
+            referencedColumns: ["organization_id", "service", "address"]
+          },
+        ]
+      }
       onboarding_tokens: {
         Row: {
           callback_url: string | null
@@ -1366,6 +1427,21 @@ export type Database = {
       merge_update_jsonb: {
         Args: { object: Json; path: string[]; target: Json }
         Returns: Json
+      }
+      metrics_accounts: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          address: string
+          organization_id: string
+          service: Database["public"]["Enums"]["service"]
+        }[]
+      }
+      metrics_publications_due: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          publication: string
+          service: Database["public"]["Enums"]["service"]
+        }[]
       }
       reject_invitation: { Args: { invitation_id: string }; Returns: undefined }
       template_value_text: { Args: { _value: Json }; Returns: string }
