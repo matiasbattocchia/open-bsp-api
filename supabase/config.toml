@@ -102,6 +102,11 @@ verify_jwt = false
 import_map = "./functions/deno.json"
 entrypoint = "./functions/instagram-dispatcher/index.ts"
 
+[functions.instagram-metrics]
+verify_jwt = false
+import_map = "./functions/deno.json"
+entrypoint = "./functions/instagram-metrics/index.ts"
+
 [functions.mcp]
 verify_jwt = false
 import_map = "./functions/deno.json"

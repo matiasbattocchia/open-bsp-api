@@ -1,5 +1,6 @@
 -- What a service tells of an account and of its posts, one value per row:
--- the services' metrics functions (tiktok-metrics) read it on the schedule
+-- the services' metrics functions (instagram-metrics, tiktok-metrics) read
+-- it on the schedule
 -- the metrics crons keep (04-06_metrics.sql). A row is the account's when
 -- conversation_id is null, else the post's in that publication.
 --
@@ -18,12 +19,14 @@ create table public.metrics (
   -- lifetime: totals as of timestamp; day: the day starting at timestamp
   period text not null,
   value numeric not null, -- as the service gives it
-  -- count; ratio, a share of 1 (0.42 of the audience); seconds
+  -- count; ratio, a share of 1 (0.42 of the audience); seconds; milliseconds
   unit text not null,
   timestamp timestamp with time zone not null, -- what the value is about
   created_at timestamp with time zone default now() not null,
   constraint metrics_period_check check (period in ('lifetime', 'day')),
-  constraint metrics_unit_check check (unit in ('count', 'ratio', 'seconds'))
+  constraint metrics_unit_check check (
+    unit in ('count', 'ratio', 'seconds', 'milliseconds')
+  )
 );
 
 alter table only public.metrics

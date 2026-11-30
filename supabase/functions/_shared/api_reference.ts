@@ -158,7 +158,7 @@ To answer a comment in public, insert a message with \`{"type": "data", "kind": 
 | updated_at | timestamptz | default: now() |
 
 ### metrics
-Read only: what the service tells of an account and of its posts (TikTok), one value per row. A post is read 2 and 7 days after it went out (an Instagram story at 23 hours), an account once a day. A day the service still revises is read again into a new row: the newest \`created_at\` is the current value. A post's values: \`GET /rest/v1/metrics?conversation_id=eq.<publication id>&order=created_at.desc\`.
+Read only: what the service tells of an account and of its posts (Instagram, TikTok), one value per row. A post is read 2 and 7 days after it went out (an Instagram story at 23 hours), an account once a day. A day the service still revises is read again into a new row: the newest \`created_at\` is the current value. A post's values: \`GET /rest/v1/metrics?conversation_id=eq.<publication id>&order=created_at.desc\`.
 | Column | Type | Notes |
 |--------|------|-------|
 | id | bigint | PK |
@@ -170,7 +170,7 @@ Read only: what the service tells of an account and of its posts (TikTok), one v
 | breakdown | text | null = the total; else the value it is split by: AR, 18-24, NEW_VIEWER |
 | period | text | lifetime (totals as of \`timestamp\`), day (the day starting at \`timestamp\`) |
 | value | numeric | |
-| unit | text | count, ratio (a share of 1), seconds |
+| unit | text | count, ratio (a share of 1), seconds, milliseconds |
 | timestamp | timestamptz | what the value is about |
 | created_at | timestamptz | when it was read |
 

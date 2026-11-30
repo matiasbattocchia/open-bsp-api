@@ -20,6 +20,8 @@ as $$
   where a.status = 'connected'
     and coalesce(a.issue ->> 'reason', '') <> 'expired'
     and case a.service
+      when 'instagram'
+        then a.extra -> 'scopes' ? 'instagram_business_manage_insights'
       when 'tiktok' then a.extra -> 'scopes' ? 'user.insights'
       else false
     end;
@@ -76,6 +78,8 @@ as $$
     and a.status = 'connected'
     and coalesce(a.issue ->> 'reason', '') <> 'expired'
     and case a.service
+      when 'instagram'
+        then a.extra -> 'scopes' ? 'instagram_business_manage_insights'
       when 'tiktok' then a.extra -> 'scopes' ? 'video.insights'
       else false
     end;
