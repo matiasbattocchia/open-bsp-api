@@ -677,14 +677,20 @@ export class ChatCompletionsHandler
       >;
     };
 
-    if (!args.messages?.length) {
+    // A text with nothing in it has nothing to send: dropped, and a call left
+    // with none is the empty list, no reply.
+    const messages = (args.messages ?? []).filter(
+      (msg) => msg.type !== "text" || msg.text?.trim(),
+    );
+
+    if (!messages.length) {
       log.info("Respond called with empty messages. No response to user.");
       return [];
     }
 
     const outgoing: MessageInsert[] = [];
 
-    for (const msg of args.messages) {
+    for (const msg of messages) {
       if (msg.type === "text") {
         outgoing.push({
           organization_id: conversation.organization_id,
