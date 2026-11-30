@@ -17,6 +17,7 @@ export type Insight = {
 
 export type Value = {
   metric: string;
+  dimension: string | null;
   breakdown: string | null;
   unit: "count" | "milliseconds";
   value: number;
@@ -29,9 +30,9 @@ const UNITS: Record<string, "milliseconds"> = {
 };
 
 /**
- * The values in Instagram's answer, under its names. A part of a breakdown is
- * named by its dimensions' values (BIO_LINK_CLICKED, AR); a demographic's
- * timeframe, the window it was asked for, is no part of the name.
+ * The values in Instagram's answer, under its names. A part of a breakdown
+ * says its dimension (action_type, country) and its value (BIO_LINK_CLICKED,
+ * AR); a demographic's timeframe, the window it was asked for, is neither.
  */
 export function valuesOf(insights: Insight[]): Value[] {
   return insights.flatMap(({ name: metric, values, total_value }): Value[] => {
@@ -40,21 +41,28 @@ export function valuesOf(insights: Insight[]): Value[] {
 
     const parts = (total_value?.breakdowns ?? []).flatMap((
       { dimension_keys = [], results = [] },
-    ) =>
-      results.flatMap(({ dimension_values = [], value }): Value[] => {
-        const by = dimension_values.filter((_, i) =>
-          dimension_keys[i] !== "timeframe"
-        );
+    ) => {
+      const kept = dimension_keys.flatMap((key, i) =>
+        key === "timeframe" ? [] : [i]
+      );
+      const dimension = kept.map((i) => dimension_keys[i]).join(",");
 
-        return typeof value === "number" && by.length
-          ? [{ metric, breakdown: by.join(","), unit, value }]
-          : [];
-      })
-    );
+      return results.flatMap(({ dimension_values = [], value }): Value[] =>
+        typeof value === "number" && kept.length
+          ? [{
+            metric,
+            dimension,
+            breakdown: kept.map((i) => dimension_values[i]).join(","),
+            unit,
+            value,
+          }]
+          : []
+      );
+    });
 
     return [
       ...(typeof total === "number"
-        ? [{ metric, breakdown: null, unit, value: total }]
+        ? [{ metric, dimension: null, breakdown: null, unit, value: total }]
         : []),
       ...parts,
     ];

@@ -258,7 +258,8 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 | organization_address | text | the account |
 | conversation_id | uuid | the post's publication, FK \u2192 conversations.id; null = the account's |
 | metric | text | the service's own name: video_views, reach, followers_count |
-| breakdown | text | null = the total; else the value it is split by: AR, 18-24, NEW_VIEWER |
+| dimension | text | what a part of the metric is split by, in the service's own word: age, country, follow_type; null = the total |
+| breakdown | text | which part: 18-24, AR, FOLLOWER; null = the total |
 | period | text | lifetime (totals as of \`timestamp\`), day (the day starting at \`timestamp\`) |
 | value | numeric | |
 | unit | text | count, ratio (a share of 1), seconds, milliseconds |

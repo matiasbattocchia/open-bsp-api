@@ -96,20 +96,24 @@ const UNITS: Record<string, "seconds" | "ratio"> = {
 
 type Client = SupabaseClient<Database>;
 type MetricRow = Database["public"]["Tables"]["metrics"]["Insert"];
-type Value = Pick<MetricRow, "metric" | "breakdown" | "unit" | "value">;
+type Value = Pick<
+  MetricRow,
+  "metric" | "dimension" | "breakdown" | "unit" | "value"
+>;
 type Answer = Record<string, unknown>;
 type Account = { organization_id: string; address: string };
 
 /**
  * The values in what TikTok answered, under its names: a number is a total;
- * a list splits one by what its items name (an age, a country, a second of
- * the video), each a share of 1 (`percentage`) or a `count`.
+ * a list splits one by what its items name (`age`, `country`, the `second`
+ * of the video), each a share of 1 (`percentage`) or a `count`.
  */
 function valuesOf(answer: Answer): Value[] {
   return Object.entries(answer).flatMap(([metric, value]): Value[] => {
     if (typeof value === "number") {
       return [{
         metric,
+        dimension: null,
         breakdown: null,
         unit: UNITS[metric] ?? "count",
         value,
@@ -127,6 +131,7 @@ function valuesOf(answer: Answer): Value[] {
       return typeof amount === "number" && by
         ? [{
           metric,
+          dimension: by[0],
           breakdown: String(by[1]),
           unit: "percentage" in item ? "ratio" : "count",
           value: amount,

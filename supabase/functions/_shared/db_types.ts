@@ -1085,6 +1085,7 @@ export type Database = {
           breakdown: string | null
           conversation_id: string | null
           created_at: string
+          dimension: string | null
           id: number
           metric: string
           organization_address: string
@@ -1100,6 +1101,7 @@ export type Database = {
           breakdown?: string | null
           conversation_id?: string | null
           created_at?: string
+          dimension?: string | null
           id?: never
           metric: string
           organization_address: string
@@ -1114,6 +1116,7 @@ export type Database = {
           breakdown?: string | null
           conversation_id?: string | null
           created_at?: string
+          dimension?: string | null
           id?: never
           metric?: string
           organization_address?: string

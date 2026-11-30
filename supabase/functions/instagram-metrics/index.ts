@@ -32,7 +32,6 @@ const POST_METRICS: Record<string, string[]> = {
     "likes",
     "profile_visits",
     "reach",
-    "reposts",
     "saved",
     "shares",
     "total_interactions",
@@ -44,7 +43,6 @@ const POST_METRICS: Record<string, string[]> = {
     "ig_reels_video_view_total_time",
     "likes",
     "reach",
-    "reposts",
     "saved",
     "shares",
     "total_interactions",
@@ -56,7 +54,6 @@ const POST_METRICS: Record<string, string[]> = {
     "profile_visits",
     "reach",
     "replies",
-    "reposts",
     "shares",
     "total_interactions",
     "views",
@@ -205,7 +202,7 @@ async function readAccount(
     [metric, value],
   ): Value[] =>
     typeof value === "number"
-      ? [{ metric, breakdown: null, unit: "count", value }]
+      ? [{ metric, dimension: null, breakdown: null, unit: "count", value }]
       : []
   );
 

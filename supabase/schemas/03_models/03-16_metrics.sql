@@ -14,7 +14,10 @@ create table public.metrics (
   organization_address text not null,
   conversation_id uuid, -- the publication; null for the account
   metric text not null, -- the service's own name: video_views, reach
-  -- null for the total, else the value it is split by: AR, 18-24, NEW_VIEWER
+  -- A part of the metric: what it is split by, in the service's own word
+  -- (age, country, follow_type), and which part (18-24, AR, FOLLOWER). Both
+  -- null for the total.
+  dimension text,
   breakdown text,
   -- lifetime: totals as of timestamp; day: the day starting at timestamp
   period text not null,
@@ -24,6 +27,9 @@ create table public.metrics (
   timestamp timestamp with time zone not null, -- what the value is about
   created_at timestamp with time zone default now() not null,
   constraint metrics_period_check check (period in ('lifetime', 'day')),
+  constraint metrics_breakdown_check check (
+    (dimension is null) = (breakdown is null)
+  ),
   constraint metrics_unit_check check (
     unit in ('count', 'ratio', 'seconds', 'milliseconds')
   )
