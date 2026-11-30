@@ -252,14 +252,14 @@ type Lookup = ReturnType<typeof createLookup>;
  * How a conversation on a service with a window can be written to now: freely
  * `until` the window closes. Past it, on Instagram, the contact's latest
  * comment opens it for one DM (`privately`, until 7 days after the comment),
- * a plain DM: the dispatcher sends it through the comment. With a comment the
- * last word, an answer under the contact's latest (`comment`, a messages.id)
- * is all that goes out.
+ * a plain DM that the dispatcher addresses to the comment (`comment_id`,
+ * Instagram's id for it). With a comment the last word, an answer under the
+ * contact's latest (`comment`, a messages.id) is all that goes out.
  */
 export type Reach = {
   open: boolean;
   until?: number;
-  privately?: { until: number };
+  privately?: { until: number; comment_id: string };
   comment?: string;
 };
 
@@ -274,9 +274,15 @@ type ReachRow = {
   failed: string | null;
 };
 
+/**
+ * A conversation's reach now; with `before` (a message's timestamp), as it
+ * stood for that message, which the dispatcher sends: only what came before it
+ * counts, so a DM spends the comment's for the ones after it, not for itself.
+ */
 export async function readReach(
   supabase: SupabaseClient,
   conv: ChatConversation,
+  before?: string,
 ): Promise<Reach | undefined> {
   const hours = WINDOW_HOURS[conv.service];
   if (!hours) return undefined;
@@ -288,7 +294,10 @@ export async function readReach(
     supabase,
     conv,
     "id, conversation_id, external_id, sender_address, timestamp, kind:content->>kind, internal:content->>internal, failed:status->>failed",
-    { limit: REACH_ROWS },
+    {
+      limit: REACH_ROWS,
+      ...(before && { scope: (q) => q.lt("timestamp", before) }),
+    },
   );
 
   // Notes and reactions are no word in the conversation.
@@ -310,15 +319,19 @@ export async function readReach(
 
   if (service === "instagram" && comment.external_id) {
     const privateUntil = at(comment) + COMMENT_WINDOW_MS;
-    // The DM that went out through it: one of ours after it, written with the
-    // window closed. A failed one did not.
+    // The DM addressed to it: one of ours after it, written with the window
+    // closed. A failed one did not go out.
     const spent = rows.some((r) =>
       !r.sender_address && r.kind !== "comment" && !r.failed &&
       at(r) > at(comment) &&
       !words.some((w) => at(w) <= at(r) && closes(w) > at(r))
     );
     if (!spent && privateUntil > now) {
-      return { open: false, until, privately: { until: privateUntil } };
+      return {
+        open: false,
+        until,
+        privately: { until: privateUntil, comment_id: comment.external_id },
+      };
     }
   }
 

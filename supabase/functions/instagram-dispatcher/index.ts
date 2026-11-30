@@ -8,6 +8,7 @@ import {
   type IgEndpointPayload,
   type IgErrorResponse,
   type IgReactionAction,
+  type IgRecipient,
   type IgSenderAction,
   type IncomingStatus,
   type MessageRow,
@@ -20,6 +21,7 @@ import {
   refuseDisconnected,
 } from "../_shared/dispatch.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
+import { readReach } from "../_shared/inbox.ts";
 import { Json } from "../_shared/db_types.ts";
 import { API_VERSION, graph, InstagramError } from "./graph.ts";
 import { type PostToPublish, publishPost } from "./publish.ts";
@@ -70,38 +72,38 @@ async function findComment(
   return data ?? undefined;
 }
 
-/** Whether Instagram refused a DM for the contact's window being closed. */
-function outsideWindow(error: unknown): boolean {
-  const refusal = error instanceof InstagramError
-    ? (error.cause as IgErrorResponse | undefined)?.error
-    : undefined;
-  return refusal?.code === 10 && refusal.error_subcode === 2534022;
-}
-
 /**
- * The contact's latest comment on the account's posts, by Instagram's id for
- * it: with their window closed, a comment opens it for one DM, which
- * Instagram addresses by the comment. Instagram judges whether it still can.
+ * Who a DM is addressed to: the contact, or, with their window closed, the
+ * comment whose one DM it is. The reach is the one the inbox and the UI show,
+ * as it stood for this message: a DM written before it has spent the
+ * comment's.
  */
-async function latestComment(
+async function recipientOf(
   client: SupabaseClient,
   message: MessageRow,
-): Promise<string | undefined> {
-  const { data } = await client
-    .from("messages")
-    .select("external_id")
-    .eq("organization_id", message.organization_id)
-    .eq("organization_address", message.organization_address)
-    .eq("service", "instagram")
-    .eq("sender_address", message.conversation_address!)
-    .eq("content->>kind", "comment")
-    .not("external_id", "is", null)
-    .order("timestamp", { ascending: false })
-    .limit(1)
-    .maybeSingle()
+  content: OutgoingMessage,
+): Promise<IgRecipient> {
+  const contact = { id: message.conversation_address! };
+
+  // A private reply is a text.
+  if (content.kind !== "text") return contact;
+
+  const { data: conversation } = await client
+    .from("conversations")
+    .select("id, organization_id, service, organization_address, address, type")
+    .eq("id", message.conversation_id)
+    .single()
     .throwOnError();
 
-  return data?.external_id ?? undefined;
+  const reach = await readReach(client, conversation, message.timestamp);
+  if (!reach?.privately) return contact;
+
+  log.info("The window is closed: the DM is addressed to their comment", {
+    message_id: message.id,
+    comment_id: reach.privately.comment_id,
+  });
+
+  return { comment_id: reach.privately.comment_id };
 }
 
 /**
@@ -208,15 +210,13 @@ function toInstagramAttachmentType(kind: string): IgAttachmentType {
  */
 async function outgoingMessageToPayloads({
   content,
-  to,
+  recipient,
   client,
 }: {
   content: OutgoingMessage;
-  to: string;
+  recipient: IgRecipient;
   client: SupabaseClient;
 }): Promise<Array<IgEndpointMessage | IgReactionAction>> {
-  const recipient = { id: to };
-
   switch (content.kind) {
     case "text": {
       return [{
@@ -394,44 +394,20 @@ Deno.serve(async (req) => {
 
       const payloads = await outgoingMessageToPayloads({
         content,
-        to: message.conversation_address,
+        recipient: await recipientOf(client, message, content),
         client,
       });
 
-      const send = async (
-        payloads: Array<IgEndpointMessage | IgReactionAction>,
-      ) => {
-        const responses: IgEndpointMessageResponse[] = [];
-        for (const payload of payloads) {
-          responses.push(
-            await postPayloadToInstagramEndpoint({
-              payload,
-              ig_user_id: message.organization_address,
-              access_token,
-            }),
-          );
-        }
-        return responses;
-      };
-
-      const responses = await send(payloads).catch(async (error) => {
-        // With the window closed, a text can still go out as the one DM the
-        // contact's latest comment allows.
-        if (content.kind !== "text" || !outsideWindow(error)) throw error;
-
-        const comment_id = await latestComment(client, message);
-        if (!comment_id) throw error;
-
-        log.info("The window is closed: the DM goes out through a comment", {
-          message_id: message.id,
-          comment_id,
-        });
-
-        return await send([{
-          recipient: { comment_id },
-          message: { text: content.text },
-        }]);
-      });
+      const responses: IgEndpointMessageResponse[] = [];
+      for (const payload of payloads) {
+        responses.push(
+          await postPayloadToInstagramEndpoint({
+            payload,
+            ig_user_id: message.organization_address,
+            access_token,
+          }),
+        );
+      }
 
       // Reactions and sender actions do not return a message id to track; only
       // genuine message sends do (the first payload, when not a reaction).

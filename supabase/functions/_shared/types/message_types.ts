@@ -315,7 +315,8 @@ export type SharePart = DataPart<"share", {
  * `re_message_id` names (TikTok, up to 1,200 characters), or on the post
  * itself without one. On Instagram a comment also opens a window for one DM to
  * its author, within 7 days of it: a plain text in their direct conversation,
- * which goes out through their latest comment when their window is closed.
+ * which the dispatcher addresses to their latest comment when their window is
+ * closed.
  * TikTok has no such window, and refuses a text naming a comment.
  */
 export type CommentPart =
