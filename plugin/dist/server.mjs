@@ -369,6 +369,7 @@ A WhatsApp conversation takes free-form text only within 24h of the contact's la
   "components": [{"type": "body", "parameters": [{"type": "text", "text": "Ana"}, {"type": "text", "text": "#1234"}]}]
 }}
 \`\`\`
+A template with named variables (\`{{first_name}}\`) takes each value with its name, in any order: \`{"type": "text", "parameter_name": "first_name", "text": "Ana"}\`.
 At insert the template is checked against the account's templates (it must exist, be approved and get one value per variable; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`PUT /functions/v1/whatsapp-management/templates\` lists the account's templates and their variables.
 Note: The \`reply\` tool is easier: it takes a conversation_id and fills in the rest.
 
