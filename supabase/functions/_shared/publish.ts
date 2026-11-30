@@ -26,6 +26,8 @@ type Row = {
 export type Claim = {
   /** The upload a run before this one saved, to resume. */
   container?: string;
+  /** A carousel's items' uploads, saved likewise. */
+  children?: string[];
   /** The post id, when a run before this one published it and recorded it on
    * the publication but died before committing the row. */
   published?: string;
@@ -59,10 +61,11 @@ export async function claimPost(
     .eq("id", message.id)
     .throwOnError();
 
-  const { container } = message.status as OutgoingStatus;
+  const { container, children } = message.status as OutgoingStatus;
 
   return {
     ...(container && { container }),
+    ...(children?.length && { children }),
     ...(publication.external_id && { published: publication.external_id }),
   };
 }
@@ -76,6 +79,19 @@ export async function saveContainer(
   await client
     .from("messages")
     .update({ status: { container } })
+    .eq("id", message.id)
+    .throwOnError();
+}
+
+/** Saves a carousel's items' uploads, before waiting on them. */
+export async function saveChildren(
+  client: SupabaseClient,
+  message: Row,
+  children: string[],
+): Promise<void> {
+  await client
+    .from("messages")
+    .update({ status: { children } })
     .eq("id", message.id)
     .throwOnError();
 }

@@ -57,7 +57,8 @@ Usage:
                                     Send a text (no text: read from stdin)
   openbsp publish <account> <media> [caption] [--story] [--at <time>]
                                     Publish a post on Instagram or TikTok:
-                                    an image or a video, a file or a URL
+                                    an image or a video, a file or a URL;
+                                    several, comma-separated, for a carousel
 
   openbsp api [method] <path> [--data <json|@file|->] [-H "Name: value"]
                                     Call the API: GET (default), POST, PATCH,
@@ -359,7 +360,8 @@ async function publish(
     await resolveAccounts(session.supabase, org.orgId),
     {
       account,
-      media,
+      // Several, comma-separated: a carousel, or a TikTok photo post.
+      media: media.split(",").map((m) => m.trim()).filter(Boolean),
       caption: words.join(" ") || undefined,
       story,
       at,

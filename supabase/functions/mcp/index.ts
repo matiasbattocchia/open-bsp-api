@@ -351,13 +351,13 @@ function createMcpServer(caller: Caller) {
       {
         title: "Publish",
         description:
-          "Publish a post on one of the organization's Instagram or TikTok accounts, now or at a time. On Instagram an image (JPEG) is a feed post, a video a reel, and `story` makes either a story; on TikTok a video (MP4, MOV, WebM) is a video post, a JPEG or WebP image a photo post. It is public. Each call creates a publication (a conversation of type publication) holding the post; delete that conversation to cancel a post not published yet.",
+          "Publish a post on one of the organization's Instagram or TikTok accounts, now or at a time. On Instagram an image (JPEG) is a feed post, a video a reel, `story` makes either a story, and several media are a carousel; on TikTok a video (MP4, MOV, WebM) is a video post, and one or several JPEG or WebP images a photo post. It is public. Each call creates a publication (a conversation of type publication) holding the post; delete that conversation to cancel a post not published yet.",
         inputSchema: {
           account: z.string().describe(
             "The account to publish on: its @username, or its address",
           ),
-          media_url: z.string().describe(
-            "The image or video, at a public http(s) URL the service fetches",
+          media_url: z.union([z.string(), z.array(z.string())]).describe(
+            "The image or video, at a public http(s) URL the service fetches; several, in order, for an Instagram carousel or a TikTok photo post",
           ),
           caption: z.string().optional().describe(
             "The caption (up to 2200 characters); a story shows none",

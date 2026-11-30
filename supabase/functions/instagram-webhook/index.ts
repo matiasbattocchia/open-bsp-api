@@ -426,7 +426,7 @@ async function downloadMediaItem({
 
   return {
     ...message,
-    content: { ...message.content, parts },
+    content: { ...message.content, parts } as MessageInsert["content"],
     ...(errors.length && {
       status: { ...stated, errors } as MessageInsert["status"],
     }),

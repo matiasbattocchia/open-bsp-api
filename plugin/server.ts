@@ -166,7 +166,7 @@ async function handlePublish(
     accounts,
     {
       account: args.account as string,
-      media: args.media as string,
+      media: args.media as string | string[],
       caption: args.caption as string | undefined,
       story: args.story === true,
       at: args.at as string | undefined,
@@ -394,7 +394,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => {
     tools.push({
       name: "publish",
       description:
-        "Publish a post on one of the organization's Instagram or TikTok accounts, now or at a time. On Instagram an image (JPEG) is a feed post, a video a reel, and `story` makes either a story; on TikTok a video (MP4, MOV, WebM) is a video post, a JPEG or WebP image a photo post. It is public: only what the user asked for. Each call creates a publication (a conversation of type publication) holding the post; delete that conversation to cancel a post not published yet.",
+        "Publish a post on one of the organization's Instagram or TikTok accounts, now or at a time. On Instagram an image (JPEG) is a feed post, a video a reel, `story` makes either a story, and several media are a carousel; on TikTok a video (MP4, MOV, WebM) is a video post, and one or several JPEG or WebP images a photo post. It is public: only what the user asked for. Each call creates a publication (a conversation of type publication) holding the post; delete that conversation to cancel a post not published yet.",
       inputSchema: {
         type: "object" as const,
         properties: {
@@ -404,9 +404,12 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => {
               "The account to publish on: its @username, or its address",
           },
           media: {
-            type: "string",
+            anyOf: [
+              { type: "string" },
+              { type: "array", items: { type: "string" } },
+            ],
             description:
-              "The image or video: a file on this computer (its path), or a public http(s) URL",
+              "The image or video: a file on this computer (its path), or a public http(s) URL. Several, in order, for an Instagram carousel or a TikTok photo post",
           },
           caption: {
             type: "string",

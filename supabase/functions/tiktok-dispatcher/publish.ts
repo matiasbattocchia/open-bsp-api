@@ -9,6 +9,7 @@ import {
   saveContainer,
 } from "../_shared/publish.ts";
 import {
+  type CarouselPostPart,
   foreignPostOptions,
   type MessageRow,
   type PostOptions,
@@ -58,7 +59,7 @@ export async function publishPost({
 }: {
   client: SupabaseClient;
   message: MessageRow;
-  content: PostPart;
+  content: PostPart | CarouselPostPart;
   business_id: string;
   access_token: string;
   username?: string;
@@ -105,7 +106,8 @@ export async function publishPost({
       return;
     }
 
-    const photo = PHOTO_TYPES.has(content.file?.mime_type ?? "");
+    const photo = content.type === "parts" ||
+      PHOTO_TYPES.has(content.file?.mime_type ?? "");
     const url = username
       ? `https://www.tiktok.com/@${username}/${
         photo ? "photo" : "video"
@@ -122,21 +124,37 @@ export async function publishPost({
 /** Asks TikTok to fetch and publish the post; returns its share id. */
 async function startPublishing(
   client: SupabaseClient,
-  content: PostPart,
+  content: PostPart | CarouselPostPart,
   business_id: string,
   access_token: string,
 ): Promise<string> {
-  const { mime_type, uri } = content.file ?? {};
+  // Several media are a photo post's images; one is the post's medium.
+  const files = content.type === "parts"
+    ? content.parts.map((part) => part.file)
+    : [content.file];
 
   if (content.data?.story) {
     throw new PublishError("TikTok has no stories to publish");
   }
 
-  if (!uri || !mime_type) {
+  if (files.some((file) => !file?.uri || !file.mime_type)) {
     throw new PublishError("A TikTok post needs a medium: a video or a photo");
   }
 
-  const url = await resolveAppMediaUrl(client, uri);
+  if (
+    content.type === "parts" &&
+    files.some((file) => !PHOTO_TYPES.has(file!.mime_type))
+  ) {
+    throw new PublishError(
+      "A TikTok post of several media is a photo post: JPEG or WebP images only",
+    );
+  }
+
+  const urls = await Promise.all(
+    files.map((file) => resolveAppMediaUrl(client, file!.uri)),
+  );
+  const url = urls[0];
+  const mime_type = files[0]!.mime_type;
 
   // As TikTok's API names them; it judges the values (comments off where the
   // account allows them).
@@ -177,8 +195,8 @@ async function startPublishing(
     }
   };
 
-  if (VIDEO_TYPES.has(mime_type)) {
-    only(["title"], "video");
+  if (content.type !== "parts" && VIDEO_TYPES.has(mime_type)) {
+    only(["title", "photo_cover_index"], "video");
     const { share_id } = await tiktokApi<{ share_id: string }>(
       "/business/video/publish/",
       {
@@ -218,8 +236,8 @@ async function startPublishing(
         access_token,
         body: {
           business_id,
-          photo_images: [url],
-          photo_cover_index: 0,
+          photo_images: urls,
+          photo_cover_index: options.photo_cover_index ?? 0,
           post_info: {
             ...post_info,
             ...given(["title"]),

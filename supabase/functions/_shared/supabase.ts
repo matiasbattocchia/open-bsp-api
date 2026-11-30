@@ -83,6 +83,7 @@ export {
   POST_OPTIONS,
 } from "./types/message_types.ts";
 export type {
+  CarouselPostPart,
   CommentPart,
   DataPart,
   FilePart,

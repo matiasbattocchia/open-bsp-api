@@ -94,6 +94,7 @@ export type OutgoingStatus = {
   // container), kept so a run that dies is resumed rather than repeated.
   publishing?: string | null;
   container?: string;
+  children?: string[]; // a carousel's items' uploads, likewise
   errors?: WebhookError[];
 };
 

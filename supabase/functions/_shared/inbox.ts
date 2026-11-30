@@ -49,7 +49,7 @@ type Content = {
   type?: string;
   kind?: string;
   text?: string;
-  file?: { name?: string };
+  file?: { name?: string; mime_type?: string };
   data?: unknown;
   artifacts?: { type: string; kind?: string; text?: string }[];
   re_message_id?: string;
@@ -451,7 +451,11 @@ export type PostFile = {
 export type NewPost = {
   /** The account it goes out on: its address, or its name (@username). */
   account: string;
-  file: PostFile;
+  /**
+   * Its media, in order: one for a post, a reel or a story; several for an
+   * Instagram carousel or a TikTok photo post.
+   */
+  files: PostFile[];
   caption?: string;
   /** Instagram: a story rather than a feed post (an image) or a reel (a video). */
   story?: boolean;
@@ -463,7 +467,7 @@ export type NewPost = {
 
 /** The publish options, for a tool's description. */
 export const POST_OPTIONS_HELP =
-  'How the service publishes it, named as its API names them. Instagram: collaborators (up to 3 usernames; not on stories), user_tags ([{username, x, y}]; x/y, from 0 to 1, on images), alt_text (images), share_to_feed (reels), is_ai_generated, a reel\'s cover — thumb_offset (a frame, in ms) or cover_url (an image) — and comment_enabled: false to turn comments off. TikTok: disable_comment, disable_duet, disable_stitch (videos), is_brand_organic ("Promotional content"), is_branded_content ("Paid partnership"), is_ai_generated, a video\'s cover — thumbnail_offset (ms) or custom_thumbnail_url — and a photo\'s title. Editing the medium (a frame, a trim, the sound) is not an option: publish it already edited.';
+  'How the service publishes it, named as its API names them. Instagram: collaborators (up to 3 usernames; not on stories), user_tags ([{username, x, y}]; x/y, from 0 to 1, on images), alt_text (images), share_to_feed (reels), is_ai_generated, a reel\'s cover — thumb_offset (a frame, in ms) or cover_url (an image) — and comment_enabled: false to turn comments off. TikTok: disable_comment, disable_duet, disable_stitch (videos), is_brand_organic ("Promotional content"), is_branded_content ("Paid partnership"), is_ai_generated, a video\'s cover — thumbnail_offset (ms) or custom_thumbnail_url — and a photo post\'s title and photo_cover_index. Editing the medium (a frame, a trim, the sound) is not an option: publish it already edited.';
 
 export type CreatedPost = {
   /** The publication's id: deleting it while unpublished cancels the post. */
@@ -521,6 +525,19 @@ export async function createPost(
     );
   }
 
+  if (post.files.length === 0) throw new Error("A post needs a medium");
+  if (post.files.length > 1 && post.story) {
+    throw new Error("A story is one image or video, not several");
+  }
+  if (
+    post.files.length > 1 && account.service === "tiktok" &&
+    post.files.some((f) => !f.mime_type.startsWith("image/"))
+  ) {
+    throw new Error(
+      "A TikTok post of several media is a photo post: images only",
+    );
+  }
+
   const at = post.at ? new Date(post.at) : new Date();
   if (Number.isNaN(at.getTime())) {
     throw new Error(`${post.at} is not a date: give one in ISO 8601`);
@@ -547,14 +564,21 @@ export async function createPost(
     agent_id: reader.agentId ?? null,
     content: {
       version: "1",
-      type: "data",
       kind: "post",
       data: {
         ...(post.story && { story: true }),
         ...(post.options && Object.keys(post.options).length &&
           { options: post.options }),
       },
-      file: post.file,
+      // Several media are a bundle's parts, stored and found as a bundle's.
+      ...(post.files.length === 1 ? { type: "data", file: post.files[0] } : {
+        type: "parts",
+        parts: post.files.map((file) => ({
+          type: "file",
+          kind: file.mime_type.startsWith("video/") ? "video" : "image",
+          file,
+        })),
+      }),
       ...(post.caption && { text: post.caption }),
     },
     ...(post.at && { timestamp: at.toISOString() }),
@@ -669,6 +693,26 @@ export function formatMessageContent(content: Content | null): string {
 }
 
 function formatPart(content: Content): string {
+  // The account's post, a carousel too (shaped as a bundle): what it is, its
+  // caption, its link.
+  if (content.kind === "post") {
+    const data = (content.data ?? {}) as { story?: boolean; url?: string };
+    const what = data.story
+      ? "story"
+      : content.parts?.length
+      ? `carousel of ${content.parts.length}`
+      : content.file?.mime_type?.startsWith("video/")
+      ? "video post"
+      : "post";
+    // A carousel's media, each with what was made of it (a description).
+    const media = (content.parts ?? [])
+      .map((part) => `\n${formatPart(part)}${artifacts(part)}`)
+      .join("");
+    return `(${what}) ${content.text ?? ""}${media}${
+      data.url ? `\n(link: ${data.url})` : ""
+    }`;
+  }
+
   switch (content.type) {
     case "parts":
       // A bundle: each part on its line, with its own artifacts.
@@ -710,18 +754,6 @@ function formatPart(content: Content): string {
           return `(comment${post?.type ? ` on ${post.type}` : ""}) ${
             content.text ?? ""
           }${post?.url ? `\n(post: ${post.url})` : ""}`;
-        }
-        case "post": {
-          // The account's post: what it is, its caption, its link.
-          const file = (content as { file?: { mime_type?: string } }).file;
-          const what = data.story
-            ? "story"
-            : file?.mime_type?.startsWith("video/")
-            ? "video post"
-            : "post";
-          return `(${what}) ${content.text ?? ""}${
-            data.url ? `\n(link: ${data.url})` : ""
-          }`;
         }
         case "poll":
           return `(poll: ${data.question} — ${

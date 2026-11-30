@@ -108,8 +108,11 @@ export async function sendReply(
 export type Post = {
   /** The account it goes out on: its @username, or its address. */
   account: string;
-  /** The image or video: a file on this computer, or a public URL. */
-  media: string;
+  /**
+   * The image or video: a file on this computer, or a public URL. Several, in
+   * order, for an Instagram carousel or a TikTok photo post.
+   */
+  media: string | string[];
   caption?: string;
   story?: boolean;
   /** When to publish it, an ISO 8601 time; now when omitted. */
@@ -164,8 +167,9 @@ export async function publishPost(
   post: Post,
   approve?: (on: string, what: string) => Promise<void>,
 ): Promise<CreatedPost> {
+  const media = [post.media].flat().filter(Boolean);
   if (!post.account) throw new Error("account is required");
-  if (!post.media) throw new Error("media is required");
+  if (!media.length) throw new Error("media is required");
 
   const account = publishingAccount(accounts, post.account);
 
@@ -174,20 +178,24 @@ export async function publishPost(
       `${account.label} (${account.service})${post.at ? ` at ${post.at}` : ""}`,
       [
         post.story ? "A story:" : undefined,
-        basename(post.media),
+        media.map((m) => basename(m)).join(", "),
         post.caption,
       ].filter(Boolean).join(" "),
     );
   }
 
-  const file = /^https?:\/\//.test(post.media)
-    ? await postFileFromUrl(post.media)
-    : await uploadPostFile(supabase, org, post.media);
+  const files = await Promise.all(
+    media.map((m) =>
+      /^https?:\/\//.test(m)
+        ? postFileFromUrl(m)
+        : uploadPostFile(supabase, org, m)
+    ),
+  );
 
   return await createPost(
     supabase,
     { orgId: org.orgId, agentId: org.agentId, accounts },
-    { ...post, account: account.address, file },
+    { ...post, account: account.address, files },
   );
 }
 

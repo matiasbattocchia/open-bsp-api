@@ -193,7 +193,7 @@ export async function publish(
   caller: Caller,
   args: {
     account: string;
-    media_url: string;
+    media_url: string | string[];
     caption?: string;
     story?: boolean;
     at?: string;
@@ -208,7 +208,9 @@ export async function publish(
     accounts: await resolveAccounts(caller.supabase, orgId),
   }, {
     account: args.account,
-    file: await postFileFromUrl(args.media_url),
+    files: await Promise.all(
+      [args.media_url].flat().map((url) => postFileFromUrl(url)),
+    ),
     caption: args.caption,
     story: args.story,
     at: args.at,

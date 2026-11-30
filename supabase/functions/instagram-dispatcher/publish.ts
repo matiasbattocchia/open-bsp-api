@@ -6,10 +6,13 @@ import {
   commitPost,
   PublishError,
   releasePost,
+  saveChildren,
   saveContainer,
 } from "../_shared/publish.ts";
 import { commitDispatchedMessage } from "../_shared/dispatch.ts";
 import {
+  type CarouselPostPart,
+  type FilePart,
   foreignPostOptions,
   type IgErrorResponse,
   type MessageRow,
@@ -39,7 +42,8 @@ type ContainerStatus =
  * Publishes a post on Instagram, in one run: a media container made from the
  * file's URL (Instagram fetches it), waited on until Instagram has processed
  * it, then published. An image is a feed post and a video a reel; `story`
- * makes either a story. See _shared/publish.ts for how a run holds the post
+ * makes either a story. A carousel's items are containers first, the
+ * carousel's made of them. See _shared/publish.ts for how a run holds the post
  * and how the next resumes one that died.
  */
 export async function publishPost({
@@ -50,7 +54,7 @@ export async function publishPost({
 }: {
   client: SupabaseClient;
   message: MessageRow;
-  content: PostPart;
+  content: PostPart | CarouselPostPart;
   access_token: string;
 }): Promise<void> {
   const claim = await claimPost(client, message);
@@ -61,14 +65,55 @@ export async function publishPost({
       return;
     }
 
+    const deadline = Date.now() + WAIT_MS;
     let container = claim.container;
 
-    if (!container) {
-      container = await createContainer(client, message, content, access_token);
+    if (!container && content.type === "parts") {
+      // A carousel: its items first, each a container Instagram processes,
+      // then the carousel's, made of them once they are all ready.
+      const children = claim.children ??
+        await createChildren(client, message, content, access_token);
+      if (!claim.children) await saveChildren(client, message, children);
+
+      for (const child of children) {
+        const ready = await waitFor(child, access_token, deadline);
+        if (ready === "IN_PROGRESS") {
+          log.info(
+            "Instagram is still processing the carousel; the sweep resumes it",
+            { message_id: message.id, child },
+          );
+          await releasePost(client, message);
+          return;
+        }
+        if (ready !== "FINISHED") {
+          throw new InstagramError(
+            `Instagram could not process one of the carousel's media (${ready})`,
+            { cause: await containerError(child, access_token) },
+          );
+        }
+      }
+
+      container = await createCarousel(
+        client,
+        message,
+        content,
+        children,
+        access_token,
+      );
       await saveContainer(client, message, container);
     }
 
-    const status = await waitFor(container, access_token);
+    if (!container) {
+      container = await createContainer(
+        client,
+        message,
+        content as PostPart,
+        access_token,
+      );
+      await saveContainer(client, message, container);
+    }
+
+    const status = await waitFor(container, access_token, deadline);
 
     switch (status) {
       case "FINISHED":
@@ -144,14 +189,12 @@ export async function publishPost({
   }
 }
 
-/** Creates the media container Instagram publishes from. */
-async function createContainer(
+/** What a container fetches its medium from: an image (JPEG) or a video. */
+async function mediumParams(
   client: SupabaseClient,
-  message: MessageRow,
-  content: PostPart,
-  access_token: string,
-): Promise<string> {
-  const { mime_type, uri } = content.file ?? {};
+  file: FilePart["file"] | undefined,
+): Promise<{ params: Record<string, string>; video: boolean }> {
+  const { mime_type, uri } = file ?? {};
 
   if (!uri || !mime_type) {
     throw new PublishError(
@@ -161,31 +204,30 @@ async function createContainer(
 
   const url = await resolveMediaUrl(client, uri);
 
-  const params: Record<string, string> = {};
-
   if (mime_type === "image/jpeg") {
-    params.image_url = url;
-  } else if (mime_type.startsWith("image/")) {
+    return { params: { image_url: url }, video: false };
+  }
+  if (mime_type.startsWith("image/")) {
     throw new PublishError(
       `Instagram publishes JPEG images only, not ${mime_type}`,
     );
-  } else if (mime_type.startsWith("video/")) {
-    params.video_url = url;
-    params.media_type = "REELS";
-  } else {
-    throw new PublishError(
-      `Instagram publishes images and videos, not ${mime_type}`,
-    );
   }
-
-  if (content.data?.story) {
-    params.media_type = "STORIES";
-  } else if (content.text) {
-    params.caption = content.text;
+  if (mime_type.startsWith("video/")) {
+    return { params: { video_url: url }, video: true };
   }
+  throw new PublishError(
+    `Instagram publishes images and videos, not ${mime_type}`,
+  );
+}
 
-  // As Instagram's API names them; it judges the values (a collaborator on a
-  // story, alt text on a reel).
+/**
+ * The post's options, as Instagram's API names them; it judges the values (a
+ * collaborator on a story, alt text on a reel).
+ */
+async function optionParams(
+  client: SupabaseClient,
+  content: PostPart | CarouselPostPart,
+): Promise<Record<string, string>> {
   const options = content.data?.options ?? {};
   const foreign = foreignPostOptions("instagram", options);
   if (foreign.length) {
@@ -194,6 +236,7 @@ async function createContainer(
     );
   }
 
+  const params: Record<string, string> = {};
   for (const key of ["collaborators", "user_tags"] as const) {
     if (options[key]) params[key] = JSON.stringify(options[key]);
   }
@@ -210,7 +253,15 @@ async function createContainer(
   if (options.cover_url) {
     params.cover_url = await resolveMediaUrl(client, options.cover_url);
   }
+  return params;
+}
 
+/** Creates a container: Instagram fetches its medium, and processes it. */
+async function container(
+  message: MessageRow,
+  params: Record<string, string>,
+  access_token: string,
+): Promise<string> {
   const { id } = await graph<{ id: string }>(
     "POST",
     `${message.organization_address}/media`,
@@ -218,17 +269,83 @@ async function createContainer(
     access_token,
     "Could not upload the post's media to Instagram",
   );
-
   return id;
 }
 
-/** Polls the container until it is no longer processing, or WAIT_MS ends. */
+/** The container a single post is published from. */
+async function createContainer(
+  client: SupabaseClient,
+  message: MessageRow,
+  content: PostPart,
+  access_token: string,
+): Promise<string> {
+  const { params, video } = await mediumParams(client, content.file);
+
+  if (content.data?.story) {
+    params.media_type = "STORIES";
+  } else {
+    if (video) params.media_type = "REELS";
+    if (content.text) params.caption = content.text;
+  }
+
+  return await container(
+    message,
+    { ...params, ...await optionParams(client, content) },
+    access_token,
+  );
+}
+
+/**
+ * A carousel's items, in order: each a container of its own, an image's
+ * `text` its alt text.
+ */
+async function createChildren(
+  client: SupabaseClient,
+  message: MessageRow,
+  content: CarouselPostPart,
+  access_token: string,
+): Promise<string[]> {
+  if (content.data?.story) {
+    throw new PublishError("A story is one image or video, not a carousel");
+  }
+
+  const children: string[] = [];
+  for (const part of content.parts) {
+    const { params, video } = await mediumParams(client, part.file);
+    children.push(
+      await container(message, {
+        ...params,
+        ...(video && { media_type: "VIDEO" }),
+        ...(!video && part.text && { alt_text: part.text }),
+        is_carousel_item: "true",
+      }, access_token),
+    );
+  }
+  return children;
+}
+
+/** The carousel's container, made of its items', with the caption and options. */
+async function createCarousel(
+  client: SupabaseClient,
+  message: MessageRow,
+  content: CarouselPostPart,
+  children: string[],
+  access_token: string,
+): Promise<string> {
+  return await container(message, {
+    media_type: "CAROUSEL",
+    children: children.join(","),
+    ...(content.text && { caption: content.text }),
+    ...await optionParams(client, content),
+  }, access_token);
+}
+
+/** Polls a container until it is no longer processing, or the run's time ends. */
 async function waitFor(
   container: string,
   access_token: string,
+  deadline: number,
 ): Promise<ContainerStatus> {
-  const deadline = Date.now() + WAIT_MS;
-
   for (let attempt = 0;; attempt++) {
     const { status_code } = await graph<{ status_code: ContainerStatus }>(
       "GET",

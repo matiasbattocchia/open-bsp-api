@@ -550,9 +550,9 @@ Deno.serve(async (req) => {
   const files: FileToAnalyze[] = content.type === "file"
     ? [content as FileToAnalyze]
     : content.type === "parts"
-    ? content.parts.filter((part): part is FileToAnalyze =>
-      part.type === "file"
-    )
+    ? (content.parts as { type: string }[]).filter((
+      part,
+    ): part is FileToAnalyze => part.type === "file")
     : [];
 
   if (!files.length) {
