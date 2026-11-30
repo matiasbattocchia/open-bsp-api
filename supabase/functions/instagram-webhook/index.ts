@@ -927,10 +927,16 @@ async function linkShares(
   const links = shares.flatMap(({ code }) =>
     ["p", "reel"].map((kind) => `https://www.instagram.com/${kind}/${code}/`)
   );
+  // A share links to a post of the organization it was sent to, never to
+  // another's.
+  const organizations = [
+    ...new Set(shares.map(({ message }) => message.organization_id)),
+  ];
 
   const { data: posts } = await client
     .from("messages")
     .select("organization_id, external_id, url:content->data->>url")
+    .in("organization_id", organizations)
     .eq("service", "instagram")
     .eq("content->>kind", "post")
     .in("content->data->>url", links)

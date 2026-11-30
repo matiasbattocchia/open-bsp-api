@@ -125,6 +125,14 @@ on public.messages
 using gin ((content->'parts') jsonb_path_ops)
 where content->>'type' = 'parts';
 
+-- An organization's rows by the link they carry: a shared post is matched to
+-- the account's own post by its permalink (instagram-webhook linkShares).
+-- Partial, so it holds the shares and posts alone.
+create index messages_data_url_idx
+on public.messages
+using btree (organization_id, (content->'data'->>'url'))
+where content->'data'->>'url' is not null;
+
 create trigger handle_new_message
 before insert
 on public.messages
