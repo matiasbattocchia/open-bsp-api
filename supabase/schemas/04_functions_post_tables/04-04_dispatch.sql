@@ -42,3 +42,34 @@ begin
   return _duplicate_status is not null;
 end;
 $$;
+
+-- Takes a post for the dispatcher run publishing it, which can take minutes
+-- (a video, processed by the service before it publishes): `status.publishing`
+-- is when the run took it, so the retry sweep's run meanwhile finds it held
+-- and leaves. One UPDATE, so two runs cannot both take it: the second waits
+-- on the row lock, then re-reads the filter against the first one's lease. A
+-- lease older than `lease` belonged to a run that died, and is taken over.
+--
+-- Returns the row's status once taken — with the upload a dead run saved, to
+-- resume — or null when another run holds it or it is no longer pending.
+-- Not a PostgREST PATCH: its representation re-applies the filter to the
+-- updated row, whose fresh lease fails it, so a taken row reads as not taken.
+--
+-- Security invoker: members may not update messages (05-05), so only the
+-- service role takes anything with it.
+create function public.claim_publishing(message_id uuid, lease interval)
+returns jsonb
+language sql
+security invoker
+set search_path to ''
+as $$
+  update public.messages m
+  set status = jsonb_build_object('publishing', now())
+  where m.id = claim_publishing.message_id
+    and m.status ? 'pending'
+    and (
+      m.status->>'publishing' is null
+      or (m.status->>'publishing')::timestamptz < now() - claim_publishing.lease
+    )
+  returning m.status;
+$$;

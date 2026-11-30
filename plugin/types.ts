@@ -93,8 +93,9 @@ export type ConversationRow = {
   service: Service;
   organization_address: string;
   address: string;
+  external_id: string | null;
   name: string | null;
-  type: "direct" | "group" | "channel" | "broadcast" | null;
+  type: "direct" | "group" | "channel" | "broadcast" | "publication" | null;
   extra: Record<string, unknown> | null;
   created_at: string;
   updated_at: string;

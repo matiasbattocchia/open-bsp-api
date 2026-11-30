@@ -355,6 +355,165 @@ export async function replyContent(
   };
 }
 
+// ── Posts ───────────────────────────────────────────────────────────────
+
+/** The services whose accounts publish posts. */
+const PUBLISHING = new Set(["instagram"]);
+
+/** The medium of a post: stored (internal://media/…) or a public URL. */
+export type PostFile = {
+  uri: string;
+  mime_type: string;
+  name?: string;
+  size?: number;
+};
+
+export type NewPost = {
+  /** The account it goes out on: its address, or its name (@username). */
+  account: string;
+  file: PostFile;
+  caption?: string;
+  /** Instagram: a story rather than a feed post (an image) or a reel (a video). */
+  story?: boolean;
+  /** When to publish it, an ISO 8601 date; now when omitted. */
+  at?: string;
+};
+
+export type CreatedPost = {
+  /** The publication's id: deleting it while unpublished cancels the post. */
+  id: string;
+  service: string;
+  account: string;
+  at: string;
+};
+
+/** The account a post goes out on, by its address or its name. */
+export function publishingAccount(
+  accounts: Accounts,
+  account: string,
+): { address: string; service: string; label: string } {
+  const wanted = account.trim().replace(/^@/, "").toLowerCase();
+  const publishing = [...accounts].filter(([, a]) => PUBLISHING.has(a.service));
+
+  const found = publishing.find(([address, a]) =>
+    address === account.trim() ||
+    a.label.replace(/^@/, "").toLowerCase() === wanted
+  );
+
+  if (!found) {
+    throw new Error(
+      publishing.length
+        ? `No account ${account} publishes posts here: ${
+          publishing.map(([, a]) => `${a.label} (${a.service})`).join(", ")
+        }`
+        : "No connected account here publishes posts: connect an Instagram account",
+    );
+  }
+
+  const [address, { service, label }] = found;
+  return { address, service, label };
+}
+
+/**
+ * Creates a publication — a conversation of type `publication` — with its
+ * post as the first row, which the dispatcher publishes when `at` comes (a
+ * scheduled one within about a minute of it). Cancelling is deleting the
+ * publication while it is unpublished; a failed insert of the post deletes it
+ * too, so no empty publication is left behind.
+ */
+export async function createPost(
+  supabase: SupabaseClient,
+  reader: Pick<Reader, "orgId" | "agentId" | "accounts">,
+  post: NewPost,
+): Promise<CreatedPost> {
+  const account = publishingAccount(reader.accounts, post.account);
+
+  const at = post.at ? new Date(post.at) : new Date();
+  if (Number.isNaN(at.getTime())) {
+    throw new Error(`${post.at} is not a date: give one in ISO 8601`);
+  }
+
+  const { data: publication } = await supabase
+    .from("conversations")
+    .insert({
+      organization_id: reader.orgId,
+      service: account.service,
+      organization_address: account.address,
+      // The publication's own id, which the database sets whatever is given.
+      address: "",
+      type: "publication",
+    })
+    .select("id")
+    .single()
+    .throwOnError();
+
+  const { error } = await supabase.from("messages").insert({
+    organization_id: reader.orgId,
+    conversation_id: publication.id,
+    sender_address: null,
+    agent_id: reader.agentId ?? null,
+    content: {
+      version: "1",
+      type: "data",
+      kind: "post",
+      data: post.story ? { story: true } : {},
+      file: post.file,
+      ...(post.caption && { text: post.caption }),
+    },
+    ...(post.at && { timestamp: at.toISOString() }),
+  });
+
+  if (error) {
+    await supabase.from("conversations").delete().eq("id", publication.id);
+    throw new Error(
+      `The post was not created: ${error.message}${
+        error.hint ? ` (${error.hint})` : ""
+      }`,
+    );
+  }
+
+  return {
+    id: publication.id,
+    service: account.service,
+    account: account.label,
+    at: at.toISOString(),
+  };
+}
+
+// Extension → mime, for a medium given by URL whose server does not say.
+const POST_MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  mp4: "video/mp4",
+  mov: "video/quicktime",
+};
+
+/** A post's medium given by its public URL: what it is, as its server says. */
+export async function postFileFromUrl(url: string): Promise<PostFile> {
+  if (!/^https?:\/\//.test(url)) {
+    throw new Error(`${url} is not a public http(s) URL`);
+  }
+
+  const head = await fetch(url, { method: "HEAD" }).catch(() => undefined);
+  const said = head?.ok
+    ? head.headers.get("content-type")?.split(";")[0].trim()
+    : undefined;
+  const extension = new URL(url).pathname.split(".").pop()?.toLowerCase();
+  const mime_type = said && /^(image|video)\//.test(said)
+    ? said
+    : POST_MIME[extension ?? ""];
+
+  if (!mime_type) {
+    throw new Error(`Could not tell whether ${url} is an image or a video`);
+  }
+
+  const size = Number(head?.headers.get("content-length"));
+
+  return { uri: url, mime_type, ...(size > 0 && { size }) };
+}
+
 // ── Message content ─────────────────────────────────────────────────────
 
 const clip = (text: string, max: number) =>
@@ -441,6 +600,18 @@ function formatPart(content: Content): string {
           return `(comment${post?.type ? ` on ${post.type}` : ""}) ${
             content.text ?? ""
           }${post?.url ? `\n(post: ${post.url})` : ""}`;
+        }
+        case "post": {
+          // The account's post: what it is, its caption, its link.
+          const file = (content as { file?: { mime_type?: string } }).file;
+          const what = data.story
+            ? "story"
+            : file?.mime_type?.startsWith("video/")
+            ? "video post"
+            : "post";
+          return `(${what}) ${content.text ?? ""}${
+            data.url ? `\n(link: ${data.url})` : ""
+          }`;
         }
         case "poll":
           return `(poll: ${data.question} — ${

@@ -850,6 +850,7 @@ Configure the Instagram app
      - `instagram_business_basic`
      - `instagram_business_manage_messages`
      - `instagram_business_manage_comments`
+     - `instagram_business_content_publish`
 3. App review > Requests > Click **Next**
 
 ### Allowed usage

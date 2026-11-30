@@ -89,6 +89,11 @@ export type OutgoingStatus = {
   failed?: string;
   preprocessing?: string;
   preprocessed?: string;
+  // A post being published (_shared/publish.ts): when the run publishing it
+  // took it, and the platform's id for its upload (an Instagram media
+  // container), kept so a run that dies is resumed rather than repeated.
+  publishing?: string | null;
+  container?: string;
   errors?: WebhookError[];
 };
 

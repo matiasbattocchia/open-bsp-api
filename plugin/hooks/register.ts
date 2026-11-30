@@ -146,7 +146,7 @@ export const register: Register = (on, options) => {
       };
     }
     const input = (e.input ?? {}) as { method?: string; path?: string };
-    const changes = name === "reply" ||
+    const changes = name === "reply" || name === "publish" ||
       (name === "query" &&
         isChange((input.method ?? "GET").toUpperCase(), input.path ?? ""));
     if (!changes) return next(e);
@@ -165,6 +165,8 @@ export const register: Register = (on, options) => {
       decider: "person",
       reason: name === "reply"
         ? "Your OpenBSP permission mode asks before each message Claude sends."
+        : name === "publish"
+        ? "Your OpenBSP permission mode asks before each post Claude publishes."
         : "Your OpenBSP permission mode asks before each change Claude makes.",
     };
   }).catch(() => ({

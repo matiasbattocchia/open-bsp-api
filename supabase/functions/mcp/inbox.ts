@@ -4,7 +4,9 @@
 // key keeps no place, so it passes `since` itself.
 import {
   createLookup,
+  createPost,
   FIRST_LOOK_BACK_MS,
+  postFileFromUrl,
   readConversation,
   type Reader,
   readInbox,
@@ -173,4 +175,35 @@ export async function reply(
       conv.address,
     )).name;
   return `Queued on ${conv.service}, to ${to}.`;
+}
+
+/**
+ * Creates a post on one of the organization's accounts, published when `at`
+ * comes (now when omitted). The medium is a public URL the service fetches.
+ */
+export async function publish(
+  caller: Caller,
+  args: {
+    account: string;
+    media_url: string;
+    caption?: string;
+    story?: boolean;
+    at?: string;
+  },
+): Promise<string> {
+  const { orgId, membership } = await workspace(caller);
+
+  const post = await createPost(caller.supabase, {
+    orgId,
+    agentId: membership?.agentId,
+    accounts: await resolveAccounts(caller.supabase, orgId),
+  }, {
+    account: args.account,
+    file: await postFileFromUrl(args.media_url),
+    caption: args.caption,
+    story: args.story,
+    at: args.at,
+  });
+
+  return `Queued on ${post.service} (${post.account}), to publish at ${post.at}: publication ${post.id}. Cancel it before then by deleting the conversation (DELETE /rest/v1/conversations?id=eq.${post.id}).`;
 }

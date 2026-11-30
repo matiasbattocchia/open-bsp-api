@@ -106,6 +106,26 @@ export async function approveReply(
     ));
 }
 
+/** Throws unless the user lets this post be published. */
+export async function approvePublish(
+  ui: Ui,
+  on: string,
+  what: string,
+): Promise<void> {
+  if (byHooks || mode === "allow") return;
+  if (mode === "read") throw refused("Not published");
+
+  await approve(ui, "Not published", () =>
+    form(
+      ui,
+      [
+        `Publish this on ${on}? Accept publishes it, Decline doesn't.`,
+        ...wrap(what, 2),
+      ].join("\n"),
+      {},
+    ));
+}
+
 /** Throws unless the user lets this change through. */
 export async function approveChange(
   ui: Ui,

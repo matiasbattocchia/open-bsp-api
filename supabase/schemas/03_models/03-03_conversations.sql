@@ -19,17 +19,32 @@ create table public.conversations (
   --   own id   group and channel have a name and a mutable membership, so
   --            their identity is their own, and the address is the row's id.
   --
+  -- A `publication` addresses itself too, on any service: the row's id. It
+  -- exists before the platform names the post, and its address never changes;
+  -- the platform's name for the post is external_id.
+  --
   -- Keeping it NOT NULL is what lets the identity index below be a plain
   -- unique constraint instead of one whose behaviour depends on NULL
   -- semantics.
   address text not null,
+  -- The platform's id for the conversation when that is not its address: a
+  -- publication's post id (Instagram media id, TikTok video id), which the
+  -- platform hands out on publishing. It plays messages.external_id's part:
+  -- written once, by the service that learns it (the dispatcher on
+  -- publishing, a webhook meeting a post for the first time), never stated
+  -- by a member (before_insert_on_conversations) and never rewritten
+  -- (preserve_conversation_addressing). Unique per account, so comments find
+  -- their publication by it and two webhooks meeting the same post at once
+  -- create one.
+  external_id text,
   name text,
   -- The shape of the channel, in one cross-service vocabulary:
   --
-  --   direct     member-defined  WhatsApp/Instagram DM, Slack im AND mpim
-  --   group      private N       WhatsApp group, Slack/Teams private channel
-  --   channel    public N        Slack public channel
-  --   broadcast  fan-out         WhatsApp broadcast list
+  --   direct       member-defined  WhatsApp/Instagram DM, Slack im AND mpim
+  --   group        private N       WhatsApp group, Slack/Teams private channel
+  --   channel      public N        Slack public channel
+  --   broadcast    fan-out         WhatsApp broadcast list
+  --   publication  one post        Instagram post/reel/story, TikTok post
   --
   -- The cut is identity, not arity: a direct IS its member set — at any size
   -- (a Slack mpim is a multi-party direct) — so it can be neither joined nor
@@ -37,7 +52,9 @@ create table public.conversations (
   -- are named containers with a membership that changes. broadcast is not a
   -- conversation anyone is in — it fans out to N individual chats on the
   -- receiving side — and exists here because production already carries one
-  -- (`…@broadcast`).
+  -- (`…@broadcast`). A publication is one post of the account's: its first
+  -- row is the post itself, outgoing, and the dispatcher publishes it rather
+  -- than sending it to anyone.
   --
   -- `text` + a check, deliberately not an enum: this column is referenced by
   -- an RLS policy, and `db diff` cannot add a value to an enum in that
@@ -49,6 +66,8 @@ create table public.conversations (
   -- retyping a group as a channel is a real operation (Slack calls it
   -- "convert to public"). No API role can UPDATE a conversation on any other
   -- service (05-03), so a mirror row cannot be reclassified by a member.
+  -- Members create a `publication` directly (05-03); every other shape on a
+  -- mirror service is minted by its first message.
   --
   -- Nullable, with no column default, so that "not classified yet" stays
   -- distinguishable from "classified as direct". Slack needs that: a reaction
@@ -89,7 +108,7 @@ alter table only public.conversations
 add constraint conversations_type_check
 check (
   type is null
-  or type in ('direct', 'group', 'channel', 'broadcast')
+  or type in ('direct', 'group', 'channel', 'broadcast', 'publication')
 );
 
 -- A conversation IS a channel: one row per peer on an account, for the life of
@@ -130,6 +149,15 @@ add constraint conversations_organization_address_fkey
 foreign key (organization_id, service, organization_address)
 references public.organizations_addresses(organization_id, service, address)
 on delete cascade;
+
+-- See external_id. A plain unique index, not a partial one: nulls are
+-- distinct, so every conversation without an external id passes, and a writer
+-- can still name these columns as its upsert's conflict target (PostgREST's
+-- on_conflict cannot state a partial index's predicate). Led by the identity
+-- index's columns, in its order, for the same lookup by account.
+create unique index conversations_external_id_idx
+on public.conversations
+using btree (organization_id, organization_address, service, external_id);
 
 create index conversations_updated_at_idx
 on public.conversations

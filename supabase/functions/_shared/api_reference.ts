@@ -97,9 +97,10 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 | organization_id | uuid | FK → organizations.id |
 | service | service | |
 | organization_address | text | the account that holds it |
-| address | text | the peer: individual or group/channel address |
+| address | text | the peer: individual or group/channel address; a publication's own id |
+| external_id | text | a publication's post id on the service, once published |
 | name | text | group/channel name |
-| type | text | direct, group, channel, broadcast |
+| type | text | direct, group, channel, broadcast, publication (one of the account's posts) |
 | extra | jsonb | |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
@@ -132,10 +133,10 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 }
 \`\`\`
 
-Types: text, file, data. Kinds vary by type (text: text/caption; file: audio/image/video/document/sticker; data: location/contacts/reaction/share/poll/template/media_placeholder/unsupported).
+Types: text, file, data. Kinds vary by type (text: text/caption; file: audio/image/video/document/sticker; data: location/contacts/reaction/share/comment/post/poll/template/media_placeholder/unsupported).
 \`content.internal: true\` marks a record-only row (AI tool traces, errors): never dispatched, not part of the conversation.
 
-**Text limits:** an outgoing text (or caption) longer than its service sends is refused at insert — whatsapp 4096 (caption 1024), instagram 1000, tiktok 6000, slack 40000, whatsapp-web 65536 characters. \`POST /rest/v1/rpc/text_limit\` with \`{"service": "...", "type": "text"|"file"}\` returns it. Split longer texts into several messages.
+**Text limits:** an outgoing text (or caption) longer than its service sends is refused at insert — whatsapp 4096 (caption 1024), instagram 1000, tiktok 6000, slack 40000, whatsapp-web 65536 characters; a post's caption 2200. \`POST /rest/v1/rpc/text_limit\` with \`{"service": "...", "type": "text"|"file"|"post"}\` returns it. Split longer texts into several messages.
 
 ### organizations_addresses
 | Column | Type | Notes |
@@ -279,4 +280,22 @@ A WhatsApp conversation takes free-form text only within 24h of the contact's la
 \`\`\`
 At insert the template is checked against the account's templates (it must exist, be approved and get one value per variable; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`PUT /functions/v1/whatsapp-management/templates\` lists the account's templates and their variables.
 Note: The \`reply\` tool is easier: it takes a conversation_id and fills in the rest.
+
+**Publish a post (Instagram):** a post is a publication — a conversation of type \`publication\` — whose first message is the post; the dispatcher publishes it at the message's \`timestamp\` (now by default; a later one schedules it, published within about a minute of it). Create the publication, then its post:
+\`POST /rest/v1/conversations\` with body \`{"organization_id": "<uuid>", "service": "instagram", "organization_address": "<account address>", "address": "", "type": "publication"}\` and header \`Prefer: return=representation\` (its address becomes its own id), then
+\`\`\`json
+POST /rest/v1/messages
+{
+  "organization_id": "<uuid>",
+  "conversation_id": "<publication id>",
+  "timestamp": "2026-12-01T15:00:00Z",
+  "content": {"version": "1", "type": "data", "kind": "post", "data": {},
+    "file": {"mime_type": "image/jpeg", "uri": "https://example.com/photo.jpg"},
+    "text": "The caption"}
+}
+\`\`\`
+An image (JPEG only) is a feed post, a video a reel; \`"data": {"story": true}\` makes either a story, which shows no caption. The file is a public URL the service fetches, or a stored one (\`internal://media/organizations/<org>/attachments/<id>\`, uploaded to the \`media\` bucket). Once published, the publication's \`external_id\` and the message's are the post's id, and \`content.data.url\` its link; a failure is in the message's \`status.errors\`.
+Cancel one not published yet by deleting its publication: \`DELETE /rest/v1/conversations?id=eq.<publication id>\` (a published one can't be deleted). To reschedule, cancel and create it again.
+List them: \`GET /rest/v1/conversations?type=eq.publication&select=id,service,organization_address,external_id,messages(timestamp,content,status)&order=created_at.desc\`
+The \`publish\` tool is easier: it takes the account, the medium and the caption.
 `;

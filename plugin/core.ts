@@ -1,13 +1,21 @@
 /**
  * What the plugin's MCP server (server.ts) and the CLI (cli.ts) both do with
- * a signed-in user: send a reply, say what is set up. Whether a send may go
- * is the caller's: the server puts it to the user's permission mode, while the
- * CLI's user is the one who ran the command.
+ * a signed-in user: send a reply, publish a post, say what is set up. Whether
+ * a send or a post may go is the caller's: the server puts it to the user's
+ * permission mode, while the CLI's user is the one who ran the command.
  */
 
+import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { basename, extname } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  type CreatedPost,
   createLookup,
+  createPost,
+  type PostFile,
+  postFileFromUrl,
+  publishingAccount,
   replyContent,
 } from "../supabase/functions/_shared/inbox.ts";
 import type { Accounts, Org } from "./org.ts";
@@ -88,6 +96,100 @@ export async function sendReply(
   }
 
   return conv.service;
+}
+
+export type Post = {
+  /** The account it goes out on: its @username, or its address. */
+  account: string;
+  /** The image or video: a file on this computer, or a public URL. */
+  media: string;
+  caption?: string;
+  story?: boolean;
+  /** When to publish it, an ISO 8601 time; now when omitted. */
+  at?: string;
+};
+
+// The media a post takes, by extension, for a file on this computer.
+const POST_MIME: Record<string, string> = {
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".png": "image/png",
+  ".webp": "image/webp",
+  ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+};
+
+/**
+ * A file on this computer, uploaded to the organization's media where the
+ * dispatcher signs a link to it for the service.
+ */
+async function uploadPostFile(
+  supabase: SupabaseClient,
+  org: Org,
+  path: string,
+): Promise<PostFile> {
+  const mime_type = POST_MIME[extname(path).toLowerCase()];
+  if (!mime_type) {
+    throw new Error(
+      `${path}: a post takes an image or a video (${
+        Object.keys(POST_MIME).join(" ")
+      })`,
+    );
+  }
+
+  const bytes = await readFile(path);
+  const key = `organizations/${org.orgId}/attachments/${randomUUID()}`;
+
+  const { error } = await supabase.storage
+    .from("media")
+    .upload(key, bytes, { contentType: mime_type });
+  if (error) throw new Error(`Could not upload ${path}: ${error.message}`);
+
+  return {
+    uri: `internal://media/${key}`,
+    mime_type,
+    name: basename(path),
+    size: bytes.length,
+  };
+}
+
+/**
+ * Creates a post on one of the organization's accounts, published when `at`
+ * comes. `approve` hears where it goes and what it says before anything is
+ * uploaded or created, and throws to stop it.
+ */
+export async function publishPost(
+  supabase: SupabaseClient,
+  org: Org,
+  accounts: Accounts,
+  post: Post,
+  approve?: (on: string, what: string) => Promise<void>,
+): Promise<CreatedPost> {
+  if (!post.account) throw new Error("account is required");
+  if (!post.media) throw new Error("media is required");
+
+  const account = publishingAccount(accounts, post.account);
+
+  if (approve) {
+    await approve(
+      `${account.label} (${account.service})${post.at ? ` at ${post.at}` : ""}`,
+      [
+        post.story ? "A story:" : undefined,
+        basename(post.media),
+        post.caption,
+      ].filter(Boolean).join(" "),
+    );
+  }
+
+  const file = /^https?:\/\//.test(post.media)
+    ? await postFileFromUrl(post.media)
+    : await uploadPostFile(supabase, org, post.media);
+
+  return await createPost(
+    supabase,
+    { orgId: org.orgId, agentId: org.agentId, accounts },
+    { ...post, account: account.address, file },
+  );
 }
 
 /** Who is signed in, the organization they work in, and its accounts. */

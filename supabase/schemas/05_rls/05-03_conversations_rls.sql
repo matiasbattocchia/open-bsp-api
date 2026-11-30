@@ -18,6 +18,9 @@ alter table public.conversations enable row level security;
 -- bot has not joined. Services that cannot be initiated at all (Instagram,
 -- which only allows replies inside its window) fail in the dispatcher, where
 -- the real rule lives — not here.
+--
+-- A publication is the exception, below: the account's own post, which this
+-- side creates and the platform mirrors, not the other way round.
 create policy "members can read their orgs conversations"
 on public.conversations
 for select
@@ -105,5 +108,50 @@ using (
       and id not in (select public.get_restricted_conversations())
     )
     or id in (select public.get_participant_conversations())
+  )
+);
+
+-- A publication is a post the account makes, so a member creates it — the one
+-- shape on a mirror service that starts here: the conversation first, then its
+-- post as the first message, which the dispatcher publishes. Its address is
+-- its own id and its external_id the platform's, both set by
+-- before_insert_on_conversations whatever the member states; the account must
+-- be one the member can see, the same account rule as reading it. Whether
+-- the service can publish at all is the dispatcher's question, as with any
+-- send.
+create policy "members can create their orgs publications"
+on public.conversations
+for insert
+to authenticated, anon
+with check (
+  organization_id in (
+    select public.get_authorized_orgs('member')
+  )
+  and type = 'publication'
+  and service <> 'local'::public.service
+  and (organization_id, service, organization_address) in (
+    select v.organization_id, v.service, v.address
+    from public.get_visible_addresses() v
+  )
+);
+
+-- Cancelling a publication is deleting it, its post with it (messages
+-- cascade), while the platform has not named it: a null external_id is a post
+-- not published yet, scheduled or failed. A published one mirrors a post that
+-- exists on the platform, so it stays, like every other mirror row.
+-- Rescheduling is cancelling and creating again (no UPDATE on messages).
+create policy "members can delete their orgs unpublished publications"
+on public.conversations
+for delete
+to authenticated, anon
+using (
+  organization_id in (
+    select public.get_authorized_orgs('member')
+  )
+  and type = 'publication'
+  and external_id is null
+  and (organization_id, service, organization_address) in (
+    select v.organization_id, v.service, v.address
+    from public.get_visible_addresses() v
   )
 );

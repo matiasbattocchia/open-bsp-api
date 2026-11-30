@@ -314,7 +314,7 @@ export type AIAgentExtra = {
    * column; this is the half that stayed.
    */
   role?: string;
-  mode?: "active" | "draft" | "inactive";
+  mode?: "active" | "inactive";
   /**
    * Debounce: how long to wait for the contact to finish typing before
    * answering, so a burst of messages gets one reply. Was an organization

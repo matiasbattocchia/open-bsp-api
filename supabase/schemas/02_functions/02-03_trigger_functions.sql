@@ -61,6 +61,9 @@ begin
   new.address := old.address;
   new.organization_address := old.organization_address;
   new.service := old.service;
+  -- Fill-once, like messages.sender_address: the dispatcher fills it on
+  -- publishing, and nothing rewrites a post id once the platform gave one.
+  new.external_id := coalesce(old.external_id, new.external_id);
 
   if current_role not in ('service_role', 'postgres', 'supabase_admin') then
     new.type := old.type;
@@ -546,6 +549,19 @@ begin
   -- could see or delete the row holding it.
   if new.service = 'local' and new.type in ('group', 'channel') then
     new.address := new.id::text;
+  end if;
+
+  -- A publication is identified by itself on every service, for the same
+  -- reason, and because it exists before the platform names the post. The
+  -- platform's name is external_id, which only the service writes: a member
+  -- stating one could claim a post the account did not make, and the
+  -- comments under it would land in their row.
+  if new.type = 'publication' then
+    new.address := new.id::text;
+
+    if current_role not in ('service_role', 'postgres', 'supabase_admin') then
+      new.external_id := null;
+    end if;
   end if;
 
   -- A conversation minted without a stated shape is 1:1 — that is what an

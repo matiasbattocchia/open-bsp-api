@@ -87,6 +87,7 @@ export type {
   OutgoingMessage,
   Part,
   Parts,
+  PostPart,
   TaskInfo,
   TextPart,
   ToolEventInfo,

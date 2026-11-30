@@ -33,7 +33,7 @@ import {
   resolveAccounts,
   type Role,
 } from "./org.ts";
-import { describeSession, sendReply } from "./core.ts";
+import { describeSession, publishPost, sendReply } from "./core.ts";
 import { API_REFERENCE } from "../supabase/functions/_shared/api_reference.ts";
 
 const HELP =
@@ -54,6 +54,9 @@ Usage:
   openbsp inbox <conversation>      One conversation, opened
   openbsp reply <conversation> [text] [--reply-to <message>]
                                     Send a text (no text: read from stdin)
+  openbsp publish <account> <media> [caption] [--story] [--at <time>]
+                                    Publish a post on Instagram: an image
+                                    (JPEG) or a video, a file or a URL
 
   openbsp api [method] <path> [--data <json|@file|->] [-H "Name: value"]
                                     Call the API: GET (default), POST, PATCH,
@@ -63,6 +66,8 @@ Usage:
 Options:
   --since <when>   A time (2026-11-28T10:00:00Z) or an age (30m, 2h, 1d);
                    reading from it leaves the last check's place alone
+  --story          publish: a story instead of a feed post or reel
+  --at <time>      publish: when (2026-12-01T15:00:00Z); now when omitted
   --json           status and orgs as JSON
   -h, --help       This help
   -v, --version    The version
@@ -332,6 +337,29 @@ async function reply(args: string[], replyTo?: string): Promise<void> {
   console.log(`Queued on ${service}.`);
 }
 
+async function publish(
+  args: string[],
+  story: boolean,
+  at?: string,
+): Promise<void> {
+  const [account, media, ...words] = args;
+  if (!account || !media) {
+    throw new UsageError("publish <account> <media> [caption]");
+  }
+
+  const session = await signedIn();
+  const org = await workingOrg(session);
+  const post = await publishPost(
+    session.supabase,
+    org,
+    await resolveAccounts(session.supabase, org.orgId),
+    { account, media, caption: words.join(" ") || undefined, story, at },
+  );
+  console.log(
+    `Queued on ${post.service} (${post.account}), to publish at ${post.at}: publication ${post.id}.`,
+  );
+}
+
 /** What was piped in, without its last line break. */
 async function stdin(): Promise<string> {
   if (process.stdin.isTTY) return "";
@@ -412,6 +440,8 @@ async function main(): Promise<void> {
       github: { type: "boolean" },
       since: { type: "string" },
       "reply-to": { type: "string" },
+      story: { type: "boolean" },
+      at: { type: "string" },
       data: { type: "string", short: "d" },
       header: { type: "string", short: "H", multiple: true },
       json: { type: "boolean" },
@@ -437,6 +467,8 @@ async function main(): Promise<void> {
       return await inbox(args, values.since);
     case "reply":
       return await reply(args, values["reply-to"]);
+    case "publish":
+      return await publish(args, values.story ?? false, values.at);
     case "api":
       return await api(args, values.data, values.header ?? []);
     case "docs":

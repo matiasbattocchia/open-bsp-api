@@ -18,19 +18,10 @@ import { createSignedUrl } from "../_shared/media.ts";
 import { commitDispatchedMessage } from "../_shared/dispatch.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import { Json } from "../_shared/db_types.ts";
+import { API_VERSION, InstagramError } from "./graph.ts";
+import { publishPost } from "./publish.ts";
 
-const API_VERSION = "v25.0";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-
-class InstagramError extends Error {
-  constructor(
-    message: string,
-    options?: { cause?: { headers: unknown; body: unknown } | IgErrorResponse },
-  ) {
-    super(message, options);
-    this.name = "InstagramError";
-  }
-}
 
 /**
  * Instagram messaging error codes that are transient and should be retried.
@@ -371,6 +362,12 @@ Deno.serve(async (req) => {
   if (message.sender_address === null) {
     try {
       const content = message.content as OutgoingMessage;
+
+      if (content.kind === "post") {
+        await publishPost({ client, message, content, access_token });
+
+        return new Response();
+      }
 
       if (content.kind === "comment") {
         await commitDispatchedMessage({
