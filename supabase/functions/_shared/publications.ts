@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { PostPart } from "./types/message_types.ts";
+import type { FilePart, PostPart } from "./types/message_types.ts";
 
 /** The account a post is on. */
 export type PostAccount = {
@@ -10,7 +10,7 @@ export type PostAccount = {
 
 /** A post the account made elsewhere, as its service describes it. */
 export type PostSeen = {
-  content: PostPart;
+  content: FilePart | PostPart;
   /** When it was published, when the service says. */
   timestamp?: string;
 };

@@ -139,7 +139,6 @@ Types: text, file, data. Kinds vary by type (text: text/caption; file: audio/ima
 1. \`GET /rest/v1/messages?conversation_id=eq.<direct id>\`
 2. \`GET /rest/v1/messages?organization_id=eq.<org>&organization_address=eq.<account>&sender_address=eq.<contact>&content->>kind=eq.comment\` (their comments)
 3. \`GET /rest/v1/messages?conversation_id=in.(<their comments' conversations>)&sender_address=is.null&content->>kind=eq.comment&content->>re_message_id=in.(<their comments' external_ids>)\` (the answers)
-Comments filed before publications sit in the commenter's direct conversation and carry the post in \`content.data.post\`.
 To answer a comment in public, insert a message with \`{"type": "data", "kind": "comment", "data": {}, "text": "...", "re_message_id": "<the comment's external_id>"}\` in the comment's conversation; without \`re_message_id\`, in a publication, it is a comment on the post. On Instagram a comment also opens a window for one DM to its author (7 days): a text in their direct conversation whose \`re_message_id\` names the comment.
 \`content.internal: true\` marks a record-only row (AI tool traces, errors): never dispatched, not part of the conversation.
 
@@ -297,12 +296,12 @@ POST /rest/v1/messages
   "organization_id": "<uuid>",
   "conversation_id": "<publication id>",
   "timestamp": "2026-12-01T15:00:00Z",
-  "content": {"version": "1", "type": "data", "kind": "post", "data": {},
+  "content": {"version": "1", "type": "file", "kind": "post",
     "file": {"mime_type": "image/jpeg", "uri": "https://example.com/photo.jpg"},
-    "text": "The caption"}
+    "text": "The caption", "data": {}}
 }
 \`\`\`
-On Instagram an image (JPEG only) is a feed post, a video a reel, and \`"data": {"story": true}\` makes either a story, which shows no caption; on TikTok a video (MP4, MOV, WebM) is a video post, a JPEG or WebP image a photo post. Several media — an Instagram carousel (images and videos) or a TikTok photo post (images) — make the post a bundle: \`{"version": "1", "type": "parts", "kind": "post", "data": {}, "text": "The caption", "parts": [{"type": "file", "kind": "image", "file": {...}, "text": "this image's alt text"}, ...]}\`. The file is a public URL the service fetches, or a stored one (\`internal://media/organizations/<org>/attachments/<id>\`, uploaded to the \`media\` bucket). Once published, the publication's \`external_id\` and the message's are the post's id, and \`content.data.url\` its link; a failure is in the message's \`status.errors\`.
+The kind is what it is published as: \`post\` (on Instagram a JPEG image, or a video, which Instagram makes a reel; on TikTok a video — MP4, MOV, WebM — or a JPEG or WebP photo), \`reel\` (Instagram, a video) or \`story\` (Instagram, either; it shows no caption). Several media — an Instagram carousel (images and videos) or a TikTok photo post (images) — make the post a bundle, its one caption at the root: \`{"version": "1", "type": "parts", "kind": "post", "text": "The caption", "data": {}, "parts": [{"type": "file", "kind": "image", "file": {...}, "text": "this image's alt text"}, ...]}\`. A post's media are described like any file's. \`data\` is its configuration, and its link once published (\`data.url\`).
 Options go in \`content.data.options\`, named as the service's API names them (one it doesn't take is refused): Instagram — \`collaborators\` (up to 3 usernames; not on stories), \`user_tags\` (\`[{"username", "x", "y"}]\`, x/y from 0 to 1 on images), \`alt_text\` (images), \`share_to_feed\` (reels), \`is_ai_generated\`, a reel's cover \`thumb_offset\` (ms) or \`cover_url\`, and \`comment_enabled: false\` (comments off, set right after publishing); TikTok — \`disable_comment\`, \`disable_duet\` and \`disable_stitch\` (videos), \`is_brand_organic\` ("Promotional content"), \`is_branded_content\` ("Paid partnership"), \`is_ai_generated\`, a video's cover \`thumbnail_offset\` (ms) or \`custom_thumbnail_url\`, and a photo post's \`title\` and \`photo_cover_index\`. Editing the medium (a frame, a trim, the sound) is not an option: publish it already edited.
 Cancel one not published yet by deleting its publication: \`DELETE /rest/v1/conversations?id=eq.<publication id>\` (a published one can't be deleted). To reschedule, cancel and create it again.
 List them: \`GET /rest/v1/conversations?type=eq.publication&select=id,service,organization_address,external_id,messages(timestamp,content,status)&order=created_at.desc\`

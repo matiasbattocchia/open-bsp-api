@@ -18,6 +18,9 @@ import {
   type MessageRow,
   type PostPart,
 } from "../_shared/supabase.ts";
+
+/** A post as the dispatcher gets it: with its medium, its media, or none. */
+export type PostToPublish = FilePart | CarouselPostPart | PostPart;
 import { graph, InstagramError } from "./graph.ts";
 
 /**
@@ -41,9 +44,9 @@ type ContainerStatus =
 /**
  * Publishes a post on Instagram, in one run: a media container made from the
  * file's URL (Instagram fetches it), waited on until Instagram has processed
- * it, then published. An image is a feed post and a video a reel; `story`
- * makes either a story. A carousel's items are containers first, the
- * carousel's made of them. See _shared/publish.ts for how a run holds the post
+ * it, then published, as its kind says: a feed post (an image; a video is a
+ * reel to Instagram), a reel or a story. A carousel's items are containers
+ * first, the carousel's made of them. See _shared/publish.ts for how a run holds the post
  * and how the next resumes one that died.
  */
 export async function publishPost({
@@ -54,7 +57,7 @@ export async function publishPost({
 }: {
   client: SupabaseClient;
   message: MessageRow;
-  content: PostPart | CarouselPostPart;
+  content: PostToPublish;
   access_token: string;
 }): Promise<void> {
   const claim = await claimPost(client, message);
@@ -104,10 +107,15 @@ export async function publishPost({
     }
 
     if (!container) {
+      if (content.type !== "file") {
+        throw new PublishError(
+          "A post is published with its medium: an image or a video",
+        );
+      }
       container = await createContainer(
         client,
         message,
-        content as PostPart,
+        content,
         access_token,
       );
       await saveContainer(client, message, container);
@@ -226,7 +234,7 @@ async function mediumParams(
  */
 async function optionParams(
   client: SupabaseClient,
-  content: PostPart | CarouselPostPart,
+  content: PostToPublish,
 ): Promise<Record<string, string>> {
   const options = content.data?.options ?? {};
   const foreign = foreignPostOptions("instagram", options);
@@ -276,15 +284,16 @@ async function container(
 async function createContainer(
   client: SupabaseClient,
   message: MessageRow,
-  content: PostPart,
+  content: FilePart,
   access_token: string,
 ): Promise<string> {
   const { params, video } = await mediumParams(client, content.file);
 
-  if (content.data?.story) {
+  // As its kind says; Instagram publishes a video as a reel.
+  if (content.kind === "story") {
     params.media_type = "STORIES";
   } else {
-    if (video) params.media_type = "REELS";
+    if (video || content.kind === "reel") params.media_type = "REELS";
     if (content.text) params.caption = content.text;
   }
 
@@ -305,10 +314,6 @@ async function createChildren(
   content: CarouselPostPart,
   access_token: string,
 ): Promise<string[]> {
-  if (content.data?.story) {
-    throw new PublishError("A story is one image or video, not a carousel");
-  }
-
   const children: string[] = [];
   for (const part of content.parts) {
     const { params, video } = await mediumParams(client, part.file);

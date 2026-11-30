@@ -682,9 +682,9 @@ function postAccount(account: OrganizationAddressRow): PostAccount {
 }
 
 /**
- * One of the account's posts for its publication, as TikTok describes it: the
- * caption, the link and its cover, stored (TikTok's link to it expires).
- * Unread, the post is known by its id alone.
+ * One of the account's posts for its publication, as TikTok describes it: its
+ * caption, its link and its cover, stored as the post's file (TikTok's link to
+ * it expires). With no cover, the post is known by its id alone.
  */
 async function describeVideo(
   client: Client,
@@ -692,7 +692,7 @@ async function describeVideo(
   video_id: string,
   video: TikTokVideo | undefined,
 ): Promise<PostSeen> {
-  const thumbnail = await storePostThumbnail(
+  const cover = await storePostThumbnail(
     client,
     account.organization_id,
     "tiktok",
@@ -700,16 +700,19 @@ async function describeVideo(
     video?.thumbnail_url,
   );
 
+  const url = video?.share_url;
+  const text = video?.caption ? { text: video.caption } : {};
+
   return {
-    content: {
-      type: "data",
-      kind: "post",
-      data: {
-        ...(video?.share_url && { url: video.share_url }),
-        ...(thumbnail && { thumbnail }),
-      },
-      ...(video?.caption && { text: video.caption }),
-    },
+    content: cover
+      ? {
+        type: "file",
+        kind: "post",
+        file: cover,
+        data: { ...(url && { url }), cover: true },
+        ...text,
+      }
+      : { type: "data", kind: "post", data: { ...(url && { url }) }, ...text },
   };
 }
 

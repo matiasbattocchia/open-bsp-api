@@ -10,11 +10,15 @@ import {
 } from "../_shared/publish.ts";
 import {
   type CarouselPostPart,
+  type FilePart,
   foreignPostOptions,
   type MessageRow,
   type PostOptions,
   type PostPart,
 } from "../_shared/supabase.ts";
+
+/** A post as the dispatcher gets it: with its medium, its media, or none. */
+export type PostToPublish = FilePart | CarouselPostPart | PostPart;
 import { tiktokApi } from "../_shared/tiktok.ts";
 
 /**
@@ -59,7 +63,7 @@ export async function publishPost({
 }: {
   client: SupabaseClient;
   message: MessageRow;
-  content: PostPart | CarouselPostPart;
+  content: PostToPublish;
   business_id: string;
   access_token: string;
   username?: string;
@@ -107,7 +111,7 @@ export async function publishPost({
     }
 
     const photo = content.type === "parts" ||
-      PHOTO_TYPES.has(content.file?.mime_type ?? "");
+      (content.type === "file" && PHOTO_TYPES.has(content.file.mime_type));
     const url = username
       ? `https://www.tiktok.com/@${username}/${
         photo ? "photo" : "video"
@@ -124,17 +128,25 @@ export async function publishPost({
 /** Asks TikTok to fetch and publish the post; returns its share id. */
 async function startPublishing(
   client: SupabaseClient,
-  content: PostPart | CarouselPostPart,
+  content: PostToPublish,
   business_id: string,
   access_token: string,
 ): Promise<string> {
   // Several media are a photo post's images; one is the post's medium.
   const files = content.type === "parts"
     ? content.parts.map((part) => part.file)
-    : [content.file];
+    : content.type === "file"
+    ? [content.file]
+    : [];
 
-  if (content.data?.story) {
+  if (content.kind === "story") {
     throw new PublishError("TikTok has no stories to publish");
+  }
+
+  if (!files.length) {
+    throw new PublishError(
+      "A post is published with its medium: a video or a photo",
+    );
   }
 
   if (files.some((file) => !file?.uri || !file.mime_type)) {

@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import {
   createUnsecureClient,
+  mediaTypeOf,
   type MessageRow,
   type Part,
   type WebhookPayload,
@@ -123,7 +124,7 @@ type FileToAnalyze = Extract<Part, { type: "file" }>;
 /** Why a file cannot be analyzed, by its type and size; nothing if it can. */
 function fileSkip(file: FileToAnalyze): Skip | undefined {
   const mimeType = file.file.mime_type;
-  const mediaType = file.kind === "sticker" ? "image" : file.kind;
+  const mediaType = mediaTypeOf(file);
 
   const imageMimeTypes = [
     "image/png",
@@ -143,10 +144,6 @@ function fileSkip(file: FileToAnalyze): Skip | undefined {
     "video/wmv",
     "video/3gpp",
   ];
-  // Instagram "native" shares (post/reel/story/story_mention/story_reply) can be
-  // either an image or a video, so they accept both.
-  const igShareMimeTypes = [...imageMimeTypes, ...videoMimeTypes];
-
   const allowedMimeTypes: Record<string, string[]> = {
     audio: [
       "audio/wav",
@@ -169,10 +166,6 @@ function fileSkip(file: FileToAnalyze): Skip | undefined {
       "application/sql",
       "application/rtf",
     ],
-    story: igShareMimeTypes,
-    ig_story: igShareMimeTypes,
-    story_mention: igShareMimeTypes,
-    story_reply: igShareMimeTypes,
   };
 
   const isSupportedMimeType = mimeType.startsWith("text/") ||
@@ -226,7 +219,7 @@ async function analyzeFile(
   part: FileToAnalyze,
 ): Promise<Part[] | Skip> {
   const mimeType = part.file.mime_type;
-  const mediaType = part.kind === "sticker" ? "image" : part.kind;
+  const mediaType = mediaTypeOf(part);
 
   const file = await downloadFromStorage(client, part.file.uri);
   const base64File = encodeBase64(await file.arrayBuffer());

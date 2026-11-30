@@ -1,9 +1,6 @@
 import type { Part, Parts, ReferralInfo } from "../../_shared/supabase.ts";
 import { inspect } from "node:util";
 
-const clip = (text: string, max: number) =>
-  text.length > max ? `${text.slice(0, max - 1)}…` : text;
-
 /**
  * Recursively serializes Parts (including artifacts) as XML.
  * This provides a text representation of structured data and files
@@ -49,22 +46,7 @@ export function serializePartAsXML(
     }
 
     case "data": {
-      if (part.kind === "comment") {
-        // A comment on a post: which post, and what was said.
-        // An API writer may leave `post` out of an outgoing one.
-        const post = part.data?.post;
-
-        lines.push(post ? `<comment on="${post.type}">` : `<comment>`);
-        if (post?.url) lines.push(`<post_url>`, post.url, `</post_url>`);
-        if (post?.title) {
-          lines.push(
-            `<post_caption>`,
-            clip(post.title, 500),
-            `</post_caption>`,
-          );
-        }
-        lines.push(part.text ?? "", `</comment>`);
-      } else if (part.text) {
+      if (part.text) {
         lines.push(`<${part.kind}>`, part.text, `</${part.kind}>`);
       } else {
         lines.push(
@@ -97,6 +79,12 @@ export function serializePartAsXML(
       if (part.text) {
         lines.push(`<caption>`, part.text, `</caption>`);
       }
+
+      // A post's link, and whether the file is only its cover.
+      if (part.data?.url) {
+        lines.push(`<post_url>`, part.data.url, `</post_url>`);
+      }
+      if (part.data?.cover) lines.push(`<cover/>`);
 
       lines.push(`</${part.kind}>`);
 

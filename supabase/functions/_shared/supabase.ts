@@ -79,7 +79,9 @@ export {
   foreignPostOptions,
   isInternal,
   isToolTrace,
+  mediaTypeOf,
   MediaTypes,
+  POST_KINDS,
   POST_OPTIONS,
 } from "./types/message_types.ts";
 export type {
@@ -94,6 +96,8 @@ export type {
   OutgoingMessage,
   Part,
   Parts,
+  PostData,
+  PostKind,
   PostOptions,
   PostPart,
   TaskInfo,

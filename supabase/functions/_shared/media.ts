@@ -70,11 +70,11 @@ const THUMBNAIL_TYPES = new Set([
 const MAX_THUMBNAIL_SIZE = 5 * 1000 * 1000;
 
 /**
- * A post's cover, as an internal uri: stored once per post. The services link
- * it at a URL that expires, so the first comment on a post keeps a copy, named
- * after the post, and the ones after it find that copy. Best effort: undefined
- * when there is no cover to keep (no link, or not an image a browser shows)
- * or it could not be stored, and the comment goes without one.
+ * A post's cover, as a stored file: stored once per post. The services link
+ * it at a URL that expires, so the first thing to name a post keeps a copy,
+ * named after the post, and the ones after it find that copy. Best effort:
+ * undefined when there is no cover to keep (no link, or not an image a
+ * browser shows) or it could not be stored, and the post goes without one.
  */
 export async function storePostThumbnail(
   client: SupabaseClient,
@@ -82,7 +82,7 @@ export async function storePostThumbnail(
   service: "instagram" | "tiktok",
   item_id: string,
   url: string | undefined,
-): Promise<string | undefined> {
+): Promise<{ uri: string; mime_type: string; size?: number } | undefined> {
   const key =
     `organizations/${organization_id}/attachments/${service}-post-${item_id}`;
   const details = { organization_id, service, item_id };
@@ -91,13 +91,19 @@ export async function storePostThumbnail(
     const { data: stored } = await client
       .schema("storage")
       .from("objects")
-      .select("name")
+      .select("name, mime_type:metadata->>mimetype, size:metadata->>size")
       .eq("bucket_id", "media")
       .eq("name", key)
       .maybeSingle()
       .throwOnError();
 
-    if (stored) return `${BASE_URI}/${key}`;
+    if (stored) {
+      return {
+        uri: `${BASE_URI}/${key}`,
+        mime_type: stored.mime_type ?? "image/jpeg",
+        ...(stored.size && { size: Number(stored.size) }),
+      };
+    }
     if (!url) return;
 
     // The headers decide before the body is read: a cover that is a video
@@ -135,7 +141,7 @@ export async function storePostThumbnail(
 
     if (error) throw error;
 
-    return `${BASE_URI}/${key}`;
+    return { uri: `${BASE_URI}/${key}`, mime_type: type, size: file.size };
   } catch (error) {
     logUnstored("A post's cover was not stored", error, details);
   }

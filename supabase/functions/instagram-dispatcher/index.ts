@@ -19,7 +19,7 @@ import { commitDispatchedMessage } from "../_shared/dispatch.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import { Json } from "../_shared/db_types.ts";
 import { API_VERSION, graph, InstagramError } from "./graph.ts";
-import { publishPost } from "./publish.ts";
+import { type PostToPublish, publishPost } from "./publish.ts";
 
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
@@ -361,10 +361,19 @@ Deno.serve(async (req) => {
     try {
       const content = message.content as OutgoingMessage;
 
-      if (content.kind === "post") {
-        await publishPost({ client, message, content, access_token });
+      // The account's post, published as its kind says.
+      switch (content.kind) {
+        case "post":
+        case "reel":
+        case "story":
+          await publishPost({
+            client,
+            message,
+            content: content as PostToPublish,
+            access_token,
+          });
 
-        return new Response();
+          return new Response();
       }
 
       if (content.kind === "comment") {

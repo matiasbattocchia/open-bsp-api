@@ -13,6 +13,7 @@ import {
   type AgentRowWithExtra,
   contextHeaders,
   failedTurnNote,
+  inContext,
   normalizeToolName,
   type RequestContext,
   type ResponseContext,
@@ -272,24 +273,15 @@ export class ResponsesHandler
       }
     }
 
-    let serialized = serializePartAsXML(part);
-
-    if (row.content.re_message_id) {
-      const refMessage = this.messagesByExternalId.get(
-        row.content.re_message_id,
-      );
-
-      if (refMessage) {
-        // Reactions are DataParts since 2026-07-26; the text shape is the
-        // legacy Meta one, still around read-side. Either way the kind says
-        // what it is.
-        const tag = part.kind === "reaction" ? "in-reaction-to" : "in-reply-to";
-        const snippet = serializePartAsXML(
-          refMessage.content as Part & ToolInfo,
-        );
-        serialized = `<${tag}>${snippet}</${tag}>\n${serialized}`;
-      }
-    }
+    const referenced = row.content.re_message_id
+      ? this.messagesByExternalId.get(row.content.re_message_id)
+      : undefined;
+    const serialized = inContext(
+      row,
+      this.context,
+      referenced,
+      (content) => serializePartAsXML(content as Part & ToolInfo),
+    ) + serializePartAsXML(part);
 
     return { role, content: serialized };
   }

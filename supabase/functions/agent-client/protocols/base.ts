@@ -24,8 +24,43 @@ export interface RequestContext {
   organization: OrganizationRow;
   conversation: ConversationRow;
   messages: MessageRow[];
+  /**
+   * The posts the chat's comments are on, by their publication's id: a
+   * comment is filed in its post's publication, and says which post only by
+   * where it is.
+   */
+  posts?: Map<string, MessageRow>;
   contact?: ContactInfo;
   agent: AgentRowWithExtra;
+}
+
+/**
+ * What a row says in context, before its own words: the post a comment is on
+ * (its publication's), and the message it replies or reacts to.
+ */
+export function inContext(
+  row: MessageRow,
+  context: RequestContext,
+  referenced: MessageRow | undefined,
+  serialize: (content: MessageRow["content"]) => string,
+): string {
+  const lines: string[] = [];
+
+  const post = row.content.kind === "comment"
+    ? context.posts?.get(row.conversation_id)
+    : undefined;
+  if (post) lines.push(`<on-post>${serialize(post.content)}</on-post>`);
+
+  if (referenced) {
+    // Reactions are DataParts since 2026-07-26; the text shape is the legacy
+    // Meta one, still around read-side. Either way the kind says what it is.
+    const tag = row.content.kind === "reaction"
+      ? "in-reaction-to"
+      : "in-reply-to";
+    lines.push(`<${tag}>${serialize(referenced.content)}</${tag}>`);
+  }
+
+  return lines.map((line) => `${line}\n`).join("");
 }
 
 export interface ResponseContext {

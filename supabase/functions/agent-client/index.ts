@@ -14,6 +14,7 @@ import {
   type MessageRow,
   type OutgoingMessage,
   type Part,
+  POST_KINDS,
   type TextPart,
   type ToolInfo,
   type WebhookPayload,
@@ -600,10 +601,39 @@ Deno.serve(async (req) => {
     agent.extra = {};
   }
 
+  // The posts the chat's comments are on: a comment says which only by the
+  // publication it is filed in.
+  const publications = [
+    ...new Set(
+      messages
+        .filter((m) =>
+          m.content.kind === "comment" && m.conversation_id !== conv.id
+        )
+        .map((m) => m.conversation_id),
+    ),
+  ];
+  const posts = new Map<string, MessageRow>();
+  if (publications.length) {
+    const { data } = await client
+      .from("messages")
+      .select()
+      .in("conversation_id", publications)
+      .is("sender_address", null)
+      .in("content->>kind", [...POST_KINDS])
+      .order("timestamp")
+      .throwOnError();
+    for (const post of data as MessageRow[]) {
+      if (!posts.has(post.conversation_id)) {
+        posts.set(post.conversation_id, post);
+      }
+    }
+  }
+
   const context = {
     organization,
     conversation,
     messages,
+    posts,
     contact,
     agent: agent as AgentRowWithExtra,
   };

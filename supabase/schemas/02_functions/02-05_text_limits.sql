@@ -1,7 +1,7 @@
 -- The longest text a service sends in one message, in characters: a text
 -- message's text (type 'text'), a file's caption (type 'file'), a public
 -- answer to a comment (type 'comment', a data part of kind 'comment') or a
--- post's caption (type 'post', a data part of kind 'post'). Null where the
+-- post's caption (type 'post': a post, a reel or a story). Null where the
 -- service sets none we enforce (local, discord, teams; Instagram's comments),
 -- and for other data parts, whose text is not what is sent.
 --
@@ -42,9 +42,11 @@ language plpgsql
 set search_path to ''
 as $$
 declare
-  _type text := case new.content->>'kind'
-    when 'comment' then 'comment'
-    when 'post' then 'post'
+  -- A post, a reel and a story are the account's posts (a carousel's kind is
+  -- post): their caption takes a post's limit.
+  _type text := case
+    when new.content->>'kind' = 'comment' then 'comment'
+    when new.content->>'kind' in ('post', 'reel', 'story') then 'post'
     else new.content->>'type'
   end;
   _limit integer := public.text_limit(new.service, _type);

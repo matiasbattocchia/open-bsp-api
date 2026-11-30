@@ -15,7 +15,11 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { type ChatConversation, chatOfComment, readChat } from "./chat.ts";
-import { foreignPostOptions, type PostOptions } from "./types/message_types.ts";
+import {
+  foreignPostOptions,
+  POST_KINDS,
+  type PostOptions,
+} from "./types/message_types.ts";
 
 export type { PostOptions };
 
@@ -228,7 +232,8 @@ export function createLookup(supabase: SupabaseClient) {
             .from("messages")
             .select("content")
             .eq("conversation_id", conversationId)
-            .eq("content->>kind", "post")
+            .in("content->>kind", ["post", "reel", "story"])
+            .is("sender_address", null)
             .limit(1)
             .maybeSingle(),
         ).then(({ data }) => (data?.content as Content) ?? null);
@@ -374,7 +379,7 @@ export async function replyContent(
     // the posts' publications.
     const { data: answered } = await supabase
       .from("messages")
-      .select("id, conversation_id, external_id, content")
+      .select("id, conversation_id, external_id, sender_address, content")
       .eq("organization_id", conversation.organization_id)
       .eq("organization_address", conversation.organization_address)
       .eq("service", conversation.service)
@@ -391,12 +396,16 @@ export async function replyContent(
 
     if (content.kind === "comment") {
       return {
-        content: comment(re_message_id, content.data ?? {}),
+        content: comment(re_message_id),
         conversation_id: answered.conversation_id,
       };
     }
 
-    if (content.kind === "post") {
+    // The account's post: a comment on it.
+    if (
+      answered.sender_address === null &&
+      (POST_KINDS as readonly string[]).includes(content.kind ?? "")
+    ) {
       return {
         content: comment(),
         conversation_id: answered.conversation_id,
@@ -564,21 +573,30 @@ export async function createPost(
     agent_id: reader.agentId ?? null,
     content: {
       version: "1",
-      kind: "post",
+      // A medium, or several as a bundle's parts: stored, found and described
+      // as any file or bundle is. Its kind is what it is published as.
+      ...(post.files.length === 1
+        ? {
+          type: "file",
+          kind: post.story ? "story" : account.service === "instagram" &&
+              post.files[0].mime_type.startsWith("video/")
+            ? "reel"
+            : "post",
+          file: post.files[0],
+        }
+        : {
+          type: "parts",
+          kind: "post",
+          parts: post.files.map((file) => ({
+            type: "file",
+            kind: file.mime_type.startsWith("video/") ? "video" : "image",
+            file,
+          })),
+        }),
       data: {
-        ...(post.story && { story: true }),
         ...(post.options && Object.keys(post.options).length &&
           { options: post.options }),
       },
-      // Several media are a bundle's parts, stored and found as a bundle's.
-      ...(post.files.length === 1 ? { type: "data", file: post.files[0] } : {
-        type: "parts",
-        parts: post.files.map((file) => ({
-          type: "file",
-          kind: file.mime_type.startsWith("video/") ? "video" : "image",
-          file,
-        })),
-      }),
       ...(post.caption && { text: post.caption }),
     },
     ...(post.at && { timestamp: at.toISOString() }),
@@ -693,17 +711,15 @@ export function formatMessageContent(content: Content | null): string {
 }
 
 function formatPart(content: Content): string {
-  // The account's post, a carousel too (shaped as a bundle): what it is, its
-  // caption, its link.
-  if (content.kind === "post") {
-    const data = (content.data ?? {}) as { story?: boolean; url?: string };
-    const what = data.story
-      ? "story"
-      : content.parts?.length
+  // A post (a carousel is a bundle of kind post) or a story — the account's,
+  // or a contact's story attachment alike: what it is, its caption, its link.
+  if ((POST_KINDS as readonly string[]).includes(content.kind ?? "")) {
+    const data = (content.data ?? {}) as { url?: string; cover?: boolean };
+    const what = content.parts?.length
       ? `carousel of ${content.parts.length}`
-      : content.file?.mime_type?.startsWith("video/")
+      : content.kind === "post" && content.file?.mime_type?.startsWith("video/")
       ? "video post"
-      : "post";
+      : content.kind ?? "post";
     // A carousel's media, each with what was made of it (a description).
     const media = (content.parts ?? [])
       .map((part) => `\n${formatPart(part)}${artifacts(part)}`)
@@ -747,14 +763,9 @@ function formatPart(content: Content): string {
           return `(shared ${data.type}: ${data.url})${
             data.title ? ` ${data.title}` : ""
           }`;
-        case "comment": {
-          // Said in public, under a post: what was said, then the post's link
-          // (a quote's clip keeps the words).
-          const post = data.post as { type?: string; url?: string } | undefined;
-          return `(comment${post?.type ? ` on ${post.type}` : ""}) ${
-            content.text ?? ""
-          }${post?.url ? `\n(post: ${post.url})` : ""}`;
-        }
+        case "comment":
+          // Said in public, under a post; the post is its publication's.
+          return `(comment) ${content.text ?? ""}`;
         case "poll":
           return `(poll: ${data.question} — ${
             ((data.options ?? []) as string[]).join(" / ")
@@ -1188,8 +1199,8 @@ async function renderConversation(
     }
     const post = await lookup.post(r.conversation_id);
     if (!post) return text;
-    const data = (post.data ?? {}) as { story?: boolean; url?: string };
-    return `(comment on ${data.story ? "a story" : "a post"}${
+    const data = (post.data ?? {}) as { url?: string };
+    return `(comment on ${post.kind === "story" ? "a story" : "a post"}${
       post.text ? `: «${clip(post.text, 60)}»` : ""
     }) ${r.content.text ?? ""}${data.url ? `\n(post: ${data.url})` : ""}`;
   };

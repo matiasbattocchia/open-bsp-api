@@ -132,7 +132,31 @@ export const MediaTypes = [
   "ig_story",
   "story_mention",
   "story_reply", // the story a user replied to, on rows filed before story replies named the story's row
+  // One of the account's posts (PostFilePart): an image or a video, as each of
+  // the kinds above, published as a feed post, a reel or a story (`story`).
+  "post",
+  "reel",
 ] as const;
+
+/**
+ * The media type of a file, by its kind, for what reads it as one (the media
+ * preprocessor's prompts): a sticker is an image, and the kinds that are an
+ * image or a video — the account's posts, Instagram's stories — are what
+ * their mime type says.
+ */
+export function mediaTypeOf(
+  file: { kind: string; file: { mime_type: string } },
+): string {
+  if (file.kind === "sticker") return "image";
+  if (
+    ["post", "reel", "story", "ig_story", "story_mention", "story_reply"]
+      .includes(file.kind)
+  ) {
+    const mime = file.file.mime_type;
+    return mime.startsWith("video/") ? "video" : "image";
+  }
+  return file.kind;
+}
 
 /**
  * Represents a file, such as an image, video, or document.
@@ -154,6 +178,8 @@ export type FilePart = {
     size?: number; // unknown for external URLs
   };
   text?: string; // caption
+  /** Its configuration: a post's (see POST_KINDS, PostData). */
+  data?: PostData;
   artifacts?: Part[];
 };
 
@@ -285,10 +311,6 @@ export type SharePart = DataPart<"share", {
  * parent in `re_message_id`, as any reply does. A contact's chat shows their
  * comments and the account's answers under them (_shared/chat.ts).
  *
- * Rows filed before publications sit in the commenter's conversation and
- * carry the post in `data.post`: always its id, and its link, caption and
- * cover (`thumbnail`, a stored image's uri) when the service gave them.
- *
  * Outgoing, it is the account speaking in public: under the comment its
  * `re_message_id` names (TikTok, up to 1,200 characters), or on the post
  * itself without one. On Instagram a comment also opens a window for one DM to
@@ -297,59 +319,61 @@ export type SharePart = DataPart<"share", {
  * and refuses a text naming a comment.
  */
 export type CommentPart =
-  & DataPart<"comment", {
-    post?: {
-      type: SharePart["data"]["type"];
-      item_id: string;
-      url?: string;
-      title?: string;
-      thumbnail?: string;
-    };
-  }>
+  & DataPart<"comment", Record<string, never>>
   & { text: string };
 
 /**
- * A post of the account's: the first row of its publication (a conversation
- * of type `publication`), the caption in `text`.
+ * The account's posts: the first row of a publication (a conversation of type
+ * `publication`), its medium and its one caption, in `text`; `data` is its
+ * configuration, not its content (PostData).
  *
- * Outgoing, the dispatcher publishes it instead of sending it to anyone. Its
- * medium is `file`: on Instagram an image (JPEG only) is a feed post and a
- * video a reel, and `story` makes either a story, which shows no caption; on
- * TikTok a video is a video post, an image a photo post. Several media are
- * `parts` instead (type `parts`, as a bundle): an Instagram carousel (images
- * and videos, each image's own `text` its alt text) or a TikTok photo post
- * (images only). Scheduling is the row's `timestamp`, as for any message.
+ * One medium is a file part whose kind is what it is published as: a feed
+ * post (`post`: on Instagram a JPEG image or a video, which Instagram makes a
+ * reel; on TikTok a video or a photo), a `reel` (Instagram, a video) or a
+ * `story` (Instagram, either; it shows no caption). Several media are a
+ * CarouselPostPart. Scheduling is the row's `timestamp`, as for any message.
  *
  * A post the account made elsewhere (the Instagram or TikTok app) gets its row
- * when something first names it: a comment, a story reply, a share. That row
- * holds no medium, only its cover in `thumbnail` (a stored image's uri).
+ * when something first names it — a comment, a story reply, a share — with its
+ * cover as the file (`data.cover`: a frame of a video's, not the medium), or
+ * as a PostPart when there is no cover.
  *
  * The platform's id for the post is the row's `external_id`, and its
  * publication's: a story reply or a shared post names it in `re_message_id`.
- * `url` is the post's permalink.
+ * `data.url` is the post's permalink.
+ *
+ * `story` also names Instagram's story attachments: a contact's, in a DM. The
+ * account's own row of that kind is its story post.
  */
-export type PostPart =
-  & DataPart<"post", PostData>
-  & { file?: FilePart["file"]; text?: string };
+export const POST_KINDS = ["post", "reel", "story"] as const;
+export type PostKind = (typeof POST_KINDS)[number];
 
 /**
- * A post of several media, published from here: an Instagram carousel or a
- * TikTok photo post (see PostPart). Shaped as a bundle, so its files are
- * stored and found (is_media_visible) as a bundle's are.
+ * A post of several media, published from here: an Instagram carousel (images
+ * and videos, each image's own `text` its alt text) or a TikTok photo post
+ * (images only), its one caption in `text`. A bundle, so its files are
+ * stored, found (is_media_visible) and described as a bundle's are.
  */
 export type CarouselPostPart = {
   type: "parts";
   kind: "post";
-  data: PostData;
+  data?: PostData;
   parts: FilePart[];
   text?: string;
   artifacts?: Part[];
 };
 
+/**
+ * A post known by nothing but its id (and maybe its caption and link): one
+ * made elsewhere, whose cover the service didn't give.
+ */
+export type PostPart = DataPart<"post", PostData> & { text?: string };
+
+/** A post's configuration: its link once published, how it publishes. */
 export type PostData = {
-  story?: boolean;
   url?: string;
-  thumbnail?: string;
+  /** The file is the post's cover, not its medium. */
+  cover?: boolean;
   options?: PostOptions;
 };
 

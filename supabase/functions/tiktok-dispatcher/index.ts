@@ -24,7 +24,7 @@ import {
   uploadImage,
 } from "../_shared/tiktok.ts";
 import { Json } from "../_shared/db_types.ts";
-import { publishPost } from "./publish.ts";
+import { type PostToPublish, publishPost } from "./publish.ts";
 
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
@@ -196,7 +196,7 @@ async function replyInPublic({
   const { data: comment } = await client
     .from("messages")
     .select(
-      "conversation_id, video_id:content->data->post->>item_id, parent_id:content->>re_message_id",
+      "conversation_id, parent_id:content->>re_message_id",
     )
     .eq("organization_id", message.organization_id)
     .eq("external_id", content.re_message_id)
@@ -204,10 +204,8 @@ async function replyInPublic({
     .maybeSingle()
     .throwOnError();
 
-  // The post: the publication the comment is filed in, or on a comment filed
-  // before publications, the one it carries.
-  const video_id = comment &&
-    (comment.video_id ?? await postOf(client, comment.conversation_id));
+  // The post: the publication the comment is filed in.
+  const video_id = comment && await postOf(client, comment.conversation_id);
 
   if (!video_id) {
     throw new UnsendableError(
@@ -284,29 +282,34 @@ Deno.serve(async (req) => {
     try {
       const content = message.content as OutgoingMessage;
 
-      if (content.kind === "post") {
-        const extra = account.extra as TikTokOrganizationAddressExtra;
-        const access_token = await ensureFreshToken(
-          client,
-          message.organization_id,
-          business_id,
-          extra,
-        ).catch((error) => {
-          throw error instanceof TikTokError
-            ? error
-            : new UnsendableError(error.message);
-        });
+      // The account's post, published as its kind says.
+      switch (content.kind) {
+        case "post":
+        case "reel":
+        case "story": {
+          const extra = account.extra as TikTokOrganizationAddressExtra;
+          const access_token = await ensureFreshToken(
+            client,
+            message.organization_id,
+            business_id,
+            extra,
+          ).catch((error) => {
+            throw error instanceof TikTokError
+              ? error
+              : new UnsendableError(error.message);
+          });
 
-        await publishPost({
-          client,
-          message,
-          content,
-          business_id,
-          access_token,
-          username: extra.username,
-        });
+          await publishPost({
+            client,
+            message,
+            content: content as PostToPublish,
+            business_id,
+            access_token,
+            username: extra.username,
+          });
 
-        return new Response();
+          return new Response();
+        }
       }
 
       // A message quoting a comment would go out as a DM quoting an id TikTok

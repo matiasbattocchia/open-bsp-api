@@ -21,6 +21,7 @@ import {
   type OrganizationAddressRow,
   type OutgoingMessage,
   type Part,
+  type PostKind,
 } from "../_shared/supabase.ts";
 
 import {
@@ -656,7 +657,7 @@ async function readPost(
 ): Promise<{
   url?: string;
   caption?: string;
-  story?: boolean;
+  kind?: PostKind;
   timestamp?: string;
   cover?: string;
 }> {
@@ -692,7 +693,11 @@ async function readPost(
     return {
       ...(media.permalink && { url: media.permalink }),
       ...(media.caption && { caption: media.caption }),
-      ...(media.media_product_type === "STORY" && { story: true }),
+      kind: media.media_product_type === "STORY"
+        ? "story"
+        : media.media_product_type === "REELS"
+        ? "reel"
+        : "post",
       ...(media.timestamp &&
         { timestamp: new Date(media.timestamp).toISOString() }),
       ...(cover && { cover }),
@@ -706,43 +711,42 @@ async function readPost(
 }
 
 /**
- * One of the account's posts for its publication, as Graph describes it: the
- * caption, the link, whether it is a story, and its cover, stored (a story's
- * goes away with it). What the webhook says fills in where Graph is silent —
- * a story reply carries the story and a link to it — and Graph failing with
- * nothing else said, the post is known by its id alone.
+ * One of the account's posts for its publication, as Graph describes it: its
+ * kind (a feed post, a reel, a story), caption and link, and its cover,
+ * stored as the post's file (a story's goes away with it). What the webhook
+ * says fills in where Graph is silent — a story reply carries the story and a
+ * link to it — and with no cover the post is known by its id alone.
  */
 async function describePost(
   client: SupabaseClient,
   account: PostAccount,
   mediaId: string,
   accessToken: string | undefined,
-  said: { story?: boolean; cover?: string } = {},
+  said: { kind?: PostKind; cover?: string } = {},
 ): Promise<PostSeen> {
   const read = await readPost(mediaId, accessToken);
   const { url, caption, timestamp } = read;
-  const story = read.story ?? said.story;
-  const cover = read.cover ?? said.cover;
 
-  const thumbnail = await storePostThumbnail(
+  const cover = await storePostThumbnail(
     client,
     account.organization_id,
     "instagram",
     mediaId,
-    cover,
+    read.cover ?? said.cover,
   );
 
+  const text = caption ? { text: caption } : {};
+
   return {
-    content: {
-      type: "data",
-      kind: "post",
-      data: {
-        ...(story && { story }),
-        ...(url && { url }),
-        ...(thumbnail && { thumbnail }),
-      },
-      ...(caption && { text: caption }),
-    },
+    content: cover
+      ? {
+        type: "file",
+        kind: read.kind ?? said.kind ?? "post",
+        file: cover,
+        data: { ...(url && { url }), cover: true },
+        ...text,
+      }
+      : { type: "data", kind: "post", data: { ...(url && { url }) }, ...text },
     ...(timestamp && { timestamp }),
   };
 }
@@ -888,7 +892,7 @@ async function linkStoryReplies(
           posts,
           storyId,
           account.extra?.access_token ?? undefined,
-          { story: true, cover: storyUrl },
+          { kind: "story", cover: storyUrl },
         ));
     } catch (error) {
       log.warn("Could not file the story a DM answers", {
@@ -938,7 +942,8 @@ async function linkShares(
     .select("organization_id, external_id, url:content->data->>url")
     .in("organization_id", organizations)
     .eq("service", "instagram")
-    .eq("content->>kind", "post")
+    .in("content->>kind", ["post", "reel", "story"])
+    .is("sender_address", null)
     .in("content->data->>url", links)
     .throwOnError();
 
