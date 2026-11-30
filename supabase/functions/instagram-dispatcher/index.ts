@@ -49,14 +49,7 @@ const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
  */
 const RETRYABLE_META_CODES = new Set([1, 2, 4, 613, 80007]);
 
-// A comment opens a window for one DM to its author, within 7 days of it.
-const PRIVATE_REPLY_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-
-type CommentRow = {
-  external_id: string;
-  timestamp: string;
-  re_message_id: string | null;
-};
+type CommentRow = { re_message_id: string | null };
 
 /** The organization's Instagram comment with this id, if there is one. */
 async function findComment(
@@ -66,7 +59,7 @@ async function findComment(
 ): Promise<CommentRow | undefined> {
   const { data } = await client
     .from("messages")
-    .select("external_id, timestamp, re_message_id:content->>re_message_id")
+    .select("re_message_id:content->>re_message_id")
     .eq("organization_id", organization_id)
     .eq("service", "instagram")
     .eq("external_id", external_id)
@@ -77,33 +70,38 @@ async function findComment(
   return data ?? undefined;
 }
 
+/** Whether Instagram refused a DM for the contact's window being closed. */
+function outsideWindow(error: unknown): boolean {
+  const refusal = error instanceof InstagramError
+    ? (error.cause as IgErrorResponse | undefined)?.error
+    : undefined;
+  return refusal?.code === 10 && refusal.error_subcode === 2534022;
+}
+
 /**
- * The comment whose window a text goes out through, as the one DM to its
- * author: the one its re_message_id names. Instagram addresses that DM by the
- * comment (its "private reply"); it answers nothing.
+ * The contact's latest comment on the account's posts, by Instagram's id for
+ * it: with their window closed, a comment opens it for one DM, which
+ * Instagram addresses by the comment. Instagram judges whether it still can.
  */
-async function privateReplyTarget(
+async function latestComment(
   client: SupabaseClient,
   message: MessageRow,
-  content: OutgoingMessage,
 ): Promise<string | undefined> {
-  if (content.kind !== "text" || !content.re_message_id) return undefined;
+  const { data } = await client
+    .from("messages")
+    .select("external_id")
+    .eq("organization_id", message.organization_id)
+    .eq("organization_address", message.organization_address)
+    .eq("service", "instagram")
+    .eq("sender_address", message.conversation_address!)
+    .eq("content->>kind", "comment")
+    .not("external_id", "is", null)
+    .order("timestamp", { ascending: false })
+    .limit(1)
+    .maybeSingle()
+    .throwOnError();
 
-  const comment = await findComment(
-    client,
-    message.organization_id,
-    content.re_message_id,
-  );
-
-  if (!comment) return undefined;
-
-  if (Date.now() - Date.parse(comment.timestamp) > PRIVATE_REPLY_WINDOW_MS) {
-    throw new InstagramError(
-      "A comment opens Instagram's window for a DM only within 7 days of it",
-    );
-  }
-
-  return comment.external_id;
+  return data?.external_id ?? undefined;
 }
 
 /**
@@ -211,13 +209,10 @@ function toInstagramAttachmentType(kind: string): IgAttachmentType {
 async function outgoingMessageToPayloads({
   content,
   to,
-  comment_id,
   client,
 }: {
   content: OutgoingMessage;
   to: string;
-  // The comment whose window a text goes out through.
-  comment_id?: string;
   client: SupabaseClient;
 }): Promise<Array<IgEndpointMessage | IgReactionAction>> {
   const recipient = { id: to };
@@ -225,7 +220,7 @@ async function outgoingMessageToPayloads({
   switch (content.kind) {
     case "text": {
       return [{
-        recipient: comment_id ? { comment_id } : recipient,
+        recipient,
         message: { text: content.text },
       }];
     }
@@ -397,34 +392,46 @@ Deno.serve(async (req) => {
         return new Response();
       }
 
-      const comment_id = await privateReplyTarget(client, message, content);
-
       const payloads = await outgoingMessageToPayloads({
         content,
         to: message.conversation_address,
-        comment_id,
         client,
       });
 
-      const responses: IgEndpointMessageResponse[] = [];
-      for (const payload of payloads) {
-        responses.push(
-          await postPayloadToInstagramEndpoint({
-            payload,
-            ig_user_id: message.organization_address,
-            access_token,
-          }),
-        );
-      }
+      const send = async (
+        payloads: Array<IgEndpointMessage | IgReactionAction>,
+      ) => {
+        const responses: IgEndpointMessageResponse[] = [];
+        for (const payload of payloads) {
+          responses.push(
+            await postPayloadToInstagramEndpoint({
+              payload,
+              ig_user_id: message.organization_address,
+              access_token,
+            }),
+          );
+        }
+        return responses;
+      };
 
-      if (comment_id) {
-        // Whether a commenter's id is the one their DMs come from.
-        log.info("Answered a comment in private", {
+      const responses = await send(payloads).catch(async (error) => {
+        // With the window closed, a text can still go out as the one DM the
+        // contact's latest comment allows.
+        if (content.kind !== "text" || !outsideWindow(error)) throw error;
+
+        const comment_id = await latestComment(client, message);
+        if (!comment_id) throw error;
+
+        log.info("The window is closed: the DM goes out through a comment", {
+          message_id: message.id,
           comment_id,
-          recipient_id: responses[0]?.recipient_id,
-          conversation_address: message.conversation_address,
         });
-      }
+
+        return await send([{
+          recipient: { comment_id },
+          message: { text: content.text },
+        }]);
+      });
 
       // Reactions and sender actions do not return a message id to track; only
       // genuine message sends do (the first payload, when not a reaction).

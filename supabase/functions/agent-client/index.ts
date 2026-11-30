@@ -181,8 +181,8 @@ Deno.serve(async (req) => {
   // A contact's comment is filed in its post's publication, and the agent runs
   // once for it, as their chat: their direct conversation, whose history is
   // the chat rebuilt (their DMs and comments, _shared/chat.ts), whose memory
-  // is the agent's, and where what it says goes out — on Instagram, the one DM
-  // the comment opens the window for.
+  // is the agent's, and where what it says goes out (on Instagram, to someone
+  // who only commented, as the one DM their comment allows).
 
   const chat = filedIn.type === "publication"
     ? await chatOfComment(client, incoming)
@@ -486,32 +486,6 @@ Deno.serve(async (req) => {
     return result;
   };
 
-  // AN INSTAGRAM COMMENT GETS A DM
-  //
-  // A comment opens a window for one DM to its author, which Instagram
-  // addresses by the comment: the first text said names it in re_message_id,
-  // and goes out through it. Someone who only commented can be written to no
-  // other way.
-
-  let commentToAnswer = incoming.service === "instagram" &&
-      incoming.content.kind === "comment"
-    ? incoming.external_id ?? undefined
-    : undefined;
-
-  const answeringComment = <T extends MessageInsert>(messages: T[]) =>
-    messages.map((message) => {
-      const content = message.content as OutgoingMessage;
-
-      if (!commentToAnswer || isInternal(message) || content.type !== "text") {
-        return message;
-      }
-
-      const re_message_id = commentToAnswer;
-      commentToAnswer = undefined;
-
-      return { ...message, content: { ...content, re_message_id } };
-    });
-
   // WELCOME MESSAGE
   //
   // The agent's, not the organization's — so it needs an agent; without
@@ -542,7 +516,7 @@ Deno.serve(async (req) => {
 
     log.info("Welcome message", (outgoing.content as TextPart).text);
 
-    const welcome = answeringComment(await withinLimits([outgoing]));
+    const welcome = await withinLimits([outgoing]);
 
     await client
       .from("messages")
@@ -1130,9 +1104,7 @@ Deno.serve(async (req) => {
     if (response.messages?.length) {
       log.info("Agent response", response.messages.at(-1)?.content);
 
-      const output_messages = answeringComment(
-        await withinLimits(response.messages),
-      ).map((
+      const output_messages = (await withinLimits(response.messages)).map((
         message,
         index,
       ) => ({

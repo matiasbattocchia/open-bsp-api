@@ -252,14 +252,14 @@ type Lookup = ReturnType<typeof createLookup>;
  * How a conversation on a service with a window can be written to now: freely
  * `until` the window closes. Past it, on Instagram, the contact's latest
  * comment opens it for one DM (`privately`, until 7 days after the comment),
- * which Instagram addresses by the comment, `external_id`; the DM answers
- * nothing. With a comment the last word, an answer under the contact's latest
- * (`comment`, a messages.id) is all that goes out.
+ * a plain DM: the dispatcher sends it through the comment. With a comment the
+ * last word, an answer under the contact's latest (`comment`, a messages.id)
+ * is all that goes out.
  */
 export type Reach = {
   open: boolean;
   until?: number;
-  privately?: { external_id: string; until: number };
+  privately?: { until: number };
   comment?: string;
 };
 
@@ -270,8 +270,6 @@ type ReachRow = {
   sender_address: string | null;
   timestamp: string;
   kind: string | null;
-  type: string | null;
-  re: string | null;
   internal: string | null;
   failed: string | null;
 };
@@ -289,7 +287,7 @@ export async function readReach(
   const data = await readChat<ReachRow>(
     supabase,
     conv,
-    "id, conversation_id, external_id, sender_address, timestamp, kind:content->>kind, type:content->>type, re:content->>re_message_id, internal:content->>internal, failed:status->>failed",
+    "id, conversation_id, external_id, sender_address, timestamp, kind:content->>kind, internal:content->>internal, failed:status->>failed",
     { limit: REACH_ROWS },
   );
 
@@ -301,28 +299,26 @@ export async function readReach(
 
   // What the contact writes in private opens the window; a comment, no more
   // than the one DM below.
-  const lastWord = rows.find((r) => r.sender_address && r.kind !== "comment");
-  const until = lastWord
-    ? Date.parse(lastWord.timestamp) + hours * 60 * 60 * 1000
-    : undefined;
+  const words = rows.filter((r) => r.sender_address && r.kind !== "comment");
+  const at = (r: ReachRow) => Date.parse(r.timestamp);
+  const closes = (r: ReachRow) => at(r) + hours * 60 * 60 * 1000;
+  const until = words[0] ? closes(words[0]) : undefined;
   if (until && until > now) return { open: true, until };
 
   const comment = rows.find((r) => r.sender_address && r.kind === "comment");
   if (!comment) return { open: false, until };
 
   if (service === "instagram" && comment.external_id) {
-    const privateUntil = Date.parse(comment.timestamp) + COMMENT_WINDOW_MS;
-    // The DM that went out through it; a failed one did not.
+    const privateUntil = at(comment) + COMMENT_WINDOW_MS;
+    // The DM that went out through it: one of ours after it, written with the
+    // window closed. A failed one did not.
     const spent = rows.some((r) =>
-      !r.sender_address && r.type === "text" &&
-      r.re === comment.external_id && !r.failed
+      !r.sender_address && r.kind !== "comment" && !r.failed &&
+      at(r) > at(comment) &&
+      !words.some((w) => at(w) <= at(r) && closes(w) > at(r))
     );
     if (!spent && privateUntil > now) {
-      return {
-        open: false,
-        until,
-        privately: { external_id: comment.external_id, until: privateUntil },
-      };
+      return { open: false, until, privately: { until: privateUntil } };
     }
   }
 
@@ -354,10 +350,7 @@ export type Reply = {
  * public, filed with it in its post's publication. Answering a post (its row,
  * or a publication with no `reply_to`) is a comment on it. Anything else is a
  * text naming what it answers, by the service's id for it (a local row, which
- * has none, by its own id); Slack posts it in that message's thread. On
- * Instagram, with the window closed, a text answering nothing is the one DM
- * the contact's latest comment opens it for: it names that comment, which is
- * how Instagram addresses it, not what it answers.
+ * has none, by its own id); Slack posts it in that message's thread.
  */
 export async function replyContent(
   supabase: SupabaseClient,
@@ -428,18 +421,8 @@ export async function replyContent(
     return { content: comment(), conversation_id: conversation.id };
   }
 
-  const reach = conversation.service === "instagram"
-    ? await readReach(supabase, conversation)
-    : undefined;
-
   return {
-    content: {
-      version: "1",
-      type: "text",
-      kind: "text",
-      text,
-      ...(reach?.privately && { re_message_id: reach.privately.external_id }),
-    },
+    content: { version: "1", type: "text", kind: "text", text },
     conversation_id: conversation.id,
   };
 }
@@ -1152,11 +1135,6 @@ async function renderConversation(
     const id = m.content?.re_message_id;
     if (!id) return undefined;
     const r = [...shown, ...quoted].find((x) => x.external_id === id);
-    // A text naming a comment is the DM it opened the window for: Instagram
-    // addresses it by the comment, and it answers nothing.
-    if (r?.content?.kind === "comment" && m.content?.type === "text") {
-      return undefined;
-    }
     return r ? `«${clip(formatMessageContent(r.content), 80)}»` : "?";
   };
 
