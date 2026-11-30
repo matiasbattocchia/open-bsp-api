@@ -34,6 +34,31 @@ begin
 end;
 $$;
 
+-- An account is connected in one organization at a time: the latest to
+-- connect it, which has the account in hand at the service. The organization
+-- it leaves keeps its conversations, and its row says why the account is gone.
+-- Definer, since the one connecting is not a member there.
+create function public.move_account() returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  if tg_op = 'UPDATE' and old.status = 'connected' then
+    return null;
+  end if;
+
+  update public.organizations_addresses
+  set status = 'disconnected', issue = '{"reason": "moved"}'
+  where service = new.service
+    and address = new.address
+    and organization_id <> new.organization_id
+    and status = 'connected';
+
+  return null;
+end;
+$$;
+
 -- A conversation's identity is its addressing, so none of it ever changes:
 -- not the peer address, not the account (organization_address, service) the
 -- conversation hangs off. Nothing legitimate needs it to: an ingestor upserts

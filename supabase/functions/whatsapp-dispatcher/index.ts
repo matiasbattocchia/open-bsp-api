@@ -12,7 +12,10 @@ import {
   type WebhookPayload,
 } from "../_shared/supabase.ts";
 import { downloadFromStorage } from "../_shared/media.ts";
-import { commitDispatchedMessage } from "../_shared/dispatch.ts";
+import {
+  commitDispatchedMessage,
+  refuseDisconnected,
+} from "../_shared/dispatch.ts";
 import { Json } from "../_shared/db_types.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 import { markdownToWhatsApp } from "../_shared/markdown.ts";
@@ -468,6 +471,8 @@ Deno.serve(async (req) => {
       `Cannot dispatch message with id ${message.id} because conversation_address is missing`,
     );
   }
+
+  if (await refuseDisconnected(client, message)) return new Response();
 
   const { data: account } = await client
     .from("organizations_addresses")

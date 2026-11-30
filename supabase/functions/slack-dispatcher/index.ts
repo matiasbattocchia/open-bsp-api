@@ -21,7 +21,10 @@ import {
 } from "../_shared/supabase.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Json } from "../_shared/db_types.ts";
-import { commitDispatchedMessage } from "../_shared/dispatch.ts";
+import {
+  commitDispatchedMessage,
+  refuseDisconnected,
+} from "../_shared/dispatch.ts";
 import { downloadFromStorage } from "../_shared/media.ts";
 import { markdownToSlack } from "../_shared/markdown.ts";
 import {
@@ -337,6 +340,8 @@ Deno.serve(async (req) => {
   if (message.sender_address !== null) {
     return new Response();
   }
+
+  if (await refuseDisconnected(client, message)) return new Response();
 
   let used: SlackConnection | undefined;
 

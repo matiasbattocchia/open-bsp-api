@@ -144,15 +144,18 @@ async function handle(req: Request): Promise<Response> {
   ): Promise<string | null> => {
     if (!organization_address) return null;
 
+    // Several organizations may have had the number: the one that has it
+    // connected, else the one that had it last.
     const { data } = await client
       .from("organizations_addresses")
-      .select("organization_id")
+      .select("organization_id, status")
       .eq("service", service)
       .eq("address", organization_address)
-      .maybeSingle()
+      .order("updated_at", { ascending: false })
       .throwOnError();
 
-    return data?.organization_id ?? null;
+    return (data.find((row) => row.status === "connected") ?? data[0])
+      ?.organization_id ?? null;
   };
 
   if (isMedia) {

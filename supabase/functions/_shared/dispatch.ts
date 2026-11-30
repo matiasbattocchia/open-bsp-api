@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "./types/database_types.ts";
+import type { Database, MessageRow } from "./types/database_types.ts";
 import type { Json } from "./db_types.ts";
 import * as log from "./logger.ts";
 
@@ -61,4 +61,61 @@ export async function commitDispatchedMessage({
       external_id: externalId,
     });
   }
+}
+
+/**
+ * Stops a dispatch through an account its organization no longer has
+ * connected: one a member or the service disconnected, or one another
+ * organization connected since (an account is connected in one organization
+ * at a time). The service would take it anyway, our system token reaching
+ * every WhatsApp account shared with the app. A send fails, saying why; a
+ * contact's row, here for a read receipt, sends nothing. True when the
+ * dispatcher is done with the message.
+ */
+export async function refuseDisconnected(
+  client: SupabaseClient<Database>,
+  message: Pick<
+    MessageRow,
+    | "id"
+    | "organization_id"
+    | "service"
+    | "organization_address"
+    | "sender_address"
+  >,
+): Promise<boolean> {
+  const { data: account } = await client
+    .from("organizations_addresses")
+    .select("status")
+    .eq("organization_id", message.organization_id)
+    .eq("service", message.service)
+    .eq("address", message.organization_address)
+    .maybeSingle()
+    .throwOnError();
+
+  if (account?.status === "connected") return false;
+
+  if (message.sender_address === null) {
+    log.warn("Refused a send through an account that is not connected", {
+      message_id: message.id,
+      organization_id: message.organization_id,
+      service: message.service,
+      address: message.organization_address,
+    });
+
+    await client
+      .from("messages")
+      .update({
+        status: {
+          pending: null,
+          failed: new Date().toISOString(),
+          errors: [
+            `The account ${message.organization_address} is not connected`,
+          ],
+        },
+      })
+      .eq("id", message.id)
+      .throwOnError();
+  }
+
+  return true;
 }

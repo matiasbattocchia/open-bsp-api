@@ -15,7 +15,10 @@ import {
   type WebhookPayload,
 } from "../_shared/supabase.ts";
 import { resolveMediaUrl } from "../_shared/media.ts";
-import { commitDispatchedMessage } from "../_shared/dispatch.ts";
+import {
+  commitDispatchedMessage,
+  refuseDisconnected,
+} from "../_shared/dispatch.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import { Json } from "../_shared/db_types.ts";
 import { API_VERSION, graph, InstagramError } from "./graph.ts";
@@ -337,6 +340,8 @@ Deno.serve(async (req) => {
       `Cannot dispatch message with id ${message.id} because conversation_address is missing`,
     );
   }
+
+  if (await refuseDisconnected(client, message)) return new Response();
 
   const { data: account } = await client
     .from("organizations_addresses")

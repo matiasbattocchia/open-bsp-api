@@ -33,7 +33,10 @@ import {
   type WebhookPayload,
 } from "../_shared/supabase.ts";
 import { createSignedUrl } from "../_shared/media.ts";
-import { commitDispatchedMessage } from "../_shared/dispatch.ts";
+import {
+  commitDispatchedMessage,
+  refuseDisconnected,
+} from "../_shared/dispatch.ts";
 import type { Json } from "../_shared/db_types.ts";
 
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -94,6 +97,8 @@ Deno.serve(async (req) => {
     message_id: message.id,
     service,
   });
+
+  if (await refuseDisconnected(client, message)) return new Response();
 
   const postToConnector = async (body: Json): Promise<Response> => {
     return await fetch(`${connector.url}/dispatch`, {

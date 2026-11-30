@@ -84,7 +84,8 @@ export type TikTokOrganizationAddressExtra = {
 // organizations_addresses.issue: what the service broke, when it was the
 // service and not a member — a WhatsApp Web device logged out or barred, a
 // token that died, a WhatsApp Business account Meta unshared, deleted,
-// flagged, disabled, restricted or locked. Over once `until` has passed.
+// flagged, disabled, restricted or locked — or another organization
+// connecting the account since (moved). Over once `until` has passed.
 export type OrganizationAddressIssue = {
   reason:
     | "logged_out"
@@ -95,7 +96,8 @@ export type OrganizationAddressIssue = {
     | "deleted"
     | "violation"
     | "restricted"
-    | "locked";
+    | "locked"
+    | "moved";
   until?: string; // ISO; when a ban or a restriction lifts
   detail?: string; // the provider's word for it, e.g. a violation's type (SCAM)
 };

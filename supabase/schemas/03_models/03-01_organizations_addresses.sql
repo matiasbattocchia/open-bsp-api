@@ -27,6 +27,8 @@ create table public.organizations_addresses (
   --   restricted  Meta limited what the account may do for a while
   --               (`until`), e.g. starting conversations
   --   locked      Meta refused to send because the account is locked
+  --   moved       another organization connected the account since (see
+  --               move_account)
   -- `detail` is the provider's own word for it, e.g. a violation's type
   -- (SCAM). Usually on a disconnected row; a token that died, a restriction
   -- and a lock keep theirs connected, since messages still arrive and the
@@ -62,7 +64,8 @@ check (
     'deleted',
     'violation',
     'restricted',
-    'locked'
+    'locked',
+    'moved'
   )
 );
 
@@ -91,6 +94,15 @@ when (
   old.status <> 'connected' and new.status = 'connected'
 )
 execute function public.clear_address_issue();
+
+-- The latest connection stands: connecting an account another organization
+-- has connected disconnects it there.
+create trigger move_account
+after insert or update of status
+on public.organizations_addresses
+for each row
+when (new.status = 'connected')
+execute function public.move_account();
 
 create trigger set_updated_at
 before update

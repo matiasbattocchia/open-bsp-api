@@ -161,6 +161,11 @@ function cause(row: AddressRow, issue: OrganizationAddressIssue) {
         "The number or its WhatsApp Business account was deleted in Meta.",
         "Messages can't be sent or received with it anymore.",
       ];
+    case "moved":
+      return [
+        "It was connected to another organization on OpenBSP. An account works in one organization at a time: the last one to connect it.",
+        "Its conversations so far stay here. If it belongs here, connect it again.",
+      ];
   }
 }
 

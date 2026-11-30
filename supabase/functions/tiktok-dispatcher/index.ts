@@ -10,7 +10,10 @@ import {
   type WebhookPayload,
 } from "../_shared/supabase.ts";
 import { downloadFromStorage, fetchMedia } from "../_shared/media.ts";
-import { commitDispatchedMessage } from "../_shared/dispatch.ts";
+import {
+  commitDispatchedMessage,
+  refuseDisconnected,
+} from "../_shared/dispatch.ts";
 import {
   commentOnPost,
   ensureFreshToken,
@@ -254,6 +257,8 @@ Deno.serve(async (req) => {
   const message = ((await req.json()) as WebhookPayload<MessageRow>).record!;
 
   log.info(`Dispatching message ${message.id}`, message);
+
+  if (await refuseDisconnected(client, message)) return new Response();
 
   // TikTok sends to a conversation, not to a person: the webhook keeps its id
   // on the conversation.
