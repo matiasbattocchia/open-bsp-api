@@ -1,4 +1,14 @@
-import type { Database, TemplateData } from "../_shared/supabase.ts";
+import {
+  createUnsecureClient,
+  type Database,
+  type TemplateData,
+} from "../_shared/supabase.ts";
+import {
+  fetchAllTemplates,
+  MetaError,
+  saveTemplates,
+  syncTemplates,
+} from "../_shared/whatsapp_templates.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
@@ -38,6 +48,28 @@ async function getBusinessCredentials(
   return data;
 }
 
+// The organization's copy follows each change; best-effort, since the change
+// itself is done.
+async function resync(
+  organization_id: string,
+  waba_id: string,
+  access_token: string,
+) {
+  await syncTemplates(
+    createUnsecureClient(),
+    organization_id,
+    waba_id,
+    access_token,
+  ).catch((error) =>
+    log.warn("Could not sync the WhatsApp templates", {
+      organization_id,
+      waba_id,
+      error: error instanceof Error ? error.message : error,
+    })
+  );
+}
+
+/** Every template of the account, which refreshes the organization's copy. */
 export async function listTemplates(
   client: SupabaseClient<Database>,
   organization_id: string,
@@ -49,23 +81,25 @@ export async function listTemplates(
     organization_address,
   );
 
-  // Meta answers with the edge envelope, { data, paging }.
-  const response = await fetch(
-    `https://graph.facebook.com/${API_VERSION}/${waba_id}/message_templates`,
-    {
-      method: "GET",
-      headers: { Authorization: `Bearer ${access_token}` },
-    },
-  );
+  const data = await fetchAllTemplates(waba_id, access_token).catch((error) => {
+    throw error instanceof MetaError
+      ? new HTTPException(error.status as ContentfulStatusCode, {
+        message: "Could not fetch templates",
+        cause: error.body,
+      })
+      : error;
+  });
 
-  if (!response.ok) {
-    throw new HTTPException(response.status as ContentfulStatusCode, {
-      message: "Could not fetch templates",
-      cause: await response.json().catch(() => ({})),
-    });
-  }
+  await saveTemplates(createUnsecureClient(), organization_id, waba_id, data)
+    .catch((error) =>
+      log.warn("Could not save the WhatsApp templates", {
+        organization_id,
+        waba_id,
+        error: error instanceof Error ? error.message : error,
+      })
+    );
 
-  return await response.json();
+  return { data };
 }
 
 export async function fetchTemplate(
@@ -143,7 +177,9 @@ export async function createTemplate(
     });
   }
 
-  return await response.json();
+  const created = await response.json();
+  await resync(organization_id, waba_id, access_token);
+  return created;
 }
 
 export async function editTemplate(
@@ -154,7 +190,7 @@ export async function editTemplate(
 ): Promise<{
   success: boolean;
 }> {
-  const { access_token } = await getBusinessCredentials(
+  const { waba_id, access_token } = await getBusinessCredentials(
     client,
     organization_id,
     organization_address,
@@ -182,7 +218,9 @@ export async function editTemplate(
     });
   }
 
-  return await response.json();
+  const updated = await response.json();
+  await resync(organization_id, waba_id, access_token);
+  return updated;
 }
 
 export async function deleteTemplate(
@@ -216,5 +254,7 @@ export async function deleteTemplate(
     });
   }
 
-  return await response.json();
+  const deleted = await response.json();
+  await resync(organization_id, waba_id, access_token);
+  return deleted;
 }

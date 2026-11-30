@@ -204,7 +204,17 @@ type InteractivePart = DataPart<
 
 type ButtonPart = DataPart<"button", ButtonMessage["button"]>;
 
-type TemplatePart = DataPart<"template", Template>;
+/**
+ * A WhatsApp template. `data` is what Meta receives; the rest is the template
+ * as the contact sees it, filled in at insert from the account's copy of its
+ * templates (public.whatsapp_templates): the body in `text`, beside the
+ * header (a text, or the kind of media), footer and buttons.
+ */
+type TemplatePart = DataPart<"template", Template> & {
+  header?: string | { type: "image" | "video" | "document" | "location" };
+  footer?: string;
+  buttons?: { type: string; title: string }[]; // quick_reply, url, phone_number...
+};
 
 /**
  * A medium that arrived without its bytes: the Cloud API sends this when it

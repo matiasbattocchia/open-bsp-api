@@ -283,6 +283,15 @@ export type WebhookValueUserIdUpdate = {
   user_id_update: WebhookUserIdUpdate[];
 };
 
+// A template changed at Meta. Each field adds its own details (a status
+// update's event and reason, a category update's previous and new category);
+// the template's copy is re-read whole, so only the template is named here.
+export type WebhookTemplateUpdateValue = {
+  message_template_id: number;
+  message_template_name: string;
+  message_template_language: string;
+};
+
 // Change object that discriminates based on field value
 export type WebhookChange =
   | {
@@ -314,6 +323,20 @@ export type WebhookChange =
   | {
     field: "user_id_update";
     value: WebhookValueUserIdUpdate;
+  }
+  | {
+    // approved, rejected, paused, disabled...
+    field: "message_template_status_update";
+    value: WebhookTemplateUpdateValue;
+  }
+  | {
+    // edited in WhatsApp Manager
+    field: "message_template_components_update";
+    value: WebhookTemplateUpdateValue;
+  }
+  | {
+    field: "template_category_update";
+    value: WebhookTemplateUpdateValue;
   };
 
 // Entry object that contains one or more changes

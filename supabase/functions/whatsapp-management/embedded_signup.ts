@@ -1,4 +1,5 @@
 import * as log from "../_shared/logger.ts";
+import { syncTemplates } from "../_shared/whatsapp_templates.ts";
 import { Json } from "../_shared/db_types.ts";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import type {
@@ -458,6 +459,21 @@ export async function performEmbeddedSignup(
     level: "info",
     message: "WhatsApp account connected",
   });
+
+  // The account's templates, which its template messages are checked against
+  // and rendered from. Best-effort: the sweep every 6 hours and the next
+  // listing bring them too.
+  await syncTemplates(
+    client,
+    payload.organization_id,
+    payload.waba_id,
+    business_access_token,
+  ).catch((error) =>
+    log.warn("Could not sync the WhatsApp templates", {
+      ...ctx,
+      error: error instanceof Error ? error.message : error,
+    })
+  );
 
   // App data sync (historical contacts + message-history import) is a
   // coexistence-only, best-effort step: Meta only allows it within 24h of the

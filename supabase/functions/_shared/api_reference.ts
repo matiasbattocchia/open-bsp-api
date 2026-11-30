@@ -269,6 +269,14 @@ Connecting accounts runs through the MCP server's own tools (WhatsApp Business, 
   "content": {"version": "1", "type": "text", "kind": "text", "text": "Hello!"}
 }
 \`\`\`
-A WhatsApp conversation takes free-form text only within 24h of the contact's last message; past that, send a template (\`"type": "data", "kind": "template"\`).
+A WhatsApp conversation takes free-form text only within 24h of the contact's last message; past that, send a template. Its \`data\` is WhatsApp's template object: the name, the language and, when the template has variables, \`components\` holding their values in order (\`header\`, \`body\`; a button's by its \`index\`):
+\`\`\`json
+"content": {"version": "1", "type": "data", "kind": "template", "data": {
+  "name": "order_ready",
+  "language": {"code": "es_AR"},
+  "components": [{"type": "body", "parameters": [{"type": "text", "text": "Ana"}, {"type": "text", "text": "#1234"}]}]
+}}
+\`\`\`
+At insert the template is checked against the account's templates (it must exist, be approved and get one value per variable; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`PUT /functions/v1/whatsapp-management/templates\` lists the account's templates and their variables.
 Note: The \`reply\` tool is easier: it takes a conversation_id and fills in the rest.
 `;

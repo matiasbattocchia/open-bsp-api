@@ -1247,6 +1247,51 @@ export type Database = {
           },
         ]
       }
+      whatsapp_templates: {
+        Row: {
+          category: string | null
+          components: NonNullable<Json>
+          id: string
+          language: string
+          name: string
+          organization_id: string
+          status: string
+          updated_at: string
+          waba_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          category?: string | null
+          components?: NonNullable<Json>
+          id: string
+          language: string
+          name: string
+          organization_id: string
+          status: string
+          updated_at?: string
+          waba_id: string
+        }
+        Update: {
+          category?: string | null
+          components?: NonNullable<Json>
+          id?: string
+          language?: string
+          name?: string
+          organization_id?: string
+          status?: string
+          updated_at?: string
+          waba_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "whatsapp_templates_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -1269,6 +1314,10 @@ export type Database = {
       commit_dispatched_message: {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean
+      }
+      fill_template_text: {
+        Args: { _part: string; _template: string; _text: string; _values: Json }
+        Returns: string
       }
       get_authorized_orgs: {
         Args: { role?: Database["public"]["Enums"]["role"] }
@@ -1316,6 +1365,7 @@ export type Database = {
         Returns: Json
       }
       reject_invitation: { Args: { invitation_id: string }; Returns: undefined }
+      template_value_text: { Args: { _value: Json }; Returns: string }
       text_limit: {
         Args: { service: Database["public"]["Enums"]["service"]; type: string }
         Returns: number

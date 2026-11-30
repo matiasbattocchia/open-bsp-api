@@ -51,6 +51,10 @@ type Content = {
   re_message_id?: string;
   forwarded?: boolean;
   internal?: boolean;
+  // a template as the contact saw it (the body is in text)
+  header?: string | { type: string };
+  footer?: string;
+  buttons?: { title: string }[];
 };
 
 type Row = {
@@ -364,8 +368,25 @@ function artifacts(content: Content): string {
     .join("");
 }
 
-/** A template as sent: its name and the values filled into it. */
-function template(data: Record<string, unknown>): string {
+/**
+ * A template as the contact saw it: header, body, footer and buttons. One sent
+ * before templates were filled in at insert shows its name and values.
+ */
+function template(content: Content, data: Record<string, unknown>): string {
+  if (content.text) {
+    const header = typeof content.header === "string"
+      ? `*${content.header}*`
+      : content.header && `(${content.header.type})`;
+    const buttons = content.buttons?.map((b) => `[${b.title}]`).join(" ");
+    return [
+      `(template ${data.name})`,
+      header,
+      content.text,
+      content.footer && `_${content.footer}_`,
+      buttons,
+    ].filter(Boolean).join("\n");
+  }
+
   const components = (data.components ?? []) as {
     parameters?: { type: string; text?: string }[];
   }[];
@@ -430,7 +451,7 @@ function formatPart(content: Content): string {
             ((data.selected ?? []) as string[]).join(", ") || "withdrawn"
           })`;
         case "template":
-          return template(data);
+          return template(content, data);
         default:
           return content.text ?? `(${content.kind})`;
       }

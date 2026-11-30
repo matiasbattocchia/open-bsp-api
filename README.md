@@ -683,6 +683,12 @@ Step 4: Configure the WhatsApp Business Account webhook
    - `smb_app_state_sync`
    - `smb_message_echoes`
    - `user_id_update`
+   - `message_template_status_update`
+   - `message_template_components_update`
+   - `template_category_update`
+
+   The three template fields keep the organizations' copies of their templates
+   current, which template messages are checked against and rendered from.
 
 > Optionally, test the configuration so far. In the `messages` subscription
 > section, click **Test**. You should see the request in Supabase > Project >
