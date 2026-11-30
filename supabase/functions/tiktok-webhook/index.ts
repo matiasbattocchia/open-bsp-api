@@ -665,7 +665,7 @@ async function persist(client: Client, event: Event) {
 
     await client
       .from("messages")
-      .upsert(rows, { onConflict: "external_id" })
+      .upsert(rows, { onConflict: "organization_id,external_id" })
       .throwOnError();
   }
 }
@@ -905,7 +905,7 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
         content,
         status: { sent: timestamp },
         timestamp,
-      }, { onConflict: "external_id" })
+      }, { onConflict: "organization_id,external_id" })
       .throwOnError();
 
     return;
@@ -945,7 +945,7 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
       external_id: comment_id,
       content,
       timestamp,
-    }, { onConflict: "external_id" })
+    }, { onConflict: "organization_id,external_id" })
     .throwOnError();
 
   log.info("TikTok comment persisted", {

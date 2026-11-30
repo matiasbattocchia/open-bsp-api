@@ -2,8 +2,8 @@
 // such as the whatsmeow one). Where the Meta webhooks parse an external API's
 // envelope, a connector adapts to OpenBSP and POSTs rows in our native shape;
 // this function only resolves the organization, stamps service columns, and
-// runs the same persistence the Meta webhooks do (upserts on external_id,
-// edits/revokes as in-place updates).
+// runs the same persistence the Meta webhooks do (upserts on the
+// organization's external_id, edits/revokes as in-place updates).
 //
 // Each connector service is registered in config.toml as its own slug (e.g.
 // whatsapp-web-webhook) pointing at THIS entrypoint; the service is derived
@@ -414,7 +414,7 @@ async function handle(req: Request): Promise<Response> {
 
     const { error } = await client
       .from("messages")
-      .upsert(rows, { onConflict: "external_id" });
+      .upsert(rows, { onConflict: "organization_id,external_id" });
 
     if (error) {
       log.error(`Failed to upsert ${label}`, {
@@ -506,6 +506,7 @@ async function handle(req: Request): Promise<Response> {
     const { data: updated } = await client
       .from("messages")
       .update({ content: { text }, status: { edited: edit.timestamp } })
+      .eq("organization_id", organization_id)
       .eq("external_id", original_message_id)
       .select("id")
       .throwOnError();
@@ -531,7 +532,7 @@ async function handle(req: Request): Promise<Response> {
           } as unknown as IncomingMessage,
           status: { edited: edit.timestamp } as IncomingStatus,
           timestamp: edit.timestamp,
-        }], { onConflict: "external_id" })
+        }], { onConflict: "organization_id,external_id" })
         .throwOnError();
     }
   }
@@ -540,6 +541,7 @@ async function handle(req: Request): Promise<Response> {
     await client
       .from("messages")
       .update({ status: { deleted: timestamp } })
+      .eq("organization_id", organization_id)
       .eq("external_id", original_message_id)
       .throwOnError();
   }

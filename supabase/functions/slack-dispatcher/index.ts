@@ -164,11 +164,13 @@ const tsOf = (external_id: string) => external_id.split(":")[2];
  */
 async function threadTs(
   client: SupabaseClient,
+  organization_id: string,
   re_message_id: string,
 ): Promise<string> {
   const { data } = await client
     .from("messages")
     .select("content->>re_message_id")
+    .eq("organization_id", organization_id)
     .eq("external_id", re_message_id)
     .maybeSingle()
     .throwOnError();
@@ -190,7 +192,13 @@ async function send(
   const channel = message.conversation_address!;
   const thread: Record<string, string> =
     content.re_message_id && content.kind !== "reaction"
-      ? { thread_ts: await threadTs(client, content.re_message_id) }
+      ? {
+        thread_ts: await threadTs(
+          client,
+          message.organization_id,
+          content.re_message_id,
+        ),
+      }
       : {};
 
   switch (content.kind) {

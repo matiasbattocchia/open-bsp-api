@@ -776,15 +776,27 @@ async function commentsToMessages(
 ): Promise<MessageInsert[]> {
   if (comments.length === 0) return [];
 
-  // The ones that are rows already: sent from here.
+  // The ones that are rows already: sent from here, by the organization the
+  // account is in.
+  const organizations = [
+    ...new Set(
+      comments.flatMap(({ entry }) => {
+        const account = orgAddressMap.get(entry.id);
+        return account ? [account.organization_id] : [];
+      }),
+    ),
+  ];
   const { data: known } = await client
     .from("messages")
-    .select("external_id")
+    .select("organization_id, external_id")
+    .in("organization_id", organizations)
     .eq("service", "instagram")
     .in("external_id", comments.map(({ comment }) => comment.id))
     .throwOnError();
 
-  const rows = new Set(known.map((row) => row.external_id));
+  const rows = new Set(
+    known.map((row) => `${row.organization_id}|${row.external_id}`),
+  );
 
   // One post often brings several comments at once.
   const publications = new Map<string, Promise<string>>();
@@ -800,7 +812,9 @@ async function commentsToMessages(
     }
 
     const own = isOwnComment(entry, comment, account);
-    if (own && rows.has(comment.id)) return [];
+    if (own && rows.has(`${account.organization_id}|${comment.id}`)) {
+      return [];
+    }
 
     const posts = postAccount(account);
     const key = `${account.address}|${comment.media.id}`;
@@ -1450,7 +1464,7 @@ async function processMessage(request: Request): Promise<Response> {
 
     const { error } = await client
       .from("messages")
-      .upsert(rows, { onConflict: "external_id" });
+      .upsert(rows, { onConflict: "organization_id,external_id" });
 
     if (error) {
       log.error(`Failed to upsert ${label}`, { error, count: rows.length });

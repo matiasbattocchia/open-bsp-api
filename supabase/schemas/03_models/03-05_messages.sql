@@ -52,6 +52,14 @@ add constraint messages_pkey primary key (id);
 alter table only public.messages
 add constraint messages_external_id_key unique (external_id);
 
+-- A service's id for a message, once per organization: an account moves to
+-- the organization that connects it last, and what the service sends again
+-- (a history, a late status) lands in the new one's rows, not the old one's.
+-- Upserts and lookups name the organization.
+alter table only public.messages
+add constraint messages_organization_id_external_id_key
+unique (organization_id, external_id);
+
 -- Declared NOT VALID (not inline) to match the deployed state. ~46k legacy
 -- messages predate the v1 content schema (no version/kind) and were never
 -- checked, so the constraint cannot be validated; it still enforces the shape

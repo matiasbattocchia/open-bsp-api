@@ -23,7 +23,7 @@ export type PostSeen = {
  * post as `describe` tells it, filed as already sent.
  *
  * Two webhooks meeting the same post at once make one: the publication's
- * external_id is unique per account, and the post row's per service.
+ * external_id is unique per account, and the post row's per organization.
  */
 export async function ensurePublication(
   client: SupabaseClient,
@@ -80,7 +80,7 @@ export async function ensurePublication(
       // Published already: nothing to dispatch.
       status: { sent: timestamp },
       timestamp,
-    }, { onConflict: "external_id", ignoreDuplicates: true })
+    }, { onConflict: "organization_id,external_id", ignoreDuplicates: true })
     .throwOnError();
 
   return id;

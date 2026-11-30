@@ -207,7 +207,7 @@ Addresses are the service's own ids: a phone number or a group JID (\`\u2026@g.u
 | content | jsonb | message content (see content structure below) |
 | status | jsonb | delivery status |
 | agent_id | uuid | FK \u2192 agents.id |
-| external_id | text | provider message ID |
+| external_id | text | provider message ID, unique within the organization |
 | conversation_address | text | the peer: individual or group/channel address |
 | sender_address | text | the contact who authored it (ties to contacts_addresses); null = the account itself spoke (sends, echoes, internal) |
 | timestamp | timestamptz | default: now() |
