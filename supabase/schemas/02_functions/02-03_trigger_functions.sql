@@ -215,6 +215,9 @@ set search_path = ''
 as $$
 declare
   _conv record;
+  -- A member's insert (a session or an API key), not a function's. This runs
+  -- as its owner, so the caller is the role PostgREST set.
+  _member boolean := current_setting('role', true) in ('authenticated', 'anon');
 begin
   -- The addressing, in two columns:
   --
@@ -239,11 +242,19 @@ begin
   -- wrong place. Together with the update-time freezes (both preserve_*
   -- triggers) this gives the composite-FK guarantee for one PK lookup,
   -- without widening the messages indexes to a four-column text key.
+  --
+  -- To a member, another organization's conversation does not exist: the
+  -- errors below quote the conversation, and RLS only refuses the row after
+  -- this trigger.
   if new.conversation_id is not null then
     select c.organization_id, c.service, c.organization_address, c.address
     into _conv
     from public.conversations c
-    where c.id = new.conversation_id;
+    where c.id = new.conversation_id
+      and (
+        not _member
+        or c.organization_id in (select public.get_authorized_orgs('member'))
+      );
 
     if not found then
       raise exception 'Conversation % does not exist', new.conversation_id;
@@ -278,6 +289,17 @@ begin
     end if;
 
     return new;
+  end if;
+
+  -- Nor does a member look up, or mint, a conversation in an organization
+  -- that is not theirs: refused as RLS would refuse the row.
+  if _member and (
+    new.organization_id is null
+    or new.organization_id not in (select public.get_authorized_orgs('member'))
+  ) then
+    raise exception using
+      errcode = '42501',
+      message = 'new row violates row-level security policy for table "messages"';
   end if;
 
   -- Look up conversation_id. A conversation IS a channel, so this is an exact
