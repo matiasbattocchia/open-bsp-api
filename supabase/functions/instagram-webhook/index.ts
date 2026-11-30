@@ -601,8 +601,15 @@ function instagramMessageToContent(
     if (msg.text !== undefined) {
       return { ...base, type: "text", kind: "text", text: msg.text };
     }
-    log.warn("Could not convert Instagram message to content", msg);
-    return undefined;
+    // Neither text nor attachments, nor is_unsupported: Meta delivered the
+    // message empty (seen on a story reply). The row says one arrived.
+    log.info("Instagram message without content, stored as unsupported", msg);
+    return {
+      ...base,
+      type: "data",
+      kind: "unsupported",
+      data: { type: "other" },
+    };
   }
 
   if (attachments.length === 1) {
