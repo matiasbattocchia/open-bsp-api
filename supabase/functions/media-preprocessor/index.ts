@@ -116,87 +116,14 @@ const INLINE_DATA_SIZE_LIMIT = 19 * 1000 * 1000; // 19MB
 
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-Deno.serve(async (req) => {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
+type Skip = { level: "error" | "warn" | "info"; message: string };
 
-  if (token !== SERVICE_ROLE_KEY) {
-    return new Response("Unauthorized", { status: 401 });
-  }
+type FileToAnalyze = Extract<Part, { type: "file" }>;
 
-  const client = createUnsecureClient();
-
-  const incoming = ((await req.json()) as WebhookPayload<MessageRow>).record!;
-
-  const log_update_and_respond = async (
-    logLevel: "error" | "warn" | "info",
-    logMessage: string,
-  ) => {
-    log[logLevel](logMessage);
-
-    await client
-      .from("messages")
-      .update({ status: { preprocessed: new Date().toISOString() } })
-      .eq("id", incoming.id)
-      .throwOnError();
-
-    return new Response();
-  };
-
-  const { data: conv } = await client
-    .from("conversations")
-    .select(`*, organizations (*)`)
-    .eq("id", incoming.conversation_id)
-    .single()
-    .throwOnError();
-
-  const org = conv.organizations;
-
-  if (!conv.extra) {
-    conv.extra = {};
-  }
-
-  if (!org.extra) {
-    org.extra = {};
-  }
-
-  const config = org.extra.media_preprocessing || {};
-
-  if (config.mode !== "active") {
-    return log_update_and_respond(
-      "info",
-      "Media preprocessing mode is not active. Skipping preprocessing.",
-    );
-  }
-
-  const model = config.model || "gemini-3.8-flash";
-
-  const language = config.language || "English";
-
-  const apiKey = config.api_key || Deno.env.get("GOOGLE_API_KEY");
-
-  if (!apiKey) {
-    return log_update_and_respond(
-      "warn",
-      "GOOGLE_API_KEY not set. Skipping preprocessing.",
-    );
-  }
-
-  const genai = new GoogleGenAI({
-    apiKey,
-  });
-
-  const { content } = incoming;
-
-  if (content.type !== "file") {
-    return log_update_and_respond(
-      "error",
-      "Incoming message is not a file. Skipping preprocessing.",
-    );
-  }
-
-  const mimeType = content.file.mime_type;
-  const mediaType = content.kind === "sticker" ? "image" : content.kind;
+/** Why a file cannot be analyzed, by its type and size; nothing if it can. */
+function fileSkip(file: FileToAnalyze): Skip | undefined {
+  const mimeType = file.file.mime_type;
+  const mediaType = file.kind === "sticker" ? "image" : file.kind;
 
   const imageMimeTypes = [
     "image/png",
@@ -252,75 +179,56 @@ Deno.serve(async (req) => {
     allowedMimeTypes[mediaType]?.includes(mimeType.split(";")[0]); // "audio/ogg; codecs=opus" -> "audio/ogg"
 
   if (!isSupportedMimeType) {
-    return log_update_and_respond(
-      "warn",
-      `Unsupported mime type ${mimeType} for media type ${mediaType}. Skipping preprocessing.`,
-    );
+    return {
+      level: "warn",
+      message:
+        `Unsupported mime type ${mimeType} for media type ${mediaType}. Skipping preprocessing.`,
+    };
   }
 
   // Check if we need to use File API vs inline data. Max payload size is 20MB.
   // Use 19MB limit to leave space for prompt and other request data.
   // We multiply by 1.33 to account for the base64 encoding overhead.
   // An unknown size (external URL) attempts the inline path.
-  const shouldUseFileAPI = (content.file.size ?? 0) * 1.33 >
+  const shouldUseFileAPI = (file.file.size ?? 0) * 1.33 >
     INLINE_DATA_SIZE_LIMIT;
 
   if (shouldUseFileAPI) {
-    return log_update_and_respond(
-      "warn",
-      "Base64 encoded data size exceeds 19MB limit. File should be uploaded using the Gemini File API but it is not implemented yet.",
-    );
+    return {
+      level: "warn",
+      message:
+        "Base64 encoded data size exceeds 19MB limit. File should be uploaded using the Gemini File API but it is not implemented yet.",
+    };
   }
 
-  // Check AI credits balance before touching storage (only when using our API key)
-  const billable = !config.api_key;
+  return undefined;
+}
 
-  // Fetch cost pricing before the LLM call
-  const { data: row } = await client
-    .schema("billing")
-    .from("costs")
-    .select("pricing, quantity")
-    .eq("provider", "google")
-    .eq("product", model)
-    .lte("effective_at", new Date().toISOString())
-    .order("effective_at", { ascending: false })
-    .limit(1)
-    .maybeSingle()
-    .throwOnError();
-  // A row with no price withdraws the model from its date on.
-  const costs = row?.pricing ? row : null;
+type Analysis = {
+  client: ReturnType<typeof createUnsecureClient>;
+  genai: GoogleGenAI;
+  model: string;
+  language: string;
+  config: { extra_prompt?: string };
+  org: { id: string };
+  costs: { pricing: Json; quantity: number } | null;
+  billable: boolean;
+};
 
-  if (billable) {
-    if (!costs) {
-      return log_update_and_respond(
-        "warn",
-        `No pricing found for google/${model}`,
-      );
-    }
+/**
+ * One file analyzed by the model: its artifacts (a description, a
+ * transcription, a table or a long transcription as files), or why there are
+ * none. Each call is recorded in the AI credits ledger. Throws on a retryable
+ * model error.
+ */
+async function analyzeFile(
+  { client, genai, model, language, config, org, costs, billable }: Analysis,
+  part: FileToAnalyze,
+): Promise<Part[] | Skip> {
+  const mimeType = part.file.mime_type;
+  const mediaType = part.kind === "sticker" ? "image" : part.kind;
 
-    const { error } = await client
-      .schema("billing")
-      .rpc("check_limit", {
-        _organization_id: org.id,
-        _product_id: "ai_credits",
-        _amount: 0,
-      });
-
-    if (error) {
-      return log_update_and_respond(
-        "warn",
-        `AI credits check failed: ${error.message}`,
-      );
-    }
-  }
-
-  await client
-    .from("messages")
-    .update({ status: { preprocessing: new Date().toISOString() } })
-    .eq("id", incoming.id)
-    .throwOnError();
-
-  const file = await downloadFromStorage(client, content.file.uri);
+  const file = await downloadFromStorage(client, part.file.uri);
   const base64File = encodeBase64(await file.arrayBuffer());
 
   let prompt = "";
@@ -425,10 +333,11 @@ Deno.serve(async (req) => {
         message.includes("RESOURCE_EXHAUSTED");
 
       if (isQuotaExhausted) {
-        return log_update_and_respond(
-          "warn",
-          `Gemini API quota exhausted for ${model}. Skipping preprocessing.`,
-        );
+        return {
+          level: "warn",
+          message:
+            `Gemini API quota exhausted for ${model}. Skipping preprocessing.`,
+        };
       }
     }
 
@@ -438,10 +347,11 @@ Deno.serve(async (req) => {
       throw error;
     }
 
-    return log_update_and_respond(
-      "error",
-      `Gemini API error in preprocessing. Skipping preprocessing. ${error}`,
-    );
+    return {
+      level: "error",
+      message:
+        `Gemini API error in preprocessing. Skipping preprocessing. ${error}`,
+    };
   }
 
   // Record AI usage in the ledger
@@ -473,10 +383,11 @@ Deno.serve(async (req) => {
   }
 
   if (!response?.text) {
-    return log_update_and_respond(
-      "error",
-      "No response text received from the preprocessing model. Skipping preprocessing.",
-    );
+    return {
+      level: "error",
+      message:
+        "No response text received from the preprocessing model. Skipping preprocessing.",
+    };
   }
 
   let result: {
@@ -488,10 +399,11 @@ Deno.serve(async (req) => {
   try {
     result = JSON.parse(response.text);
   } catch (_error) {
-    return log_update_and_respond(
-      "error",
-      "Failed to parse the response text from the preprocessing model into a JSON object. Skipping preprocessing.",
-    );
+    return {
+      level: "error",
+      message:
+        "Failed to parse the response text from the preprocessing model into a JSON object. Skipping preprocessing.",
+    };
   }
 
   const artifacts: Part[] = [];
@@ -511,7 +423,7 @@ Deno.serve(async (req) => {
     result.transcription.length > MAX_SMALL_DOCUMENT_SIZE
   ) {
     // Store enriched documents (PDF) transcription as llm.txt
-    const name = [content.file.name, "llm.txt"].join(".");
+    const name = [part.file.name, "llm.txt"].join(".");
 
     const file = new Blob([result.transcription], {
       type: "text/markdown",
@@ -544,7 +456,7 @@ Deno.serve(async (req) => {
   if (result.table?.length && mimeType !== "text/csv") {
     const csv = stringify(result.table);
 
-    const name = [content.file.name, "csv"].join(".");
+    const name = [part.file.name, "csv"].join(".");
 
     const file = new Blob([csv], {
       type: "text/csv",
@@ -559,13 +471,222 @@ Deno.serve(async (req) => {
     });
   }
 
-  // Content and status merge, so the patch carries only what preprocessing
-  // adds: the row may have moved on since this snapshot (a dispatcher's
-  // `pending: null`, a delivery status), and restating it would undo that.
+  return artifacts;
+}
+
+Deno.serve(async (req) => {
+  const authHeader = req.headers.get("Authorization");
+  const token = authHeader?.replace("Bearer ", "");
+
+  if (token !== SERVICE_ROLE_KEY) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
+  const client = createUnsecureClient();
+
+  const incoming = ((await req.json()) as WebhookPayload<MessageRow>).record!;
+
+  const log_update_and_respond = async (
+    logLevel: "error" | "warn" | "info",
+    logMessage: string,
+  ) => {
+    log[logLevel](logMessage);
+
+    await client
+      .from("messages")
+      .update({ status: { preprocessed: new Date().toISOString() } })
+      .eq("id", incoming.id)
+      .throwOnError();
+
+    return new Response();
+  };
+
+  const { data: conv } = await client
+    .from("conversations")
+    .select(`*, organizations (*)`)
+    .eq("id", incoming.conversation_id)
+    .single()
+    .throwOnError();
+
+  const org = conv.organizations;
+
+  if (!conv.extra) {
+    conv.extra = {};
+  }
+
+  if (!org.extra) {
+    org.extra = {};
+  }
+
+  const config = org.extra.media_preprocessing || {};
+
+  if (config.mode !== "active") {
+    return log_update_and_respond(
+      "info",
+      "Media preprocessing mode is not active. Skipping preprocessing.",
+    );
+  }
+
+  const model = config.model || "gemini-3.8-flash";
+
+  const language = config.language || "English";
+
+  const apiKey = config.api_key || Deno.env.get("GOOGLE_API_KEY");
+
+  if (!apiKey) {
+    return log_update_and_respond(
+      "warn",
+      "GOOGLE_API_KEY not set. Skipping preprocessing.",
+    );
+  }
+
+  const genai = new GoogleGenAI({
+    apiKey,
+  });
+
+  const { content } = incoming;
+
+  // The files to analyze: the message's own, or each one in its bundle.
+  const files: FileToAnalyze[] = content.type === "file"
+    ? [content as FileToAnalyze]
+    : content.type === "parts"
+    ? content.parts.filter((part): part is FileToAnalyze =>
+      part.type === "file"
+    )
+    : [];
+
+  if (!files.length) {
+    return log_update_and_respond(
+      "error",
+      "Incoming message has no file. Skipping preprocessing.",
+    );
+  }
+
+  const supported = files.filter((file) => {
+    const skip = fileSkip(file);
+    if (skip && content.type === "parts") log[skip.level](skip.message);
+    return !skip;
+  });
+
+  if (!supported.length) {
+    const skip = fileSkip(files[0])!;
+    return content.type === "file"
+      ? log_update_and_respond(skip.level, skip.message)
+      : log_update_and_respond(
+        "info",
+        "No file in the bundle can be preprocessed. Skipping preprocessing.",
+      );
+  }
+
+  // Check AI credits balance before touching storage (only when using our API key)
+  const billable = !config.api_key;
+
+  // Fetch cost pricing before the LLM call
+  const { data: row } = await client
+    .schema("billing")
+    .from("costs")
+    .select("pricing, quantity")
+    .eq("provider", "google")
+    .eq("product", model)
+    .lte("effective_at", new Date().toISOString())
+    .order("effective_at", { ascending: false })
+    .limit(1)
+    .maybeSingle()
+    .throwOnError();
+  // A row with no price withdraws the model from its date on.
+  const costs = row?.pricing ? row : null;
+
+  if (billable) {
+    if (!costs) {
+      return log_update_and_respond(
+        "warn",
+        `No pricing found for google/${model}`,
+      );
+    }
+
+    const { error } = await client
+      .schema("billing")
+      .rpc("check_limit", {
+        _organization_id: org.id,
+        _product_id: "ai_credits",
+        _amount: 0,
+      });
+
+    if (error) {
+      return log_update_and_respond(
+        "warn",
+        `AI credits check failed: ${error.message}`,
+      );
+    }
+  }
+
+  await client
+    .from("messages")
+    .update({ status: { preprocessing: new Date().toISOString() } })
+    .eq("id", incoming.id)
+    .throwOnError();
+
+  const analysis: Analysis = {
+    client,
+    genai,
+    model,
+    language,
+    config,
+    org,
+    costs,
+    billable,
+  };
+
+  if (content.type === "file") {
+    const result = await analyzeFile(analysis, supported[0]);
+
+    if (!Array.isArray(result)) {
+      return log_update_and_respond(result.level, result.message);
+    }
+
+    // Content and status merge, so the patch carries only what preprocessing
+    // adds: the row may have moved on since this snapshot (a dispatcher's
+    // `pending: null`, a delivery status), and restating it would undo that.
+    await client
+      .from("messages")
+      .update({
+        content: { artifacts: result } as Partial<typeof content>,
+        status: { preprocessed: new Date().toISOString() },
+      })
+      .eq("id", incoming.id)
+      .throwOnError();
+
+    return new Response();
+  }
+
+  // A bundle: each file analyzed on its own, in parallel, its artifacts on
+  // its part. The parts are written back whole (content merges by key).
+  const results = new Map(
+    await Promise.all(
+      supported.map(async (file) =>
+        [file, await analyzeFile(analysis, file)] as const
+      ),
+    ),
+  );
+
+  const parts = content.type === "parts"
+    ? content.parts.map((part) => {
+      const result = results.get(part as FileToAnalyze);
+      if (!result) return part;
+      if (!Array.isArray(result)) {
+        log[result.level](result.message);
+        return part;
+      }
+      return result.length
+        ? { ...part, artifacts: [...(part.artifacts ?? []), ...result] }
+        : part;
+    })
+    : [];
+
   await client
     .from("messages")
     .update({
-      content: { artifacts } as Partial<typeof content>,
+      content: { parts } as Partial<typeof content>,
       status: { preprocessed: new Date().toISOString() },
     })
     .eq("id", incoming.id)

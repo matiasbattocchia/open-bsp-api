@@ -55,6 +55,7 @@ type Content = {
   re_message_id?: string;
   forwarded?: boolean;
   internal?: boolean;
+  parts?: Content[]; // a bundle: several attachments in one message
   // a template as the contact saw it (the body is in text)
   header?: string | { type: string };
   footer?: string;
@@ -669,6 +670,11 @@ export function formatMessageContent(content: Content | null): string {
 
 function formatPart(content: Content): string {
   switch (content.type) {
+    case "parts":
+      // A bundle: each part on its line, with its own artifacts.
+      return (content.parts ?? [])
+        .map((part) => formatPart(part) + artifacts(part))
+        .join("\n");
     case "text":
       return content.kind === "reaction"
         ? `(reaction: ${content.text})`

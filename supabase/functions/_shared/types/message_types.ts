@@ -417,7 +417,12 @@ export type Part =
   | CommentPart
   | PostPart;
 
-// Parts type is not used yet. It is a proof of concept.
+/**
+ * Several parts in one message, as the service delivered them: Instagram's
+ * attachments sent together, with their text as a TextPart at the head. Each
+ * file part is stored on its own and carries its own artifacts (a
+ * description, a transcription).
+ */
 export type Parts = {
   type: "parts";
   kind: "parts";

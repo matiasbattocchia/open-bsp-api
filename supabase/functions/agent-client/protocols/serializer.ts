@@ -1,4 +1,4 @@
-import type { Part, ReferralInfo } from "../../_shared/supabase.ts";
+import type { Part, Parts, ReferralInfo } from "../../_shared/supabase.ts";
 import { inspect } from "node:util";
 
 const clip = (text: string, max: number) =>
@@ -10,8 +10,11 @@ const clip = (text: string, max: number) =>
  * that can be sent to LLM APIs that don't natively support complex structures.
  *
  * Note: We assume artifacts are only present in file parts, not in text or data parts.
+ * A bundle (`parts`) is its parts in order, each with its own artifacts.
  */
-export function serializePartAsXML(part: Part & Partial<ReferralInfo>): string {
+export function serializePartAsXML(
+  part: (Part | Parts) & Partial<ReferralInfo>,
+): string {
   const lines: string[] = [];
 
   if (part.referral) {
@@ -96,6 +99,14 @@ export function serializePartAsXML(part: Part & Partial<ReferralInfo>): string {
       }
 
       lines.push(`</${part.kind}>`);
+
+      break;
+    }
+
+    case "parts": {
+      for (const inner of part.parts) {
+        lines.push(serializePartAsXML(inner));
+      }
 
       break;
     }

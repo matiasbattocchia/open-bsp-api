@@ -181,26 +181,37 @@ export function withoutMedia(
     return message;
   }
 
+  return {
+    ...message,
+    content: partWithoutMedia(message.content) as IncomingMessage,
+    status: {
+      ...message.status,
+      errors: [reason],
+    } as IncomingStatus,
+  };
+}
+
+/**
+ * A file part whose bytes were not stored, as a `media_placeholder` part: the
+ * rest of it stays, and so does what is known about its file, without the
+ * `uri`. A whole message (withoutMedia), or one file of a bundle.
+ */
+export function partWithoutMedia<
+  P extends { type: string; kind: string; file: { uri: string } },
+>(part: P) {
   const {
     type: _type,
     kind: _kind,
     file: { uri: _uri, ...file },
     ...rest
-  } = message.content;
+  } = part;
 
   return {
-    ...message,
-    content: {
-      ...rest,
-      type: "data",
-      kind: "media_placeholder",
-      data: {},
-      file,
-    } as IncomingMessage,
-    status: {
-      ...message.status,
-      errors: [reason],
-    } as IncomingStatus,
+    ...rest,
+    type: "data" as const,
+    kind: "media_placeholder" as const,
+    data: {},
+    file,
   };
 }
 

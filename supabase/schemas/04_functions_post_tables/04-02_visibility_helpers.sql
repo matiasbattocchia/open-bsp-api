@@ -176,6 +176,14 @@ as $$
     select m.conversation_id, m.organization_id, m.service, m.organization_address
     from public.messages m
     where m.content->'file'->>'uri' = 'internal://media/' || object_name
+    union all
+    -- A file of a bundle (`parts`).
+    select m.conversation_id, m.organization_id, m.service, m.organization_address
+    from public.messages m
+    where m.content->>'type' = 'parts'
+      and m.content->'parts' @> jsonb_build_array(jsonb_build_object(
+        'file', jsonb_build_object('uri', 'internal://media/' || object_name)
+      ))
   )
   select
     not exists (select 1 from refs)

@@ -63,7 +63,7 @@ add constraint messages_content_schema check (
   content = '{}'::jsonb -- status-only upserts (content merged later)
   or (
     content->>'version' is not null
-    and content->>'type' in ('text', 'file', 'data')
+    and content->>'type' in ('text', 'file', 'data', 'parts')
     and content->>'kind' is not null
   )
 ) not valid;
@@ -117,6 +117,13 @@ create index messages_file_uri_idx
 on public.messages
 using btree ((content->'file'->>'uri'))
 where content->'file'->>'uri' is not null;
+
+-- The same lookup for the files of a bundle (`parts`: several attachments in
+-- one message, as Instagram delivers them).
+create index messages_parts_files_idx
+on public.messages
+using gin ((content->'parts') jsonb_path_ops)
+where content->>'type' = 'parts';
 
 create trigger handle_new_message
 before insert
@@ -224,7 +231,13 @@ on public.messages
 for each row
 when (
   (new.status ->> 'pending') is not null
-  and (new.content ->> 'type') = 'file'
+  and (
+    (new.content ->> 'type') = 'file'
+    or (
+      (new.content ->> 'type') = 'parts'
+      and (new.content -> 'parts') @> '[{"type": "file"}]'
+    )
+  )
 )
 execute function public.edge_function('/media-preprocessor', 'post');
 

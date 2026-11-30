@@ -27,6 +27,7 @@ import {
   fetchMedia,
   logUnstored,
   MAX_STORAGE_UPLOAD_SIZE,
+  partWithoutMedia,
   storePostThumbnail,
   uploadToStorage,
   withoutMedia,
@@ -297,21 +298,23 @@ async function validateWebhookSignature(
  * Instagram attachment URLs are short-lived public CDN URLs — no Bearer
  * token needed (unlike WhatsApp's two-step download flow).
  */
-async function downloadMediaItem({
-  organization_id,
-  message,
-  client,
-}: {
-  organization_id: string;
-  message: MessageInsert;
-  client: SupabaseClient;
-}): Promise<MessageInsert> {
-  if (message.content.type !== "file") {
-    return message;
-  }
+type FileToStore = Extract<Part, { type: "file" }>;
 
-  const url = message.content.file.uri;
-  const filename = message.content.file.name;
+/** Storage refused the file for its size: the reason. */
+class MediaTooLarge extends Error {}
+
+/**
+ * Downloads one IG file and stores it: the part with its internal uri, size
+ * and MIME. Throws MediaTooLarge past the storage limit, the part's size and
+ * MIME already corrected.
+ */
+async function storeFile(
+  organization_id: string,
+  part: FileToStore,
+  client: SupabaseClient,
+): Promise<FileToStore> {
+  const url = part.file.uri;
+  const filename = part.file.name;
 
   // Fetch part 1: Instagram delivers a short-lived public CDN URL directly in
   // the webhook attachment payload — no metadata round-trip is needed (unlike
@@ -323,13 +326,13 @@ async function downloadMediaItem({
   const file = await fetchMedia(url);
 
   const file_size = file.size;
-  message.content.file.size = file_size;
+  part.file.size = file_size;
 
   // The webhook only carries a coarse attachment type, so the MIME was a
   // hardcoded guess (e.g. every image assumed image/jpeg). Correct it from the
   // CDN response's Content-Type when present.
   if (file.type) {
-    message.content.file.mime_type = file.type;
+    part.file.mime_type = file.type;
   }
 
   // Check storage upload size limit
@@ -343,18 +346,91 @@ async function downloadMediaItem({
       limit: MAX_STORAGE_UPLOAD_SIZE,
     });
 
-    return withoutMedia(
-      message,
+    throw new MediaTooLarge(
       `File too large: ${sizeMB} MB (limit: ${limitMB} MB)`,
     );
   }
 
-  // Store the file
+  // Store the file, and overwrite the IG media URL with the internal uri
   const uri = await uploadToStorage(client, organization_id, file, filename);
 
-  message.content.file.uri = uri; // Overwrite IG media URL with the internal uri
+  return { ...part, file: { ...part.file, uri } };
+}
 
-  return message;
+/**
+ * The message with its media stored: its file, or each file of its bundle.
+ * A bundle's file that cannot be stored stays in it as a placeholder, its
+ * reason in `status.errors`; a single file's failure is the caller's.
+ */
+async function downloadMediaItem({
+  organization_id,
+  message,
+  client,
+}: {
+  organization_id: string;
+  message: MessageInsert;
+  client: SupabaseClient;
+}): Promise<MessageInsert> {
+  if (message.content.type === "file") {
+    try {
+      return {
+        ...message,
+        content: await storeFile(
+          organization_id,
+          message.content as FileToStore,
+          client,
+        ) as MessageInsert["content"],
+      };
+    } catch (error) {
+      if (error instanceof MediaTooLarge) {
+        return withoutMedia(message, error.message);
+      }
+      throw error;
+    }
+  }
+
+  if (message.content.type !== "parts") {
+    return message;
+  }
+
+  const errors: string[] = [];
+
+  const parts = await Promise.all(
+    message.content.parts.map(async (part) => {
+      if (part.type !== "file") return part;
+
+      try {
+        return await storeFile(organization_id, part as FileToStore, client);
+      } catch (error) {
+        if (!(error instanceof MediaTooLarge)) {
+          logUnstored(
+            "Failed to download IG media, storing a placeholder",
+            error,
+            { message_id: message.external_id },
+          );
+        }
+        errors.push(error instanceof Error ? error.message : String(error));
+        return partWithoutMedia(part as FileToStore) as unknown as Part;
+      }
+    }),
+  );
+
+  // What came through still wakes what it would have (an agent, the
+  // preprocessor): the errors join the status the row states, or the default
+  // `pending` when it states none. A bundle of which nothing came through is
+  // left unarmed, as a single file's placeholder is (withoutMedia).
+  // Each error is one placeholder: anything else in the bundle came through.
+  const delivered = errors.length < parts.length;
+  const stated = message.status ??
+    (delivered ? { pending: new Date().toISOString() } : {});
+
+  return {
+    ...message,
+    content: { ...message.content, parts },
+    ...(errors.length && {
+      status: { ...stated, errors } as MessageInsert["status"],
+    }),
+  };
 }
 
 /**
