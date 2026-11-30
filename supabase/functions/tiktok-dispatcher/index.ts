@@ -23,6 +23,7 @@ import {
   uploadImage,
 } from "../_shared/tiktok.ts";
 import { Json } from "../_shared/db_types.ts";
+import { publishPost } from "./publish.ts";
 
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
@@ -243,6 +244,31 @@ Deno.serve(async (req) => {
   if (message.sender_address === null) {
     try {
       const content = message.content as OutgoingMessage;
+
+      if (content.kind === "post") {
+        const extra = account.extra as TikTokOrganizationAddressExtra;
+        const access_token = await ensureFreshToken(
+          client,
+          message.organization_id,
+          business_id,
+          extra,
+        ).catch((error) => {
+          throw error instanceof TikTokError
+            ? error
+            : new UnsendableError(error.message);
+        });
+
+        await publishPost({
+          client,
+          message,
+          content,
+          business_id,
+          access_token,
+          username: extra.username,
+        });
+
+        return new Response();
+      }
 
       // A message quoting a comment would go out as a DM quoting an id TikTok
       // knows as no message.

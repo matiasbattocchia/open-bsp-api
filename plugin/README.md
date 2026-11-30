@@ -139,7 +139,7 @@ automatically.
 | `status`  | What is set up: sign-in, organization, accounts, checking |
 | `inbox`   | New messages since the last check; or one conversation    |
 | `reply`   | Sends a text in a conversation, on its service            |
-| `publish` | Publishes a post on Instagram, now or at a time           |
+| `publish` | Publishes a post on Instagram or TikTok, now or at a time |
 | `query`   | Any API call                                              |
 | `login`   | Google or GitHub sign-in; `force` switches accounts       |
 | `logout`  | Signs out on this computer                                |

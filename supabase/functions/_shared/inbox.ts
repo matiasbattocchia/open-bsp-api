@@ -358,7 +358,7 @@ export async function replyContent(
 // ── Posts ───────────────────────────────────────────────────────────────
 
 /** The services whose accounts publish posts. */
-const PUBLISHING = new Set(["instagram"]);
+const PUBLISHING = new Set(["instagram", "tiktok"]);
 
 /** The medium of a post: stored (internal://media/…) or a public URL. */
 export type PostFile = {
@@ -406,7 +406,7 @@ export function publishingAccount(
         ? `No account ${account} publishes posts here: ${
           publishing.map(([, a]) => `${a.label} (${a.service})`).join(", ")
         }`
-        : "No connected account here publishes posts: connect an Instagram account",
+        : "No connected account here publishes posts: connect an Instagram or TikTok account",
     );
   }
 
@@ -480,7 +480,7 @@ export async function createPost(
   };
 }
 
-// Extension → mime, for a medium given by URL whose server does not say.
+// Extension → mime: the media a post takes.
 const POST_MIME: Record<string, string> = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -488,7 +488,16 @@ const POST_MIME: Record<string, string> = {
   webp: "image/webp",
   mp4: "video/mp4",
   mov: "video/quicktime",
+  webm: "video/webm",
 };
+
+/** The mime type of a post's medium, by its name's extension. */
+export function postMimeType(name: string): string | undefined {
+  return POST_MIME[name.split(".").pop()?.toLowerCase() ?? ""];
+}
+
+/** The extensions a post's medium may have, for an error to list. */
+export const POST_EXTENSIONS = Object.keys(POST_MIME);
 
 /** A post's medium given by its public URL: what it is, as its server says. */
 export async function postFileFromUrl(url: string): Promise<PostFile> {
@@ -500,10 +509,9 @@ export async function postFileFromUrl(url: string): Promise<PostFile> {
   const said = head?.ok
     ? head.headers.get("content-type")?.split(";")[0].trim()
     : undefined;
-  const extension = new URL(url).pathname.split(".").pop()?.toLowerCase();
   const mime_type = said && /^(image|video)\//.test(said)
     ? said
-    : POST_MIME[extension ?? ""];
+    : postMimeType(new URL(url).pathname);
 
   if (!mime_type) {
     throw new Error(`Could not tell whether ${url} is an image or a video`);

@@ -14,7 +14,7 @@ import {
   type OutgoingMessage,
   type WebhookPayload,
 } from "../_shared/supabase.ts";
-import { createSignedUrl } from "../_shared/media.ts";
+import { resolveMediaUrl } from "../_shared/media.ts";
 import { commitDispatchedMessage } from "../_shared/dispatch.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import { Json } from "../_shared/db_types.ts";
@@ -149,31 +149,6 @@ async function replyInPublic({
   }
 
   return ((await response.json()) as { id: string }).id;
-}
-
-/**
- * Checks if a URI uses an external protocol (http/https). Internal storage
- * URIs (`internal://media/...`) must be resolved to a signed public URL before
- * Instagram can fetch them.
- */
-function isExternalUri(uri: string): boolean {
-  return uri.startsWith("http://") || uri.startsWith("https://");
-}
-
-/**
- * Resolves a message media URI into a public URL the Instagram CDN can fetch.
- * External URLs are passed through; internal storage URIs are turned into a
- * time-limited signed URL.
- */
-async function resolveMediaUrl(
-  client: SupabaseClient,
-  uri: string,
-): Promise<string> {
-  if (isExternalUri(uri)) {
-    return uri;
-  }
-
-  return await createSignedUrl(client, uri);
 }
 
 /**

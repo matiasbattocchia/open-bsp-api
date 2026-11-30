@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
-import { createSignedUrl } from "../_shared/media.ts";
+import { resolveMediaUrl } from "../_shared/media.ts";
 import {
   claimPost,
   commitPost,
@@ -53,13 +53,6 @@ export async function publishPost({
   access_token: string;
 }): Promise<void> {
   const claim = await claimPost(client, message);
-
-  if (!claim) {
-    log.info("The post is held by another run, or no longer pending", {
-      message_id: message.id,
-    });
-    return;
-  }
 
   try {
     if (claim.published) {
@@ -148,9 +141,7 @@ async function createContainer(
     );
   }
 
-  const url = uri.startsWith("http://") || uri.startsWith("https://")
-    ? uri
-    : await createSignedUrl(client, uri);
+  const url = await resolveMediaUrl(client, uri);
 
   const params: Record<string, string> = {};
 

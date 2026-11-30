@@ -31,7 +31,7 @@ organization rather than as a member.
 | `openbsp inbox [--since 2h]`                    | What people wrote since the last check                      |
 | `openbsp inbox <conversation>`                  | One conversation, opened                                    |
 | `openbsp reply <conversation> [text]`           | Send a text; without one, it reads stdin                    |
-| `openbsp publish <account> <media> [caption]`   | Publish a post on Instagram: a file or a URL                |
+| `openbsp publish <account> <media> [caption]`   | Publish a post on Instagram or TikTok: a file or a URL      |
 | `openbsp api [method] <path> [-d json] [-H ..]` | Call the API: `/rest/v1/…` (PostgREST) or `/functions/v1/…` |
 | `openbsp docs`                                  | The API reference                                           |
 
@@ -40,9 +40,10 @@ next plain `openbsp inbox` still has everything new. `--reply-to <message>`
 answers a given message: a thread on Slack, a quote elsewhere, a public answer
 to an Instagram or TikTok comment.
 
-`publish` posts an image (JPEG) as a feed post or a video as a reel; `--story`
-makes either a story, and `--at 2026-12-01T15:00:00Z` schedules it. It prints
-the publication's id: deleting that conversation
+`publish` posts an image (JPEG) as a feed post or a video as a reel on
+Instagram, where `--story` makes either a story, and a video or a JPEG or WebP
+photo on TikTok; and `--at 2026-12-01T15:00:00Z` schedules it. It prints the
+publication's id: deleting that conversation
 (`openbsp api DELETE "/rest/v1/conversations?id=eq.<id>"`) cancels a post not
 published yet.
 

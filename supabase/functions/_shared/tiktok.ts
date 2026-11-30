@@ -100,15 +100,23 @@ type Envelope<T> = {
 
 /**
  * Quotes the ids TikTok writes as bare numbers (comments' and posts', 19
- * digits, past what a JSON number keeps exact) so they parse as strings.
- * Inside a serialized `content` the quotes are escaped, and so are the ones
- * it adds.
+ * digits, past what a JSON number keeps exact) so they parse as strings:
+ * each id field, and each id in a published post's `post_ids`. Inside a
+ * serialized `content` the quotes are escaped, and so are the ones it adds.
  */
 export function quoteIds(json: string): string {
-  return json.replace(
-    /(\\?")(comment_id|parent_comment_id|video_id|item_id)\1(\s*:\s*)(\d+)/g,
-    "$1$2$1$3$1$4$1",
-  );
+  return json
+    .replace(
+      /(\\?")(comment_id|parent_comment_id|video_id|item_id)\1(\s*:\s*)(\d+)/g,
+      "$1$2$1$3$1$4$1",
+    )
+    .replace(
+      /(\\?")post_ids\1(\s*:\s*)\[([^\]]*)\]/g,
+      (_, quote: string, colon: string, ids: string) =>
+        `${quote}post_ids${quote}${colon}[${
+          ids.replace(/(^|,)(\s*)(\d+)/g, `$1$2${quote}$3${quote}`)
+        }]`,
+    );
 }
 
 /**

@@ -282,7 +282,7 @@ A template with named variables (\`{{first_name}}\`) takes each value with its n
 At insert the template is checked against the account's templates (it must exist, be approved and get one value per variable; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`PUT /functions/v1/whatsapp-management/templates\` lists the account's templates and their variables.
 Note: The \`reply\` tool is easier: it takes a conversation_id and fills in the rest.
 
-**Publish a post (Instagram):** a post is a publication — a conversation of type \`publication\` — whose first message is the post; the dispatcher publishes it at the message's \`timestamp\` (now by default; a later one schedules it, published within about a minute of it). Create the publication, then its post:
+**Publish a post (Instagram, TikTok):** a post is a publication — a conversation of type \`publication\` — whose first message is the post; the dispatcher publishes it at the message's \`timestamp\` (now by default; a later one schedules it, published within about a minute of it). Create the publication, then its post:
 \`POST /rest/v1/conversations\` with body \`{"organization_id": "<uuid>", "service": "instagram", "organization_address": "<account address>", "address": "", "type": "publication"}\` and header \`Prefer: return=representation\` (its address becomes its own id), then
 \`\`\`json
 POST /rest/v1/messages
@@ -295,7 +295,7 @@ POST /rest/v1/messages
     "text": "The caption"}
 }
 \`\`\`
-An image (JPEG only) is a feed post, a video a reel; \`"data": {"story": true}\` makes either a story, which shows no caption. The file is a public URL the service fetches, or a stored one (\`internal://media/organizations/<org>/attachments/<id>\`, uploaded to the \`media\` bucket). Once published, the publication's \`external_id\` and the message's are the post's id, and \`content.data.url\` its link; a failure is in the message's \`status.errors\`.
+On Instagram an image (JPEG only) is a feed post, a video a reel, and \`"data": {"story": true}\` makes either a story, which shows no caption; on TikTok a video (MP4, MOV, WebM) is a video post, a JPEG or WebP image a photo post. The file is a public URL the service fetches, or a stored one (\`internal://media/organizations/<org>/attachments/<id>\`, uploaded to the \`media\` bucket). Once published, the publication's \`external_id\` and the message's are the post's id, and \`content.data.url\` its link; a failure is in the message's \`status.errors\`.
 Cancel one not published yet by deleting its publication: \`DELETE /rest/v1/conversations?id=eq.<publication id>\` (a published one can't be deleted). To reschedule, cancel and create it again.
 List them: \`GET /rest/v1/conversations?type=eq.publication&select=id,service,organization_address,external_id,messages(timestamp,content,status)&order=created_at.desc\`
 The \`publish\` tool is easier: it takes the account, the medium and the caption.

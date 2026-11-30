@@ -4,6 +4,7 @@ import { decodeBase64 } from "jsr:@std/encoding/base64";
 import { encodeBase64Url } from "jsr:@std/encoding/base64url";
 import { isQuotaError } from "./connections.ts";
 import * as log from "./logger.ts";
+import { APP_URL } from "./urls.ts";
 import type { MessageInsert } from "./types/database_types.ts";
 import type { IncomingMessage } from "./types/message_types.ts";
 import type { IncomingStatus } from "./types/status_types.ts";
@@ -229,6 +230,43 @@ export async function createSignedUrl(client: SupabaseClient, uri: string) {
   }
 
   return data.signedUrl;
+}
+
+/**
+ * Whether a file's uri is an external URL, which services fetch as it is.
+ * Stored files (`internal://media/...`) need a signed link first.
+ */
+export function isExternalUri(uri: string): boolean {
+  return uri.startsWith("http://") || uri.startsWith("https://");
+}
+
+/**
+ * A message file's URL a service can fetch: an external one as it is, a
+ * stored one as a time-limited signed Storage link.
+ */
+export async function resolveMediaUrl(
+  client: SupabaseClient,
+  uri: string,
+): Promise<string> {
+  return isExternalUri(uri) ? uri : await createSignedUrl(client, uri);
+}
+
+/**
+ * The same, on the app's domain (APP_URL/media), for services that fetch media
+ * only from a domain they verified: TikTok, publishing a post. The app
+ * (open-bsp-ui's functions/media, on Cloudflare Pages) forwards the signed
+ * link to Storage.
+ */
+export async function resolveAppMediaUrl(
+  client: SupabaseClient,
+  uri: string,
+): Promise<string> {
+  if (isExternalUri(uri)) return uri;
+
+  const signed = new URL(await createSignedUrl(client, uri));
+  const [, path] = signed.pathname.split("/storage/v1/object/sign/media/");
+
+  return `${APP_URL}/media/${path}${signed.search}`;
 }
 
 // Extension → mime, for external URLs only. Deliberately small: its one job

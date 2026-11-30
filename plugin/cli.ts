@@ -55,8 +55,8 @@ Usage:
   openbsp reply <conversation> [text] [--reply-to <message>]
                                     Send a text (no text: read from stdin)
   openbsp publish <account> <media> [caption] [--story] [--at <time>]
-                                    Publish a post on Instagram: an image
-                                    (JPEG) or a video, a file or a URL
+                                    Publish a post on Instagram or TikTok:
+                                    an image or a video, a file or a URL
 
   openbsp api [method] <path> [--data <json|@file|->] [-H "Name: value"]
                                     Call the API: GET (default), POST, PATCH,
@@ -66,7 +66,7 @@ Usage:
 Options:
   --since <when>   A time (2026-11-28T10:00:00Z) or an age (30m, 2h, 1d);
                    reading from it leaves the last check's place alone
-  --story          publish: a story instead of a feed post or reel
+  --story          publish: an Instagram story instead of a post or reel
   --at <time>      publish: when (2026-12-01T15:00:00Z); now when omitted
   --json           status and orgs as JSON
   -h, --help       This help

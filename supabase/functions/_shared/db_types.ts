@@ -1314,10 +1314,6 @@ export type Database = {
         Args: { p_id: string; p_organization_id: string; p_user_id: string }
         Returns: boolean
       }
-      claim_publishing: {
-        Args: { lease: string; message_id: string }
-        Returns: Json
-      }
       commit_dispatched_message: {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean

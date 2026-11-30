@@ -940,7 +940,8 @@ OpenBSP connects TikTok Business Accounts through TikTok's Business Messaging
 API, part of TikTok API for Business: customers' direct messages arrive in the
 inbox, and the team or an AI agent answers them. Comments on the account's posts
 arrive too, in the commenter's conversation, and the team answers them in
-public, under the comment; AI agents leave comments alone.
+public, under the comment; AI agents leave comments alone. The account also
+publishes videos and photos, now or scheduled.
 
 > [!IMPORTANT]
 > TikTok reviews the Business Messaging API separately from the app itself. Only
@@ -971,6 +972,12 @@ Configure the TikTok app
    through it)
 5. Copy the scopes in the portal's **TikTok account holder authorization URL**
    into `SCOPES` in `supabase/functions/_shared/tiktok.ts`
+6. To publish posts: TikTok fetches a post's file only from a domain verified in
+   the portal's URL properties, and Storage's links are on Supabase's. The UI
+   ([open-bsp-ui](https://github.com/matiasbattocchia/open-bsp-ui), on
+   Cloudflare Pages) serves them from its own domain, `{PUBLIC_URL}/media`:
+   verify that domain (a DNS TXT record covers its subdomains). The functions
+   know it as the **APP_URL** secret (default `https://web.openbsp.dev`).
 
 ### The webhooks
 

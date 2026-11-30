@@ -7,14 +7,16 @@
 
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { basename, extname } from "node:path";
+import { basename } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   type CreatedPost,
   createLookup,
   createPost,
+  POST_EXTENSIONS,
   type PostFile,
   postFileFromUrl,
+  postMimeType,
   publishingAccount,
   replyContent,
 } from "../supabase/functions/_shared/inbox.ts";
@@ -109,16 +111,6 @@ export type Post = {
   at?: string;
 };
 
-// The media a post takes, by extension, for a file on this computer.
-const POST_MIME: Record<string, string> = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".webp": "image/webp",
-  ".mp4": "video/mp4",
-  ".mov": "video/quicktime",
-};
-
 /**
  * A file on this computer, uploaded to the organization's media where the
  * dispatcher signs a link to it for the service.
@@ -128,11 +120,11 @@ async function uploadPostFile(
   org: Org,
   path: string,
 ): Promise<PostFile> {
-  const mime_type = POST_MIME[extname(path).toLowerCase()];
+  const mime_type = postMimeType(path);
   if (!mime_type) {
     throw new Error(
       `${path}: a post takes an image or a video (${
-        Object.keys(POST_MIME).join(" ")
+        POST_EXTENSIONS.join(" ")
       })`,
     );
   }

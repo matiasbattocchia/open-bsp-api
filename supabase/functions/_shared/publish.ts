@@ -8,20 +8,19 @@ import * as log from "./logger.ts";
  *
  * A post goes out in one run: upload it, wait while the platform processes
  * it, publish it, record the post's id. The wait can last minutes (a video),
- * longer than the retry sweep leaves a pending row alone, so the run holds the
- * row while it works — `status.publishing`, taken atomically — and a run the
- * sweep starts meanwhile finds it held and leaves. A run that dies holds it no
- * longer than LEASE_MS; the next resumes from the upload the first one saved
- * (`status.container`) rather than uploading again, which would publish the
- * post twice.
+ * longer than the retry sweep waits to re-dispatch a pending row, so the run
+ * marks the row while it works (`status.publishing`, when it started) and the
+ * sweep skips a row marked in the last 10 minutes (its migration,
+ * dispatch_cron_publishing_hold). Past that, the run died: the sweep
+ * re-dispatches it, and the next run resumes from the upload the first one
+ * saved (`status.container`) rather than uploading again, which would publish
+ * the post twice.
  */
-
-/** Longer than an edge function lives (400 s): only a dead run's lease lapses. */
-const LEASE_MS = 10 * 60 * 1000;
 
 type Row = {
   id: string;
   conversation_id: string;
+  status: unknown;
 };
 
 export type Claim = {
@@ -33,14 +32,14 @@ export type Claim = {
 };
 
 /**
- * Takes the post for this run. Null when another run holds it, or when it is
- * no longer pending (published, failed or cancelled since the dispatch was
- * asked for); the caller then leaves it alone.
+ * Marks the post as this run's, and says what a run before it left: the
+ * upload it saved (in the row as the dispatch was asked for), or the post it
+ * published.
  */
 export async function claimPost(
   client: SupabaseClient,
   message: Row,
-): Promise<Claim | null> {
+): Promise<Claim> {
   const { data: publication } = await client
     .from("conversations")
     .select("type, external_id")
@@ -54,16 +53,13 @@ export async function claimPost(
     );
   }
 
-  const { data: status } = await client
-    .rpc("claim_publishing", {
-      message_id: message.id,
-      lease: `${LEASE_MS / 1000} seconds`,
-    })
+  await client
+    .from("messages")
+    .update({ status: { publishing: new Date().toISOString() } })
+    .eq("id", message.id)
     .throwOnError();
 
-  if (!status) return null;
-
-  const { container } = status as OutgoingStatus;
+  const { container } = message.status as OutgoingStatus;
 
   return {
     ...(container && { container }),
@@ -85,9 +81,9 @@ export async function saveContainer(
 }
 
 /**
- * Lets go of the post: on an error (which the caller then records), or when
- * the platform is still processing it at the end of the run — the sweep's
- * next pass resumes it.
+ * Clears the run's mark: on an error (which the caller then records), or when
+ * the platform is still processing the post at the end of the run — the
+ * sweep's next pass resumes it.
  */
 export async function releasePost(
   client: SupabaseClient,
