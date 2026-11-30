@@ -625,18 +625,21 @@ async function readPost(
 /**
  * One of the account's posts for its publication, as Graph describes it: the
  * caption, the link, whether it is a story, and its cover, stored (a story's
- * goes away with it). Graph failing, the post is known by its id alone.
+ * goes away with it). What the webhook says fills in where Graph is silent —
+ * a story reply carries the story and a link to it — and Graph failing with
+ * nothing else said, the post is known by its id alone.
  */
 async function describePost(
   client: SupabaseClient,
   account: PostAccount,
   mediaId: string,
   accessToken: string | undefined,
+  said: { story?: boolean; cover?: string } = {},
 ): Promise<PostSeen> {
-  const { url, caption, story, timestamp, cover } = await readPost(
-    mediaId,
-    accessToken,
-  );
+  const read = await readPost(mediaId, accessToken);
+  const { url, caption, timestamp } = read;
+  const story = read.story ?? said.story;
+  const cover = read.cover ?? said.cover;
 
   const thumbnail = await storePostThumbnail(
     client,
@@ -786,9 +789,13 @@ async function commentsToMessages(
  */
 async function linkStoryReplies(
   client: SupabaseClient,
-  replies: { account: OrganizationAddressRow; storyId: string }[],
+  replies: {
+    account: OrganizationAddressRow;
+    storyId: string;
+    storyUrl?: string;
+  }[],
 ): Promise<void> {
-  await Promise.all(replies.map(async ({ account, storyId }) => {
+  await Promise.all(replies.map(async ({ account, storyId, storyUrl }) => {
     const posts = postAccount(account);
 
     try {
@@ -798,6 +805,7 @@ async function linkStoryReplies(
           posts,
           storyId,
           account.extra?.access_token ?? undefined,
+          { story: true, cover: storyUrl },
         ));
     } catch (error) {
       log.warn("Could not file the story a DM answers", {
@@ -1046,8 +1054,11 @@ async function processMessage(request: Request): Promise<Response> {
   const messages: MessageInsert[] = [];
   const statuses: MessageInsert[] = [];
   // DMs answering one of the account's stories.
-  const storyReplies: { account: OrganizationAddressRow; storyId: string }[] =
-    [];
+  const storyReplies: {
+    account: OrganizationAddressRow;
+    storyId: string;
+    storyUrl?: string;
+  }[] = [];
 
   for (const entry of payload.entry) {
     for (const event of extractEvents(entry)) {
@@ -1251,6 +1262,7 @@ async function processMessage(request: Request): Promise<Response> {
             storyReplies.push({
               account: orgAddressRow,
               storyId: msg.reply_to.story.id,
+              storyUrl: msg.reply_to.story.url,
             });
           }
         }
