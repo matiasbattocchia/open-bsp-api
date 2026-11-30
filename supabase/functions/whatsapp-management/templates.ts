@@ -148,13 +148,15 @@ export async function createTemplate(
     organization_address,
   );
 
-  const { name, category, language, components } = template;
+  const { name, category, language, components, parameter_format } = template;
 
   const filteredTemplate = {
     name,
     category,
     allow_category_change: true,
     language,
+    // Meta reads {{first_name}} as a variable only in a NAMED template.
+    ...(parameter_format && { parameter_format }),
     components,
   };
 
