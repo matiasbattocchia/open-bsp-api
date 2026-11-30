@@ -49,9 +49,6 @@ on delete set null;
 alter table only public.messages
 add constraint messages_pkey primary key (id);
 
-alter table only public.messages
-add constraint messages_external_id_key unique (external_id);
-
 -- A service's id for a message, once per organization: an account moves to
 -- the organization that connects it last, and what the service sends again
 -- (a history, a late status) lands in the new one's rows, not the old one's.
