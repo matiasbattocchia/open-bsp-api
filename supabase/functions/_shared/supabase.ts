@@ -5,6 +5,7 @@ export {
   createApiClientFromKey,
   createClient,
   createUnsecureClient,
+  isServiceRole,
 } from "./supabase_client.ts";
 export type {
   AgentRow,

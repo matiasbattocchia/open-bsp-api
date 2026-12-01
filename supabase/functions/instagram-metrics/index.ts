@@ -4,6 +4,7 @@ import {
   createUnsecureClient,
   type Database,
   type IgErrorResponse,
+  isServiceRole,
 } from "../_shared/supabase.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import { graph, InstagramError } from "../instagram-dispatcher/graph.ts";
@@ -15,8 +16,6 @@ import { type Insight, type Value, valuesOf } from "./insights.ts";
  * once a day, a post at 2 and 7 days, a story at 23 hours. The values keep
  * Instagram's names. Needs instagram_business_manage_insights.
  */
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -330,9 +329,7 @@ async function readPost(account: Account, post: Post): Promise<MetricRow[]> {
 }
 
 Deno.serve(async (req) => {
-  const token = req.headers.get("Authorization")?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 

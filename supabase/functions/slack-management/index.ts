@@ -23,7 +23,11 @@ import { HTTPException } from "jsr:@hono/hono/http-exception";
 import { type User } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
 import { Json } from "../_shared/db_types.ts";
-import { createClient, createUnsecureClient } from "../_shared/supabase.ts";
+import {
+  createClient,
+  createUnsecureClient,
+  isServiceRole,
+} from "../_shared/supabase.ts";
 import {
   buildAuthorizeUrl,
   type ConnectMode,
@@ -34,8 +38,6 @@ import {
   SlackError,
 } from "../_shared/slack.ts";
 import { syncBotConnection, syncConnection } from "./sync.ts";
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // authorize-url only composes the public OAuth URL (client_id + scopes);
 // refresh-tokens authenticates with the service-role key (cron).
@@ -454,9 +456,7 @@ app.delete("/slack-management/connect", async (c) => {
 // Token rotation (daily cron with the service-role key). No-op for
 // non-rotated tokens (no refresh_token stored).
 app.post("/slack-management/refresh-tokens", async (c) => {
-  const token = c.req.header("Authorization")?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(c.req.header("Authorization"))) {
     throw new HTTPException(401, { message: "Unauthorized" });
   }
 

@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { createUnsecureClient } from "../_shared/supabase.ts";
+import { createUnsecureClient, isServiceRole } from "../_shared/supabase.ts";
 import * as log from "../_shared/logger.ts";
 
 /**
@@ -19,8 +19,6 @@ import * as log from "../_shared/logger.ts";
  * invocation. Because it deletes what it lists (no offset), the next run simply
  * resumes where this one stopped.
  */
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
 const BUCKET = "media";
 const LIST_LIMIT = 1000; // max page size for Storage list()
@@ -109,10 +107,7 @@ async function drainPrefix(
 }
 
 Deno.serve(async (req) => {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 

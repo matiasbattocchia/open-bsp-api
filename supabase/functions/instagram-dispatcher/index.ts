@@ -11,6 +11,7 @@ import {
   type IgRecipient,
   type IgSenderAction,
   type IncomingStatus,
+  isServiceRole,
   type MessageRow,
   type OutgoingMessage,
   type WebhookPayload,
@@ -25,8 +26,6 @@ import { readReach } from "../_shared/inbox.ts";
 import { Json } from "../_shared/db_types.ts";
 import { API_VERSION, graph, InstagramError } from "./graph.ts";
 import { type PostToPublish, publishPost } from "./publish.ts";
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 /**
  * Instagram messaging error codes that are transient and should be retried.
@@ -315,10 +314,7 @@ async function postPayloadToInstagramEndpoint({
 }
 
 Deno.serve(async (req) => {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 

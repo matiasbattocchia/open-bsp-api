@@ -10,6 +10,7 @@ import {
   createApiClient,
   createClient,
   createUnsecureClient,
+  isServiceRole,
 } from "../_shared/supabase.ts";
 import {
   buildAuthorizeUrl,
@@ -26,8 +27,6 @@ import {
   requireRoles,
   requireScope,
 } from "../_shared/management_auth.ts";
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // Routes that do not use the user/API-key auth middleware. Each has its own
 // auth: an onboarding token, the service-role key, or a signed_request HMAC.
@@ -388,9 +387,7 @@ app.post("/instagram-management/onboard", async (c) => {
 
 // Token refresh (invoked by the daily cron with the service-role key).
 app.post("/instagram-management/refresh-tokens", async (c) => {
-  const token = c.req.header("Authorization")?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(c.req.header("Authorization"))) {
     throw new HTTPException(401, { message: "Unauthorized" });
   }
 

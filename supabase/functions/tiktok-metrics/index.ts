@@ -3,6 +3,7 @@ import * as log from "../_shared/logger.ts";
 import {
   createUnsecureClient,
   type Database,
+  isServiceRole,
   type TikTokOrganizationAddressExtra,
 } from "../_shared/supabase.ts";
 import {
@@ -17,8 +18,6 @@ import {
  * metrics table, as the metrics crons ask (04-06_metrics.sql): an account
  * once a day, a post at 2 and 7 days. The values keep TikTok's names.
  */
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -271,9 +270,7 @@ async function readPost(
 }
 
 Deno.serve(async (req) => {
-  const token = req.headers.get("Authorization")?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 

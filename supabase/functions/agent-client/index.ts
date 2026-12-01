@@ -8,6 +8,7 @@ import {
   type DataPart,
   type InternalMessage,
   isInternal,
+  isServiceRole,
   isToolTrace,
   type LocalMCPToolConfig,
   type MessageInsert,
@@ -135,13 +136,8 @@ function getNewestIncomingMessage(
   return sortedMessages.at(0);
 }
 
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-
 Deno.serve(async (req) => {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 

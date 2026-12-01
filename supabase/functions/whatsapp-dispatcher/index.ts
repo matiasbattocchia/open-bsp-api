@@ -7,6 +7,7 @@ import {
   type EndpointStatus,
   type EndpointStatusResponse,
   type IncomingStatus,
+  isServiceRole,
   type MessageRow,
   type OutgoingMessage,
   type WebhookPayload,
@@ -24,7 +25,6 @@ import { syncTemplates } from "../_shared/whatsapp_templates.ts";
 const API_VERSION = "v24.0";
 const DEFAULT_ACCESS_TOKEN = Deno.env.get("META_SYSTEM_USER_ACCESS_TOKEN") ||
   "";
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // Template messages are checked and rendered at insert from the organization's
 // copy of the account's templates (public.render_whatsapp_template), and an
@@ -451,10 +451,7 @@ async function postPayloadToWhatsAppEndpoint({
 }
 
 Deno.serve(async (req) => {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 

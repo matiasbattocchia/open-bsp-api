@@ -7,6 +7,7 @@ import { Hono } from "@hono/hono";
 import { cors } from "jsr:@hono/hono/cors";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import * as log from "../_shared/logger.ts";
+import { timingSafeEqual } from "../_shared/crypto.ts";
 import { Json } from "../_shared/db_types.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 import { createClient, createUnsecureClient } from "../_shared/supabase.ts";
@@ -240,7 +241,7 @@ app.delete(
 app.post("/whatsapp-web-management/sessions/events", async (c) => {
   const token = c.req.header("Authorization")?.replace("Bearer ", "");
 
-  if (!BRIDGE_TOKEN || token !== BRIDGE_TOKEN) {
+  if (!BRIDGE_TOKEN || !token || !timingSafeEqual(token, BRIDGE_TOKEN)) {
     throw new HTTPException(401, { message: "Invalid bridge token" });
   }
 

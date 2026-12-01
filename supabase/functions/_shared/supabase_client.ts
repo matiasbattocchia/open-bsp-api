@@ -1,5 +1,6 @@
 import { createClient as createClientBase } from "@supabase/supabase-js";
 import type { Database } from "./types/database_types.ts";
+import { timingSafeEqual } from "./crypto.ts";
 
 export function createClient(req: Request) {
   if (!Deno.env.get("SUPABASE_URL")) {
@@ -113,4 +114,17 @@ export function createUnsecureClient() {
       auth: { persistSession: false },
     },
   );
+}
+
+/**
+ * Whether an Authorization header carries the service role key, as the
+ * database's triggers and crons send it. With no key configured, none does.
+ */
+export function isServiceRole(
+  authorization: string | null | undefined,
+): boolean {
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  const token = authorization?.replace("Bearer ", "");
+
+  return !!key && !!token && timingSafeEqual(token, key);
 }

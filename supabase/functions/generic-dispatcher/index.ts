@@ -29,6 +29,7 @@
 import * as log from "../_shared/logger.ts";
 import {
   createUnsecureClient,
+  isServiceRole,
   type MessageRow,
   type WebhookPayload,
 } from "../_shared/supabase.ts";
@@ -38,8 +39,6 @@ import {
   refuseDisconnected,
 } from "../_shared/dispatch.ts";
 import type { Json } from "../_shared/db_types.ts";
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 /** Derives the service from the function slug (e.g. /whatsapp-web-dispatcher)
  * or, when invoked under the generic slug, from the subpath
@@ -76,10 +75,7 @@ class ConnectorError extends Error {
 }
 
 Deno.serve(async (req) => {
-  const authHeader = req.headers.get("Authorization");
-  const token = authHeader?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 

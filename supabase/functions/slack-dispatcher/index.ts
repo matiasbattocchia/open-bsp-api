@@ -15,6 +15,7 @@
 import * as log from "../_shared/logger.ts";
 import {
   createUnsecureClient,
+  isServiceRole,
   type MessageRow,
   type OutgoingMessage,
   type WebhookPayload,
@@ -36,8 +37,6 @@ import {
   SlackError,
 } from "../_shared/slack.ts";
 import { shortcodeFromEmoji } from "../_shared/emoji.ts";
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 /**
  * Transient Slack errors worth retrying (the retry cron re-fires pending
@@ -331,9 +330,7 @@ async function send(
 }
 
 Deno.serve(async (req) => {
-  const token = req.headers.get("Authorization")?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 

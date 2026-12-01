@@ -4,6 +4,7 @@ import {
   createUnsecureClient,
   type Database,
   type IncomingStatus,
+  isServiceRole,
   type MessageRow,
   type OutgoingMessage,
   type TikTokOrganizationAddressExtra,
@@ -28,8 +29,6 @@ import {
 } from "../_shared/tiktok.ts";
 import { Json } from "../_shared/db_types.ts";
 import { type PostToPublish, publishPost } from "./publish.ts";
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // TikTok takes JPG and PNG images up to 3 MB.
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png"]);
@@ -246,9 +245,7 @@ async function namesComment(
 }
 
 Deno.serve(async (req) => {
-  const token = req.headers.get("Authorization")?.replace("Bearer ", "");
-
-  if (token !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 

@@ -9,6 +9,7 @@ import {
   createApiClient,
   createClient,
   createUnsecureClient,
+  isServiceRole,
 } from "../_shared/supabase.ts";
 import {
   buildAuthorizeUrl,
@@ -31,8 +32,6 @@ import {
   requireRoles,
   requireScope,
 } from "../_shared/management_auth.ts";
-
-const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 // Routes that do not use the user/API-key auth middleware. Each has its own
 // auth: an onboarding token or the service-role key. `authorize-url` only
@@ -388,7 +387,7 @@ app.post("/tiktok-management/onboard", async (c) => {
 });
 
 function requireServiceRole(authorization: string | undefined) {
-  if (authorization?.replace("Bearer ", "") !== SERVICE_ROLE_KEY) {
+  if (!isServiceRole(authorization)) {
     throw new HTTPException(401, { message: "Unauthorized" });
   }
 }
