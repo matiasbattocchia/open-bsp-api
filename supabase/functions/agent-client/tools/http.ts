@@ -68,6 +68,27 @@ export const RequestToolOutputSchema = z.union([
   }),
 ]);
 
+/**
+ * Whether the configured URL admits the URL: "https://host/path/*" admits that
+ * origin at that path or below it, any other value that URL alone. Both are
+ * parsed, so another host that spells the same start
+ * ("https://host.attacker.com", "https://host@attacker.com"), a sibling path
+ * ("https://host/path-admin") or a climb out of it ("https://host/path/../x")
+ * does not pass.
+ */
+function admits(pattern: string, url: URL): boolean {
+  try {
+    if (!pattern.endsWith("/*")) return url.href === new URL(pattern).href;
+
+    const base = new URL(pattern.slice(0, -1));
+    return url.origin === base.origin &&
+      (url.pathname.startsWith(base.pathname) ||
+        url.pathname === base.pathname.slice(0, -1));
+  } catch {
+    return false;
+  }
+}
+
 export async function requestToolImplementation(
   input: z.infer<typeof RequestToolInputSchema>,
   config: LocalHTTPToolConfig["config"],
@@ -75,26 +96,26 @@ export async function requestToolImplementation(
 ): Promise<z.infer<typeof RequestToolOutputSchema>> {
   // TODO: $context.conversation.contact_address value-like replacement
 
-  // Security check: URL restriction
-  if (config.url) {
-    if (config.url.endsWith("/*")) {
-      const baseUrl = config.url.slice(0, -2);
-      if (!input.url.startsWith(baseUrl)) {
-        return {
-          status: 403,
-          isError: true,
-          message: `URL not allowed. Must start with ${baseUrl}`,
-        };
-      }
-    } else {
-      if (input.url !== config.url) {
-        return {
-          status: 403,
-          isError: true,
-          message: `URL not allowed. Must match ${config.url}`,
-        };
-      }
-    }
+  let url: URL;
+  try {
+    url = new URL(input.url);
+  } catch {
+    return {
+      status: 400,
+      isError: true,
+      message: `Invalid URL ${input.url}`,
+    };
+  }
+
+  // Security check: URL restriction. The request goes to the URL checked.
+  if (config.url && !admits(config.url, url)) {
+    return {
+      status: 403,
+      isError: true,
+      message: config.url.endsWith("/*")
+        ? `URL not allowed. Must be under ${config.url.slice(0, -1)}`
+        : `URL not allowed. Must match ${config.url}`,
+    };
   }
 
   // Security check: Method restriction
@@ -110,7 +131,7 @@ export async function requestToolImplementation(
     }
   }
 
-  const response = await ky(input.url, {
+  const response = await ky(url, {
     method: input.method,
     headers: {
       ...contextHeaders(context),
