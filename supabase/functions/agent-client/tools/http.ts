@@ -40,7 +40,7 @@
  */
 
 import * as z from "zod";
-import ky from "ky";
+import ky, { HTTPError, type Options } from "ky";
 import { contextHeaders, type RequestContext } from "../protocols/base.ts";
 import type { LocalHTTPToolConfig } from "../../_shared/supabase.ts";
 import type { ToolDefinition } from "./base.ts";
@@ -89,6 +89,25 @@ function admits(pattern: string, url: URL): boolean {
   }
 }
 
+const REDIRECTS = [301, 302, 303, 307, 308];
+
+/** As many as fetch follows. */
+const MAX_REDIRECTS = 20;
+
+/** One request: a redirect comes back as the response, unfollowed. */
+async function send(url: URL, options: Options): Promise<Response> {
+  try {
+    return await ky(url, { ...options, redirect: "manual" });
+  } catch (error) {
+    if (
+      error instanceof HTTPError && REDIRECTS.includes(error.response.status)
+    ) {
+      return error.response;
+    }
+    throw error;
+  }
+}
+
 export async function requestToolImplementation(
   input: z.infer<typeof RequestToolInputSchema>,
   config: LocalHTTPToolConfig["config"],
@@ -131,7 +150,10 @@ export async function requestToolImplementation(
     }
   }
 
-  const response = await ky(url, {
+  // Redirects are followed here, each checked as the URL was: the configured
+  // headers go only where the tool admits.
+  let target = url;
+  let options: Options = {
     method: input.method,
     headers: {
       ...contextHeaders(context),
@@ -139,7 +161,49 @@ export async function requestToolImplementation(
       ...config.headers,
     },
     json: input.body,
-  });
+  };
+  let response = await send(target, options);
+
+  for (let hops = 1; REDIRECTS.includes(response.status); hops++) {
+    const location = response.headers.get("location");
+    if (!location) break;
+
+    const next = new URL(location, target);
+    await response.body?.cancel();
+
+    if (hops > MAX_REDIRECTS) {
+      return {
+        status: response.status,
+        isError: true,
+        message: `More than ${MAX_REDIRECTS} redirects`,
+      };
+    }
+
+    if (config.url && !admits(config.url, next)) {
+      return {
+        status: 403,
+        isError: true,
+        message: `Redirected to ${next.href}, which is not allowed`,
+      };
+    }
+
+    // Another origin (only a tool without a URL restriction gets there) gets
+    // neither the configured headers nor the conversation's.
+    if (next.origin !== target.origin) {
+      options = { ...options, headers: input.headers };
+    }
+
+    // As fetch does: a 303, or a 301/302 after a POST, goes on as a GET.
+    if (
+      response.status === 303 ||
+      (response.status <= 302 && options.method === "POST")
+    ) {
+      options = { ...options, method: "GET", json: undefined };
+    }
+
+    target = next;
+    response = await send(target, options);
+  }
 
   if (!response.ok) {
     return {
