@@ -832,7 +832,7 @@ function dateParts(at: Date, timeZone?: string): Record<string, string> {
 }
 
 /** An absolute time on the reader's clock: 2 Nov 22:31. */
-function stamp(t: string | number, timeZone?: string): string {
+export function stamp(t: string | number, timeZone?: string): string {
   const at = dateParts(new Date(t), timeZone);
   const year = at.year === dateParts(new Date(), timeZone).year
     ? ""

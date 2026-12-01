@@ -327,6 +327,8 @@ Available tools:
 | `connect`          | A link that connects WhatsApp Business, Instagram or TikTok; a WhatsApp Web pairing code |
 | `inbox`            | What arrived since the last check, every service; opens one conversation                 |
 | `reply`            | Sends a text in a conversation, on its service                                           |
+| `publish`          | Publishes a post on Instagram or TikTok, now or at a time                                |
+| `metrics`          | How the Instagram and TikTok accounts and their posts do: totals, days, audience, posts  |
 | `query`            | Reads anything in the API (PostgREST, Edge Functions)                                    |
 | `change`           | Creates, updates or deletes through the API                                              |
 | `api_reference`    | Tables, PostgREST syntax and endpoints, for `query` and `change`                         |
@@ -354,8 +356,8 @@ configured in the app use:
 | `fetch_template`     | Fetch details of a specific template                          |
 
 A key narrowed by `Allowed-Contacts` or `Allowed-Accounts` sees only those in
-`inbox` and `reply`, and gets no `query`, `change` or `api_reference`: no rule
-could keep a raw API call to them.
+`inbox` and `reply`, and gets no `publish`, `metrics`, `query`, `change` or
+`api_reference`: no rule could keep them to those.
 
 ## Hosted version
 

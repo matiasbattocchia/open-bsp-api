@@ -36,6 +36,10 @@ import {
 } from "./org.ts";
 import { describeSession, publishPost, sendReply } from "./core.ts";
 import { API_REFERENCE } from "../supabase/functions/_shared/api_reference.ts";
+import {
+  METRICS_DAYS,
+  readMetrics,
+} from "../supabase/functions/_shared/metrics.ts";
 
 const HELP =
   `openbsp ${pkg.version}: read and answer WhatsApp, Instagram, TikTok and
@@ -59,6 +63,10 @@ Usage:
                                     Publish a post on Instagram or TikTok:
                                     an image or a video, a file or a URL;
                                     several, comma-separated, for a carousel
+  openbsp metrics [account|publication] [--days <n>]
+                                    How the Instagram and TikTok accounts and
+                                    their posts are doing; one account in
+                                    full, or one post
 
   openbsp api [method] <path> [--data <json|@file|->] [-H "Name: value"]
                                     Call the API: GET (default), POST, PATCH,
@@ -72,6 +80,7 @@ Options:
   --at <time>      publish: when (2026-12-01T15:00:00Z); now when omitted
   --options <json> publish: how the service publishes it, in its API's words
                    ({"collaborators": ["ana"]}; see openbsp docs)
+  --days <n>       metrics: how many days back (default ${METRICS_DAYS})
   --json           status and orgs as JSON
   -h, --help       This help
   -v, --version    The version
@@ -373,6 +382,33 @@ async function publish(
   );
 }
 
+// A publication's id; anything else names an account.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function metrics(args: string[], days?: string): Promise<void> {
+  const [which] = args;
+  if (days !== undefined && !/^\d+$/.test(days)) {
+    throw new UsageError(`--days ${days}: a number of days`);
+  }
+
+  const session = await signedIn();
+  const org = await workingOrg(session);
+  console.log(
+    await readMetrics(
+      session.supabase,
+      {
+        orgId: org.orgId,
+        accounts: await resolveAccounts(session.supabase, org.orgId),
+      },
+      {
+        ...(which &&
+          (UUID.test(which) ? { publication: which } : { account: which })),
+        days: days === undefined ? undefined : Number(days),
+      },
+    ),
+  );
+}
+
 /** --options: a JSON object. */
 function parseOptions(json: string): PostOptions {
   let options: unknown;
@@ -470,6 +506,7 @@ async function main(): Promise<void> {
       story: { type: "boolean" },
       at: { type: "string" },
       options: { type: "string" },
+      days: { type: "string" },
       data: { type: "string", short: "d" },
       header: { type: "string", short: "H", multiple: true },
       json: { type: "boolean" },
@@ -502,6 +539,8 @@ async function main(): Promise<void> {
         values.at,
         values.options,
       );
+    case "metrics":
+      return await metrics(args, values.days);
     case "api":
       return await api(args, values.data, values.header ?? []);
     case "docs":

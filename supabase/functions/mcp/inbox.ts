@@ -13,6 +13,7 @@ import {
   replyContent,
   resolveAccounts,
 } from "../_shared/inbox.ts";
+import { type MetricsAsked, readMetrics } from "../_shared/metrics.ts";
 import type { MessageInsert, PostOptions } from "../_shared/supabase.ts";
 import { type Caller, type Key, remember, workspace } from "./caller.ts";
 
@@ -218,4 +219,18 @@ export async function publish(
   });
 
   return `Queued on ${post.service} (${post.account}), to publish at ${post.at}: publication ${post.id}. Cancel it before then by deleting the conversation (DELETE /rest/v1/conversations?id=eq.${post.id}).`;
+}
+
+/** How the organization's Instagram and TikTok accounts and posts do. */
+export async function metrics(
+  caller: Caller,
+  args: MetricsAsked,
+): Promise<string> {
+  const { orgId } = await workspace(caller);
+
+  return await readMetrics(caller.supabase, {
+    orgId,
+    accounts: await resolveAccounts(caller.supabase, orgId),
+    timeZone: "UTC",
+  }, args);
 }

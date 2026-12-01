@@ -32,6 +32,7 @@ organization rather than as a member.
 | `openbsp inbox <conversation>`                  | One conversation, opened                                    |
 | `openbsp reply <conversation> [text]`           | Send a text; without one, it reads stdin                    |
 | `openbsp publish <account> <media> [caption]`   | Publish a post on Instagram or TikTok: a file or a URL      |
+| `openbsp metrics [account\|publication]`        | How the Instagram and TikTok accounts and their posts do    |
 | `openbsp api [method] <path> [-d json] [-H ..]` | Call the API: `/rest/v1/…` (PostgREST) or `/functions/v1/…` |
 | `openbsp docs`                                  | The API reference                                           |
 
@@ -46,6 +47,12 @@ photo on TikTok; and `--at 2026-12-01T15:00:00Z` schedules it. It prints the
 publication's id: deleting that conversation
 (`openbsp api DELETE "/rest/v1/conversations?id=eq.<id>"`) cancels a post not
 published yet.
+
+`metrics` gives each Instagram and TikTok account's totals and its recent posts
+with their values; naming an account adds its values day by day and its
+audience, and a publication's id gives each read of its post. `--days 30` goes
+further back (7 by default). An account is read once a day, a post 2 and 7 days
+after it went out (an Instagram story at 23 hours).
 
 `api` prints the response as JSON and exits 1 on an error status, with the error
 on stderr. `-d` takes JSON, `@file` or `-` (stdin):
