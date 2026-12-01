@@ -1,6 +1,7 @@
 create function public.dispatcher_edge_function() returns trigger
 language plpgsql
 security definer
+set search_path = ''
 as $$
 declare
   service text := new.service::text;
@@ -54,6 +55,7 @@ $$;
 create function public.edge_function() returns trigger
 language plpgsql
 security definer
+set search_path = ''
 as $$
 declare
   request_id bigint;
