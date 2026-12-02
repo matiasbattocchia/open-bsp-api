@@ -188,13 +188,31 @@ export type WhatsAppContactAddressExtra = {
   };
   replaces_address?: string;
   replaced_by_address?: string;
+  // whatsapp-web only: what WhatsApp says of the person, as the bridge read it.
+  profile?: WhatsAppWebProfile;
+};
+
+// A person's profile as the whatsmeow bridge posts it, whole at each read:
+// every field is present, empty when WhatsApp says nothing of it.
+export type WhatsAppWebProfile = {
+  about: string;
+  verified_name: string; // a business's
+  verified_level: string;
+  picture_id: string; // WhatsApp's id of the picture
+  picture: string; // the picture as stored (internal://)
+  lid: string;
+  devices: number;
+  read_at: string; // ISO
 };
 
 export type InstagramContactAddressExtra = {
   name?: string;
   username?: string;
   biography?: string;
+  // The service's link to the picture, which expires within days.
   profile_picture_url?: string;
+  // The picture as stored (internal://), kept at each profile read.
+  picture?: string;
   // ISO timestamp — set on every fetch (success or failure) so the TTL guard
   // suppresses retries until the refresh window elapses.
   name_fetched_at?: string;
@@ -205,7 +223,10 @@ export type InstagramContactAddressExtra = {
 export type TikTokContactAddressExtra = {
   name?: string; // display name
   username?: string;
+  // The service's link to the picture, which expires within days.
   profile_picture_url?: string;
+  // The picture as stored (internal://), kept at each profile read.
+  picture?: string;
   // ISO timestamp — set on every fetch (success or failure) so the TTL guard
   // suppresses retries until the refresh window elapses.
   name_fetched_at?: string;

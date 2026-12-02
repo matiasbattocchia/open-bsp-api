@@ -34,6 +34,7 @@ import {
   fetchMedia,
   logUnstored,
   MAX_STORAGE_UPLOAD_SIZE,
+  storeContactPicture,
   storePostThumbnail,
   uploadToStorage,
   withoutMedia,
@@ -471,6 +472,33 @@ async function ensureConversation(client: Client, event: Event) {
 }
 
 /**
+ * A person's address-book entry as the account keeps it, and whether its
+ * profile was read over a day ago (or never).
+ */
+async function keptContact(
+  client: Client,
+  account: OrganizationAddressRow,
+  address: string,
+): Promise<{ extra: TikTokContactAddressExtra; stale: boolean }> {
+  const { data: cached } = await client
+    .from("contacts_addresses")
+    .select("extra")
+    .eq("organization_id", account.organization_id)
+    .eq("organization_address", account.address)
+    .eq("service", "tiktok")
+    .eq("address", address)
+    .maybeSingle()
+    .throwOnError();
+
+  const extra = (cached?.extra ?? {}) as TikTokContactAddressExtra;
+  const fetchedAt = extra.name_fetched_at
+    ? Date.parse(extra.name_fetched_at)
+    : 0;
+
+  return { extra, stale: Date.now() - fetchedAt >= PROFILE_TTL_MS };
+}
+
+/**
  * The customer's address-book entry: the username every event carries, and
  * the display name and avatar fetched once a day (the fetch time is written
  * whether it worked or not, so a failing fetch isn't retried on every
@@ -481,22 +509,7 @@ async function contactRow(
   event: Event,
 ): Promise<ContactAddressInsert | undefined> {
   const { account, customer, username } = event;
-
-  const { data: cached } = await client
-    .from("contacts_addresses")
-    .select("extra")
-    .eq("organization_id", account.organization_id)
-    .eq("organization_address", account.address)
-    .eq("service", "tiktok")
-    .eq("address", customer)
-    .maybeSingle()
-    .throwOnError();
-
-  const extra = (cached?.extra ?? {}) as TikTokContactAddressExtra;
-  const fetchedAt = extra.name_fetched_at
-    ? Date.parse(extra.name_fetched_at)
-    : 0;
-  const stale = Date.now() - fetchedAt >= PROFILE_TTL_MS;
+  const { extra, stale } = await keptContact(client, account, customer);
 
   if (!stale && (!username || username === extra.username)) return undefined;
 
@@ -526,6 +539,14 @@ async function contactRow(
       if (person?.profile_image) {
         update.profile_picture_url = person.profile_image;
       }
+      const picture = await storeContactPicture(
+        client,
+        account.organization_id,
+        "tiktok",
+        customer,
+        person?.profile_image,
+      );
+      if (picture) update.picture = picture;
     } catch (error) {
       log.warn("Could not fetch the TikTok contact's profile", {
         customer,
@@ -925,6 +946,25 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
       profile_picture_url: comment.profile_image,
     }),
   };
+
+  // A commenter's picture is kept as a DM's profile read keeps it, once a
+  // day: every comment links it.
+  if (comment?.profile_image) {
+    const kept = await keptContact(client, account, author);
+    if (kept.stale || !kept.extra.picture) {
+      const picture = await storeContactPicture(
+        client,
+        account.organization_id,
+        "tiktok",
+        author,
+        comment.profile_image,
+      );
+      if (picture) {
+        extra.picture = picture;
+        extra.name_fetched_at = new Date().toISOString();
+      }
+    }
+  }
 
   // merge_update keeps the keys the DMs wrote.
   if (Object.keys(extra).length) {

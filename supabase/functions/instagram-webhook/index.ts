@@ -29,6 +29,7 @@ import {
   logUnstored,
   MAX_STORAGE_UPLOAD_SIZE,
   partWithoutMedia,
+  storeContactPicture,
   storePostThumbnail,
   uploadToStorage,
   withoutMedia,
@@ -1102,11 +1103,19 @@ async function processMessage(request: Request): Promise<Response> {
         c.igsid,
         c.orgAddress.extra?.access_token ?? "",
       );
+      const picture = await storeContactPicture(
+        client,
+        c.organization_id,
+        "instagram",
+        c.igsid,
+        profile?.profile_pic,
+      );
       return {
         key:
           `${c.organization_id}|${c.orgAddress.address}|${c.igsid}` as ContactKey,
         contact: c,
         profile,
+        picture,
         tokenDead,
       };
     }),
@@ -1137,7 +1146,7 @@ async function processMessage(request: Request): Promise<Response> {
   // so the next webhook within the TTL doesn't retry.
   const contacts_addresses: ContactAddressInsert[] = [];
   const fetchedAtIso = new Date().toISOString();
-  for (const { contact, profile } of fetchedProfiles) {
+  for (const { contact, profile, picture } of fetchedProfiles) {
     const extra: InstagramContactAddressExtra = {
       name_fetched_at: fetchedAtIso,
     };
@@ -1147,6 +1156,7 @@ async function processMessage(request: Request): Promise<Response> {
     if (profile?.profile_pic) {
       extra.profile_picture_url = profile.profile_pic;
     }
+    if (picture) extra.picture = picture;
     contacts_addresses.push({
       organization_id: contact.organization_id,
       organization_address: contact.orgAddress.address,

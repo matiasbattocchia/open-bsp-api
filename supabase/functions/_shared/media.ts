@@ -148,6 +148,56 @@ export async function storePostThumbnail(
 }
 
 /**
+ * A contact's profile picture, as a stored file. The services link it at a
+ * URL that expires within days, so each profile read keeps a copy, named
+ * after its bytes: a picture read again is the same file at the same URI, a
+ * new one is a new URI. Best effort: undefined when there is no picture to
+ * keep or it could not be stored, and the contact keeps the one before.
+ */
+export async function storeContactPicture(
+  client: SupabaseClient,
+  organization_id: string,
+  service: "instagram" | "tiktok",
+  address: string,
+  url: string | undefined,
+): Promise<string | undefined> {
+  if (!url) return;
+  const details = { organization_id, service, address };
+
+  try {
+    const response = await fetch(url);
+    const type = response.headers.get("content-type")?.split(";")[0].trim();
+    const length = Number(response.headers.get("content-length") ?? 0);
+
+    if (!response.ok) {
+      await response.body?.cancel();
+      log.warn("Could not download a contact's picture", {
+        ...details,
+        status: response.status,
+      });
+      return;
+    }
+
+    if (!type || !THUMBNAIL_TYPES.has(type) || length > MAX_THUMBNAIL_SIZE) {
+      await response.body?.cancel();
+      log.info("A contact's picture is not an image to keep", {
+        ...details,
+        type,
+        length,
+      });
+      return;
+    }
+
+    const file = await response.blob();
+    if (file.size > MAX_THUMBNAIL_SIZE) return;
+
+    return await uploadToStorage(client, organization_id, file);
+  } catch (error) {
+    logUnstored("A contact's picture was not stored", error, details);
+  }
+}
+
+/**
  * Logs why a medium's bytes were not stored. A full storage quota is the plan
  * at work, which the organization hears of by email, so it logs as info;
  * anything else (a failed download, the service refusing) may need a look.
