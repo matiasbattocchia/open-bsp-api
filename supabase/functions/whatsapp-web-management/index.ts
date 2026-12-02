@@ -413,9 +413,12 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
       .eq("service", "whatsapp-web")
       .eq("address", address)
       .throwOnError();
+  } else if (event === "disconnected") {
+    // The contract's link-state word whatsmeow answers by reconnecting on its
+    // own: nothing to read, and no news.
+    log.info("Session disconnected, reconnecting", { address });
   } else {
-    // A link-state word (`disconnected`), or one a newer bridge added: read
-    // nothing of, and said.
+    // One a newer bridge added: read nothing of, and said.
     log.warn("Session event not read", { event, address });
   }
 
