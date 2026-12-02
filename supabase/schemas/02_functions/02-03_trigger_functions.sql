@@ -259,6 +259,11 @@ begin
   -- carrying it is also how history-synced rows pass through without waking
   -- any automation.
 
+  -- created_at is when the row arrived here, never the writer's word: the
+  -- dispatch sweep tells a scheduled row (timestamp after created_at, which
+  -- the dispatch trigger left for later) from one the trigger already sent.
+  new.created_at := now();
+
   -- If conversation_id is stated, the conversation is the authority on the
   -- denormalized addressing: fill what the writer omitted, refuse what they
   -- misstated. These columns are load-bearing at dispatch time — the peer
