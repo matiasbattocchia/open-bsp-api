@@ -28,3 +28,5 @@
 - A WhatsApp template message is refused at insert (400) when the account has no
   such approved template or the values don't match its variables; its `text` is
   the rendered body, beside `header`, `footer` and `buttons`.
+- The connector webhook reads a chat's lines about itself from `rooms`
+  (`{address, name?, view?}`); `groups` is no longer read.

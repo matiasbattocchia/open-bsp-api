@@ -221,7 +221,28 @@ type PollVotePart = DataPart<"poll_vote", {
   results?: { option: string; votes: number; voters: string[] }[];
 }>;
 
-type OrderPart = DataPart<"order", Order>;
+/**
+ * An order: the Cloud API's, and whatsapp-web's in the same shape, its items
+ * fetched by the bridge. An item's `name` is whatsapp-web's; the Cloud API
+ * leaves it to a catalog lookup.
+ */
+type OrderPart = DataPart<
+  "order",
+  & Omit<Order, "product_items">
+  & { product_items: (Order["product_items"][number] & { name?: string })[] }
+>;
+
+/**
+ * An invitation to join a group (whatsapp-web), sent in a chat by one of its
+ * admins: `group` the group's address, `code` what accepting it takes,
+ * `expires` when it stops working. Its caption is the part's text.
+ */
+type GroupInvitePart = DataPart<"group_invite", {
+  group: string;
+  name?: string;
+  code: string;
+  expires?: string;
+}>;
 
 type InteractivePart = DataPart<
   "interactive",
@@ -258,14 +279,23 @@ type MediaPlaceholderPart =
   & { file?: Omit<FilePart["file"], "uri"> };
 
 /**
- * A message whose content can't be shown. `region`: TikTok holds back
- * messages from the EEA, Switzerland and the UK; `other`: a message type we
- * don't read. The row says one arrived, and its `text` says why there is
- * nothing to show.
+ * A message whose content can't be shown. `type` is the service's own word
+ * for what arrived, open-ended: the Cloud API's (`edit`, `poll`, `button`);
+ * `region`, TikTok holding back messages from the EEA, Switzerland and the
+ * UK; `other`, a message type we don't read; and on whatsapp-web the kind the
+ * bridge could not read (`placeholder`, `undecryptable`, `pollUpdate`, …).
+ * An unread change to an earlier message names it in `re_message_id`. The row
+ * says one arrived, and its `text` says why there is nothing to show.
  */
 type UnsupportedPart = DataPart<
   "unsupported",
-  { type: UnsupportedMessage["unsupported"]["type"] | "region" | "other" }
+  {
+    type:
+      | UnsupportedMessage["unsupported"]["type"]
+      | "region"
+      | "other"
+      | (string & Record<never, never>);
+  }
 >;
 
 // Synthetic content for messaging_referral events (no message attached).
@@ -508,6 +538,7 @@ export type IncomingMessage =
     | PollPart
     | PollVotePart
     | OrderPart
+    | GroupInvitePart
     | InteractivePart
     | ButtonPart
     | MediaPlaceholderPart

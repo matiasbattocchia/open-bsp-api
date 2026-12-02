@@ -28,11 +28,17 @@
 //     statuses?:  [{ external_id, conversation_address,
 //                    status }],         // delivery receipts
 //     contacts?:  [{ address, extra? }],// names, avatars
-//     groups?:    [{ address, name? }], // group subject → conversation name
+//     rooms?:     [{ address, name?, view? }], // a chat's line about itself
 //     edits?:     [{ original_message_id, conversation_address?,
-//                    sender_address?, text, timestamp }],
+//                    sender_address?, text, mentions?, timestamp }],
 //     revokes?:   [{ original_message_id, timestamp }],
+//     typing?:    [...],                // read nothing of
 //   }
+//
+// Of a room line OpenBSP keeps the conversation's name, and the account's mute
+// and archive of the chat when the line moves them (`view`); everything else a
+// line says — who joined, a call, a pin — is read nothing of. The bridge's
+// CONTRACT.md lists, item by item, what a consumer does with what it posts.
 //
 // Names and chat state are DENORMALIZED per message (the connector's address
 // book is the directory OpenBSP cannot see): sender_name folds into the
@@ -225,9 +231,12 @@ async function handle(req: Request): Promise<Response> {
       address: string;
       extra?: Record<string, Json>;
     }>;
-    groups?: Array<{
+    /** What a chat says about itself: `name` the room's name now, `view`
+     * how the account's own app shows it when the line moves that. */
+    rooms?: Array<{
       address: string;
       name?: string;
+      view?: { archived?: boolean; muted?: boolean };
     }>;
     edits?: Array<{
       original_message_id: string;
@@ -236,6 +245,8 @@ async function handle(req: Request): Promise<Response> {
       conversation_address?: string;
       sender_address?: string;
       text: string;
+      /** Who the new text names; absent when it names nobody. */
+      mentions?: Json[];
       timestamp: string;
     }>;
     revokes?: Array<{ original_message_id: string; timestamp: string }>;
@@ -480,18 +491,29 @@ async function handle(req: Request): Promise<Response> {
       .throwOnError();
   }
 
-  // Group subjects land on the conversation name. Runs after the per-message
-  // names so the feed — the authoritative subject — wins within a batch; a
-  // standalone rename for an unknown group matches no rows, which is fine.
-  for (const group of batch.groups ?? []) {
-    if (!group.name) continue;
+  // A room's name and the account's own mute and archive of it land on the
+  // conversation. Runs after the per-message facts so the feed — the
+  // authoritative word — wins within a batch; a line for a chat with no
+  // conversation yet matches no rows, which is fine.
+  for (const room of batch.rooms ?? []) {
+    const patch: Record<string, Json> = {};
+
+    if (room.name) patch.name = room.name;
+
+    const view: Record<string, boolean> = {};
+
+    if (room.view?.muted !== undefined) view.muted = room.view.muted;
+    if (room.view?.archived !== undefined) view.archived = room.view.archived;
+    if (Object.keys(view).length > 0) patch.extra = view;
+
+    if (Object.keys(patch).length === 0) continue;
 
     await client
       .from("conversations")
-      .update({ name: group.name })
+      .update(patch)
       .eq("organization_id", organization_id)
       .eq("service", service)
-      .eq("address", group.address)
+      .eq("address", room.address)
       .throwOnError();
   }
 
@@ -502,10 +524,16 @@ async function handle(req: Request): Promise<Response> {
   for (const edit of batch.edits ?? []) {
     const { original_message_id, conversation_address, sender_address, text } =
       edit;
+    // The edit's mentions replace the original's; null takes them out, since
+    // the content column merges.
+    const mentions = edit.mentions?.length ? edit.mentions : null;
 
     const { data: updated } = await client
       .from("messages")
-      .update({ content: { text }, status: { edited: edit.timestamp } })
+      .update({
+        content: { text, mentions },
+        status: { edited: edit.timestamp },
+      })
       .eq("organization_id", organization_id)
       .eq("external_id", original_message_id)
       .select("id")
@@ -529,6 +557,7 @@ async function handle(req: Request): Promise<Response> {
             type: "text",
             kind: "text",
             text,
+            ...(mentions && { mentions }),
           } as unknown as IncomingMessage,
           status: { edited: edit.timestamp } as IncomingStatus,
           timestamp: edit.timestamp,

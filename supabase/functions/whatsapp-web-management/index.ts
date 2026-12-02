@@ -247,7 +247,12 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
 
   const { event, organization_id, address, agent_id, extra } = await c.req
     .json<{
-      event: "connected" | "logged_out" | "temporary_ban";
+      /**
+       * Also `replaced`, another connection took the session over, and
+       * `client_outdated`, WhatsApp refuses the bridge's client: words a
+       * newer bridge may add are taken and left.
+       */
+      event: string;
       organization_id: string;
       /** The session's own number (canonical bare digits) */
       address: string;
@@ -347,8 +352,30 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
         })
         .throwOnError();
     }
+  } else if (event === "replaced" || event === "client_outdated") {
+    // The session is down for a reason that is the bridge's, not the
+    // account's: another connection holds it until the bridge restarts, or
+    // WhatsApp refuses the bridge until it is upgraded. The account keeps its
+    // status — the bridge says nothing of the session coming back, so a
+    // disconnect here would outlive the fix — and the organization is told.
+    await client
+      .from("logs")
+      .insert({
+        organization_id,
+        organization_address: address,
+        category: "session",
+        service: "whatsapp-web",
+        level: "warning",
+        message: event === "replaced"
+          ? "WhatsApp Web session taken over by another connection; nothing goes in or out until the bridge restarts"
+          : "WhatsApp refuses the bridge's client as outdated; nothing goes in or out until the bridge is upgraded",
+        metadata: (extra ?? {}) as Json,
+      })
+      .throwOnError();
   } else {
-    throw new HTTPException(400, { message: `Unknown event ${event}` });
+    // A link-state word (`disconnected`), or one a newer bridge added: read
+    // nothing of, and said.
+    log.warn("Session event not read", { event, address });
   }
 
   return c.json({});
