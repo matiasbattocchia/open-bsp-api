@@ -126,8 +126,10 @@ export type {
   TikTokContactAddressExtra,
   TikTokOrganizationAddressExtra,
   ToolConfig,
+  WhatsAppBusinessProfile,
   WhatsAppContactAddressExtra,
   WhatsAppOrganizationAddressExtra,
+  WhatsAppWebProfile,
 } from "./types/extra_types.ts";
 export { contactName } from "./types/extra_types.ts";
 export type {

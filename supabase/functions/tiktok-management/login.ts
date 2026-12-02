@@ -9,20 +9,27 @@ import {
   ensureFreshToken,
   ensureWebhooks,
   exchangeCode,
+  flagExpiredToken,
   getProfile,
+  isDeadToken,
   refreshToken,
   revokeToken,
   type TikTokProfile,
   tokenExtra,
 } from "../_shared/tiktok.ts";
+import { storePicture } from "../_shared/media.ts";
 import type {
   createClient,
   TikTokOrganizationAddressExtra,
 } from "../_shared/supabase.ts";
+import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 
 // The cron sweeps every 4 hours; a token within this window of expiring is
 // renewed on the sweep before, with hours to spare.
 const REFRESH_WINDOW_MS = 8 * 60 * 60 * 1000; // 8 hours
+
+// A profile is read again once a day, on the first sweep after it is due.
+const PROFILE_TTL_MS = 24 * 60 * 60 * 1000;
 
 type Client = ReturnType<typeof createClient>;
 
@@ -99,15 +106,14 @@ export async function performTikTokLogin(
   const profile = await getProfile(open_id, token.access_token).catch(
     (error) => {
       log.warn("Could not fetch the TikTok profile", error);
-      return {} as TikTokProfile;
     },
   );
 
   const extra: TikTokOrganizationAddressExtra = {
     open_id,
-    username: profile.username,
-    name: profile.display_name,
-    profile_picture_url: profile.profile_image,
+    ...(profile
+      ? await profileExtra(client, payload.organization_id, open_id, profile)
+      : {}),
     ...tokenExtra(token),
     onboarding_token_id: payload.onboarding_token_id ?? null,
   };
@@ -238,6 +244,107 @@ export async function refreshTokens(client: Client) {
   });
 
   return { total: rows.length, refreshed, failed, skipped };
+}
+
+/**
+ * The account as its profile says it now: its names and bio, and its picture,
+ * kept in storage. What the profile does not say is written empty, so a bio
+ * or a picture taken down goes; a picture that could not be stored is left
+ * out, and the one before stays.
+ */
+async function profileExtra(
+  client: Client,
+  organization_id: string,
+  open_id: string,
+  profile: TikTokProfile,
+): Promise<TikTokOrganizationAddressExtra> {
+  const picture = profile.profile_image
+    ? await storePicture(
+      client,
+      organization_id,
+      "tiktok",
+      open_id,
+      profile.profile_image,
+    )
+    : "";
+
+  return {
+    username: profile.username,
+    name: profile.display_name,
+    biography: profile.bio_description ?? "",
+    profile_picture_url: profile.profile_image ?? "",
+    ...(picture !== undefined && { picture }),
+    profile_read_at: new Date().toISOString(),
+  };
+}
+
+/**
+ * Reads again the profile of every connected account last read over a day ago
+ * — what it calls itself, its bio, its picture — so the app shows the account
+ * as TikTok does. Run by the cron after the token refresh. An authorization
+ * proved dead flags the account; any other failure waits for the next run.
+ */
+export async function readProfiles(client: Client) {
+  const { data: rows } = await client
+    .from("organizations_addresses")
+    .select("organization_id, address, extra, issue")
+    .eq("service", "tiktok")
+    .eq("status", "connected")
+    .throwOnError();
+
+  const due = rows.filter((row) => {
+    const extra = (row.extra ?? {}) as TikTokOrganizationAddressExtra;
+    const issue = row.issue as OrganizationAddressIssue | null;
+    const readAt = extra.profile_read_at
+      ? Date.parse(extra.profile_read_at)
+      : 0;
+    return extra.refresh_token && issue?.reason !== "expired" &&
+      Date.now() - readAt >= PROFILE_TTL_MS;
+  });
+
+  const results = await Promise.allSettled(due.map(async (row) => {
+    const extra = row.extra as TikTokOrganizationAddressExtra;
+
+    try {
+      const access_token = await ensureFreshToken(
+        client,
+        row.organization_id,
+        row.address,
+        extra,
+      );
+      const profile = await getProfile(row.address, access_token);
+
+      await client
+        .from("organizations_addresses")
+        .update({
+          extra: await profileExtra(
+            client,
+            row.organization_id,
+            row.address,
+            profile,
+          ),
+        })
+        .eq("organization_id", row.organization_id)
+        .eq("service", "tiktok")
+        .eq("address", row.address)
+        .throwOnError();
+    } catch (error) {
+      log.warn("Could not read the TikTok account's profile", {
+        organization_id: row.organization_id,
+        address: row.address,
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      if (isDeadToken(error)) {
+        await flagExpiredToken(client, row.organization_id, row.address);
+      }
+
+      throw error;
+    }
+  }));
+
+  const failed = results.filter((r) => r.status === "rejected").length;
+  return { due: due.length, read: due.length - failed, failed };
 }
 
 /**

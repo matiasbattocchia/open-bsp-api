@@ -9,6 +9,7 @@ import {
   createApiClient,
   createClient,
   createUnsecureClient,
+  isServiceRole,
   type TemplateData,
 } from "../_shared/supabase.ts";
 import {
@@ -25,6 +26,7 @@ import {
   SignupPayload,
   type SignupPopupEvent,
 } from "./embedded_signup.ts";
+import { readProfiles } from "./profile.ts";
 import {
   type ManagementEnv,
   ownsAddress,
@@ -64,10 +66,13 @@ app.onError((err, c) => {
   return c.json({ message: "Internal Server Error" }, 500);
 });
 
-// Validate user or key (skip for public onboard routes)
+// Validate user or key (skip for public onboard routes, and for the cron's,
+// which checks the service-role key itself)
 app.use("*", async (c, next) => {
   if (
-    c.req.path.endsWith("/onboard") || c.req.path.endsWith("/onboard/events")
+    c.req.path.endsWith("/onboard") ||
+    c.req.path.endsWith("/onboard/events") ||
+    c.req.path.endsWith("/read-profiles")
   ) {
     await next();
     return;
@@ -530,6 +535,16 @@ app.post("/whatsapp-management/onboard/events", async (c) => {
   });
 
   return c.body(null, 204);
+});
+
+// The business profiles due a read (invoked by the daily cron with the
+// service-role key).
+app.post("/whatsapp-management/read-profiles", async (c) => {
+  if (!isServiceRole(c.req.header("Authorization"))) {
+    throw new HTTPException(401, { message: "Unauthorized" });
+  }
+
+  return c.json(await readProfiles(createUnsecureClient()));
 });
 
 Deno.serve(app.fetch);

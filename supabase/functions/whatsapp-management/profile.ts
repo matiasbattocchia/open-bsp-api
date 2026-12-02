@@ -1,0 +1,137 @@
+import * as log from "../_shared/logger.ts";
+import { storePicture } from "../_shared/media.ts";
+import type {
+  createClient,
+  WhatsAppBusinessProfile,
+  WhatsAppOrganizationAddressExtra,
+} from "../_shared/supabase.ts";
+
+const API_VERSION = "v24.0";
+
+// The sweep runs daily: a profile read a day ago, less an hour's slack for
+// yesterday's run, is read again.
+const PROFILE_TTL_MS = 23 * 60 * 60 * 1000;
+
+type Client = ReturnType<typeof createClient>;
+
+type BusinessProfileAnswer = {
+  about?: string;
+  description?: string;
+  address?: string;
+  email?: string;
+  websites?: string[];
+  vertical?: string;
+  profile_picture_url?: string;
+};
+
+/**
+ * The number's business profile as WhatsApp shows it now, its picture kept in
+ * storage. Meta leaves out what the profile does not say, which is written
+ * empty, so a field taken down goes; a picture that could not be stored is
+ * left out, and the one before stays.
+ */
+export async function readBusinessProfile(
+  client: Client,
+  organization_id: string,
+  phone_number_id: string,
+  access_token: string,
+): Promise<WhatsAppBusinessProfile> {
+  const url = new URL(
+    `https://graph.facebook.com/${API_VERSION}/${phone_number_id}/whatsapp_business_profile`,
+  );
+  url.searchParams.set(
+    "fields",
+    "about,description,address,email,websites,vertical,profile_picture_url",
+  );
+
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${access_token}` },
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Could not read the business profile: ${await response.text()}`,
+    );
+  }
+
+  const { data } = await response.json() as {
+    data?: BusinessProfileAnswer[];
+  };
+  const profile = data?.[0] ?? {};
+
+  const picture = profile.profile_picture_url
+    ? await storePicture(
+      client,
+      organization_id,
+      "whatsapp",
+      phone_number_id,
+      profile.profile_picture_url,
+    )
+    : "";
+
+  return {
+    about: profile.about ?? "",
+    description: profile.description ?? "",
+    address: profile.address ?? "",
+    email: profile.email ?? "",
+    websites: profile.websites ?? [],
+    vertical: profile.vertical ?? "",
+    ...(picture !== undefined && { picture }),
+    read_at: new Date().toISOString(),
+  };
+}
+
+/**
+ * Reads again the business profile of every connected number last read over a
+ * day ago, so the app shows the account as WhatsApp does: Meta has no webhook
+ * for a profile edited in WhatsApp Manager. Run by the daily cron. A failure
+ * waits for the next run.
+ */
+export async function readProfiles(client: Client) {
+  const { data: rows } = await client
+    .from("organizations_addresses")
+    .select("organization_id, address, extra")
+    .eq("service", "whatsapp")
+    .eq("status", "connected")
+    .throwOnError();
+
+  const due = rows.filter((row) => {
+    const extra = (row.extra ?? {}) as WhatsAppOrganizationAddressExtra;
+    const readAt = extra.profile?.read_at
+      ? Date.parse(extra.profile.read_at)
+      : 0;
+    return extra.access_token && Date.now() - readAt >= PROFILE_TTL_MS;
+  });
+
+  const results = await Promise.allSettled(due.map(async (row) => {
+    const { access_token } = row.extra as WhatsAppOrganizationAddressExtra;
+
+    try {
+      const profile = await readBusinessProfile(
+        client,
+        row.organization_id,
+        row.address,
+        access_token!,
+      );
+
+      await client
+        .from("organizations_addresses")
+        .update({ extra: { profile } })
+        .eq("organization_id", row.organization_id)
+        .eq("service", "whatsapp")
+        .eq("address", row.address)
+        .throwOnError();
+    } catch (error) {
+      log.warn("Could not read the WhatsApp business profile", {
+        organization_id: row.organization_id,
+        address: row.address,
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      throw error;
+    }
+  }));
+
+  const failed = results.filter((r) => r.status === "rejected").length;
+  return { due: due.length, read: due.length - failed, failed };
+}

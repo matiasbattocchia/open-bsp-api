@@ -19,6 +19,7 @@ import {
   type InstagramLoginPayload,
   parseSignedRequest,
   performInstagramLogin,
+  readProfiles,
   refreshTokens,
 } from "./login.ts";
 import {
@@ -385,7 +386,8 @@ app.post("/instagram-management/onboard", async (c) => {
   }
 });
 
-// Token refresh (invoked by the daily cron with the service-role key).
+// Token refresh, then the profiles due a read (invoked by the daily cron with
+// the service-role key).
 app.post("/instagram-management/refresh-tokens", async (c) => {
   if (!isServiceRole(c.req.header("Authorization"))) {
     throw new HTTPException(401, { message: "Unauthorized" });
@@ -393,8 +395,9 @@ app.post("/instagram-management/refresh-tokens", async (c) => {
 
   const client = createUnsecureClient();
   const summary = await refreshTokens(client);
+  const profiles = await readProfiles(client);
 
-  return c.json(summary);
+  return c.json({ ...summary, profiles });
 });
 
 // Meta compliance callbacks (authenticated via signed_request HMAC).

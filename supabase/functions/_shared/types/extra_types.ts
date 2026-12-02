@@ -42,13 +42,36 @@ export type WhatsAppOrganizationAddressExtra = {
   // it. The link may be deleted since, and the account still says it came by
   // one.
   onboarding_token_id?: string | null;
+  // What WhatsApp shows of the account, read when it connects and daily
+  // since: the Business Profile API's on the Cloud API, the bridge's read on
+  // whatsapp-web (also when WhatsApp says the account's picture or about
+  // changed).
+  profile?: WhatsAppBusinessProfile | WhatsAppWebProfile;
+};
+
+// A Cloud API number's business profile, as the Business Profile API says it.
+export type WhatsAppBusinessProfile = {
+  about?: string;
+  description?: string;
+  address?: string;
+  email?: string;
+  websites?: string[];
+  vertical?: string;
+  picture?: string; // the picture as stored (internal://)
+  read_at: string; // ISO
 };
 
 export type InstagramOrganizationAddressExtra = {
   ig_user_id?: string;
   username?: string;
   name?: string;
+  biography?: string;
+  // The service's link to the picture, which expires within days.
   profile_picture_url?: string;
+  // The picture as stored (internal://), kept at each profile read.
+  picture?: string;
+  // ISO; the profile's last read: at connect, then daily on the refresh sweep.
+  profile_read_at?: string;
   access_token?: string; // Per-IG-account OAuth user token (long-lived, 60 days)
   token_expires_at?: string; // ISO; when the long-lived token expires
   token_refreshed_at?: string; // ISO; last successful refresh (or initial issue)
@@ -67,7 +90,13 @@ export type TikTokOrganizationAddressExtra = {
   open_id?: string;
   username?: string;
   name?: string; // display name
+  biography?: string; // TikTok's bio_description
+  // The service's link to the picture, which expires within days.
   profile_picture_url?: string;
+  // The picture as stored (internal://), kept at each profile read.
+  picture?: string;
+  // ISO; the profile's last read: at connect, then daily on the refresh sweep.
+  profile_read_at?: string;
   access_token?: string | null;
   refresh_token?: string | null;
   token_expires_at?: string; // ISO

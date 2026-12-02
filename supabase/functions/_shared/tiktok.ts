@@ -250,6 +250,7 @@ export async function revokeToken(access_token: string): Promise<void> {
 export type TikTokProfile = {
   username?: string;
   display_name?: string;
+  bio_description?: string;
   profile_image?: string;
 };
 
@@ -261,7 +262,7 @@ export async function getProfile(
     access_token,
     query: {
       business_id: open_id,
-      fields: ["username", "display_name", "profile_image"],
+      fields: ["username", "display_name", "bio_description", "profile_image"],
     },
   });
 }

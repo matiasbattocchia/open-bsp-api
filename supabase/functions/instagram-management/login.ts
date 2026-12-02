@@ -1,5 +1,6 @@
 import * as log from "../_shared/logger.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
+import { storePicture } from "../_shared/media.ts";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import { ContentfulStatusCode } from "jsr:@hono/hono/utils/http-status";
 import { decodeBase64Url } from "@std/encoding/base64url";
@@ -12,6 +13,7 @@ import type {
   createClient,
   InstagramOrganizationAddressExtra,
 } from "../_shared/supabase.ts";
+import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 
 const API_VERSION = "v25.0";
 // Instagram Business Login uses the Instagram app's own ID/secret, which differ
@@ -45,6 +47,10 @@ export const SCOPES = [
 
 // Refresh long-lived tokens once they are within this window of expiring.
 const REFRESH_WINDOW_MS = 10 * 24 * 60 * 60 * 1000; // 10 days
+
+// The sweep runs daily: a profile read a day ago, less an hour's slack for
+// yesterday's run, is read again.
+const PROFILE_TTL_MS = 23 * 60 * 60 * 1000;
 
 type Client = ReturnType<typeof createClient>;
 
@@ -175,6 +181,7 @@ type InstagramAccount = {
   id?: string; // older field name; `user_id` is the current one
   username?: string;
   name?: string;
+  biography?: string;
   profile_picture_url?: string;
 };
 
@@ -183,7 +190,10 @@ async function getInstagramAccount(
   access_token: string,
 ): Promise<InstagramAccount> {
   const url = new URL(`https://graph.instagram.com/${API_VERSION}/me`);
-  url.searchParams.set("fields", "user_id,username,name,profile_picture_url");
+  url.searchParams.set(
+    "fields",
+    "user_id,username,name,biography,profile_picture_url",
+  );
   url.searchParams.set("access_token", access_token);
 
   const response = await fetch(url);
@@ -394,9 +404,10 @@ export async function performInstagramLogin(
 
   const extra: InstagramOrganizationAddressExtra = {
     ig_user_id,
-    username: account.username,
-    name: account.name,
-    profile_picture_url: account.profile_picture_url,
+    ...await profileExtra(client, payload.organization_id, {
+      ...account,
+      user_id: ig_user_id,
+    }),
     access_token: longLived.access_token,
     token_expires_at: new Date(now + longLived.expires_in * 1000)
       .toISOString(),
@@ -555,6 +566,102 @@ export async function refreshTokens(client: Client) {
   });
 
   return { total: rows.length, refreshed, failed, skipped };
+}
+
+/**
+ * The account as its profile says it now: its names and bio, and its picture,
+ * kept in storage. What the profile does not say is written empty, so a bio
+ * or a picture taken down goes; a picture that could not be stored is left
+ * out, and the one before stays.
+ */
+async function profileExtra(
+  client: Client,
+  organization_id: string,
+  account: InstagramAccount,
+): Promise<InstagramOrganizationAddressExtra> {
+  const picture = account.profile_picture_url
+    ? await storePicture(
+      client,
+      organization_id,
+      "instagram",
+      account.user_id,
+      account.profile_picture_url,
+    )
+    : "";
+
+  return {
+    username: account.username,
+    name: account.name,
+    biography: account.biography ?? "",
+    profile_picture_url: account.profile_picture_url ?? "",
+    ...(picture !== undefined && { picture }),
+    profile_read_at: new Date().toISOString(),
+  };
+}
+
+/**
+ * Reads again the profile of every connected account last read over a day ago
+ * — what it calls itself, its bio, its picture — so the app shows the account
+ * as Instagram does. Run by the daily cron after the token refresh. A token
+ * proved dead flags the account; any other failure waits for the next run.
+ */
+export async function readProfiles(client: Client) {
+  const { data: rows } = await client
+    .from("organizations_addresses")
+    .select("organization_id, address, extra, issue")
+    .eq("service", "instagram")
+    .eq("status", "connected")
+    .throwOnError();
+
+  const due = rows.filter((row) => {
+    const extra = (row.extra ?? {}) as InstagramOrganizationAddressExtra;
+    const issue = row.issue as OrganizationAddressIssue | null;
+    const readAt = extra.profile_read_at
+      ? Date.parse(extra.profile_read_at)
+      : 0;
+    return extra.access_token && issue?.reason !== "expired" &&
+      Date.now() - readAt >= PROFILE_TTL_MS;
+  });
+
+  const results = await Promise.allSettled(due.map(async (row) => {
+    const { access_token } = row.extra as InstagramOrganizationAddressExtra;
+
+    try {
+      const account = await getInstagramAccount(access_token!);
+
+      await client
+        .from("organizations_addresses")
+        .update({
+          extra: await profileExtra(client, row.organization_id, {
+            ...account,
+            user_id: row.address,
+          }),
+        })
+        .eq("organization_id", row.organization_id)
+        .eq("service", "instagram")
+        .eq("address", row.address)
+        .throwOnError();
+    } catch (error) {
+      log.warn("Could not read the Instagram account's profile", {
+        organization_id: row.organization_id,
+        address: row.address,
+        error: error instanceof Error ? error.message : String(error),
+      });
+
+      const cause = error instanceof HTTPException
+        ? error.cause as { error?: { code?: number } } | undefined
+        : undefined;
+
+      if (cause?.error?.code === 190) {
+        await flagExpiredToken(client, row.organization_id, row.address);
+      }
+
+      throw error;
+    }
+  }));
+
+  const failed = results.filter((r) => r.status === "rejected").length;
+  return { due: due.length, read: due.length - failed, failed };
 }
 
 /**

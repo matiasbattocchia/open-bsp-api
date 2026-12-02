@@ -34,7 +34,7 @@ import {
   fetchMedia,
   logUnstored,
   MAX_STORAGE_UPLOAD_SIZE,
-  storeContactPicture,
+  storePicture,
   storePostThumbnail,
   uploadToStorage,
   withoutMedia,
@@ -539,7 +539,7 @@ async function contactRow(
       if (person?.profile_image) {
         update.profile_picture_url = person.profile_image;
       }
-      const picture = await storeContactPicture(
+      const picture = await storePicture(
         client,
         account.organization_id,
         "tiktok",
@@ -952,7 +952,7 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
   if (comment?.profile_image) {
     const kept = await keptContact(client, account, author);
     if (kept.stale || !kept.extra.picture) {
-      const picture = await storeContactPicture(
+      const picture = await storePicture(
         client,
         account.organization_id,
         "tiktok",

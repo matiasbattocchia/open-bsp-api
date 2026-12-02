@@ -148,16 +148,17 @@ export async function storePostThumbnail(
 }
 
 /**
- * A contact's profile picture, as a stored file. The services link it at a
- * URL that expires within days, so each profile read keeps a copy, named
- * after its bytes: a picture read again is the same file at the same URI, a
- * new one is a new URI. Best effort: undefined when there is no picture to
- * keep or it could not be stored, and the contact keeps the one before.
+ * A profile picture, a contact's or the account's own, as a stored file. The
+ * services link it at a URL that expires within days, so each profile read
+ * keeps a copy, named after its bytes: a picture read again is the same file
+ * at the same URI, a new one is a new URI. Best effort: undefined when there
+ * is no picture to keep or it could not be stored, and the profile keeps the
+ * one before.
  */
-export async function storeContactPicture(
+export async function storePicture(
   client: SupabaseClient,
   organization_id: string,
-  service: "instagram" | "tiktok",
+  service: "instagram" | "tiktok" | "whatsapp",
   address: string,
   url: string | undefined,
 ): Promise<string | undefined> {
@@ -171,7 +172,7 @@ export async function storeContactPicture(
 
     if (!response.ok) {
       await response.body?.cancel();
-      log.warn("Could not download a contact's picture", {
+      log.warn("Could not download a profile picture", {
         ...details,
         status: response.status,
       });
@@ -180,7 +181,7 @@ export async function storeContactPicture(
 
     if (!type || !THUMBNAIL_TYPES.has(type) || length > MAX_THUMBNAIL_SIZE) {
       await response.body?.cancel();
-      log.info("A contact's picture is not an image to keep", {
+      log.info("A profile picture is not an image to keep", {
         ...details,
         type,
         length,
@@ -193,7 +194,7 @@ export async function storeContactPicture(
 
     return await uploadToStorage(client, organization_id, file);
   } catch (error) {
-    logUnstored("A contact's picture was not stored", error, details);
+    logUnstored("A profile picture was not stored", error, details);
   }
 }
 

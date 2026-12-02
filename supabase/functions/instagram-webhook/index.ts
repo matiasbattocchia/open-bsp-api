@@ -29,7 +29,7 @@ import {
   logUnstored,
   MAX_STORAGE_UPLOAD_SIZE,
   partWithoutMedia,
-  storeContactPicture,
+  storePicture,
   storePostThumbnail,
   uploadToStorage,
   withoutMedia,
@@ -1103,7 +1103,7 @@ async function processMessage(request: Request): Promise<Response> {
         c.igsid,
         c.orgAddress.extra?.access_token ?? "",
       );
-      const picture = await storeContactPicture(
+      const picture = await storePicture(
         client,
         c.organization_id,
         "instagram",

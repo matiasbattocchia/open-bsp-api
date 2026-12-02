@@ -23,6 +23,7 @@ import {
 import {
   disconnect,
   performTikTokLogin,
+  readProfiles,
   refreshTokens,
   type TikTokLoginPayload,
 } from "./login.ts";
@@ -425,15 +426,17 @@ app.get("/tiktok-management/webhook", async (c) => {
   return Response.json(result);
 });
 
-// Token refresh and webhook check (invoked by the cron with the service-role
-// key). Where accounts are connected, the app's webhooks should bring their
-// events: one that points nowhere (a subscription a new version added, or one
-// deleted at TikTok) is pointed here on the next sweep.
+// Token refresh, the profiles due a read, and the webhook check (invoked by
+// the cron with the service-role key). Where accounts are connected, the app's
+// webhooks should bring their events: one that points nowhere (a subscription
+// a new version added, or one deleted at TikTok) is pointed here on the next
+// sweep.
 app.post("/tiktok-management/refresh-tokens", async (c) => {
   requireServiceRole(c.req.header("Authorization"));
 
   const client = createUnsecureClient();
   const summary = await refreshTokens(client);
+  const profiles = await readProfiles(client);
 
   const webhooks = summary.total
     ? await ensureWebhooks().catch((error) => {
@@ -442,7 +445,7 @@ app.post("/tiktok-management/refresh-tokens", async (c) => {
     })
     : [];
 
-  return c.json({ ...summary, webhooks });
+  return c.json({ ...summary, profiles, webhooks });
 });
 
 Deno.serve(app.fetch);

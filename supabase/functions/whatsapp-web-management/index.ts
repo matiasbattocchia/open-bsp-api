@@ -9,7 +9,10 @@ import { HTTPException } from "jsr:@hono/hono/http-exception";
 import * as log from "../_shared/logger.ts";
 import { timingSafeEqual } from "../_shared/crypto.ts";
 import { Json } from "../_shared/db_types.ts";
-import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
+import type {
+  OrganizationAddressIssue,
+  WhatsAppWebProfile,
+} from "../_shared/types/extra_types.ts";
 import { createClient, createUnsecureClient } from "../_shared/supabase.ts";
 import {
   canConnect,
@@ -268,9 +271,10 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
   const { event, organization_id, address, agent_id, extra } = await c.req
     .json<{
       /**
-       * Also `replaced`, another connection took the session over, and
-       * `client_outdated`, WhatsApp refuses the bridge's client: words a
-       * newer bridge may add are taken and left.
+       * Also `replaced`, another connection took the session over,
+       * `client_outdated`, WhatsApp refuses the bridge's client, and
+       * `profile`, what WhatsApp shows of the account: words a newer bridge
+       * may add are taken and left.
        */
       event: string;
       organization_id: string;
@@ -285,7 +289,7 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
       /**
        * connected: { device_jid } on a pairing, nothing on a reconnect;
        * logged_out: { reason }; temporary_ban: { code, expire } — expire in
-       * seconds, when WhatsApp says.
+       * seconds, when WhatsApp says; profile: { profile }, every field of it.
        */
       extra?: Record<string, Json>;
     }>();
@@ -398,6 +402,17 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
         })
         .throwOnError();
     }
+  } else if (event === "profile" && extra?.profile) {
+    // The account's own about, picture and the rest, as the bridge read them:
+    // when the session connects, daily, and when WhatsApp says the picture or
+    // the about changed. Each read is whole and replaces the one before.
+    await client
+      .from("organizations_addresses")
+      .update({ extra: { profile: extra.profile as WhatsAppWebProfile } })
+      .eq("organization_id", organization_id)
+      .eq("service", "whatsapp-web")
+      .eq("address", address)
+      .throwOnError();
   } else {
     // A link-state word (`disconnected`), or one a newer bridge added: read
     // nothing of, and said.
