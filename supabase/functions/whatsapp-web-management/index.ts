@@ -293,11 +293,11 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
   const client = createUnsecureClient();
 
   if (event === "connected" && !extra?.device_jid) {
-    // A paired session's socket back (the bridge's LINK_EVENTS). It lifts
-    // what only a reconnect mends — the session taken over, the client
-    // outdated — and nothing else: a row a member disconnected, or one moved
-    // to another organization, stays as it is, and so does this one while
-    // another organization has the number connected.
+    // A paired session's socket back after a drop. It lifts what only a
+    // reconnect mends — the session taken over, the client outdated — and
+    // nothing else: a row a member disconnected, or one moved to another
+    // organization, stays as it is, and so does this one while another
+    // organization has the number connected.
     const { data: elsewhere } = await client
       .from("organizations_addresses")
       .select("organization_id")
