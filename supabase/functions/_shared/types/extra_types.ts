@@ -97,7 +97,9 @@ export type OrganizationAddressIssue = {
     | "violation"
     | "restricted"
     | "locked"
-    | "moved";
+    | "moved"
+    | "replaced" // whatsapp-web: another connection took the session over
+    | "outdated"; // whatsapp-web: WhatsApp refuses the bridge's client
   until?: string; // ISO; when a ban or a restriction lifts
   detail?: string; // the provider's word for it, e.g. a violation's type (SCAM)
 };

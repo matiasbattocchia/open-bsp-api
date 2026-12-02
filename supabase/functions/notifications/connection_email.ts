@@ -89,6 +89,16 @@ function cause(row: AddressRow, issue: OrganizationAddressIssue) {
         "WhatsApp unlinked the device: it was logged out from the phone, or the phone went too long without connecting.",
         "Messages aren't sent or received until it's reconnected.",
       ];
+    case "replaced":
+      return [
+        "Another connection took over the WhatsApp Web session.",
+        "Messages aren't sent or received until the bridge restarts; it reconnects by itself then.",
+      ];
+    case "outdated":
+      return [
+        "WhatsApp stopped accepting the bridge's client until it's updated.",
+        "Messages aren't sent or received meanwhile; it reconnects by itself once the bridge is updated.",
+      ];
     case "banned":
       if (row.service === "whatsapp") {
         return [

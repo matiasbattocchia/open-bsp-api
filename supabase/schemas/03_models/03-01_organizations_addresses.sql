@@ -65,7 +65,9 @@ check (
     'violation',
     'restricted',
     'locked',
-    'moved'
+    'moved',
+    'replaced',
+    'outdated'
   )
 );
 

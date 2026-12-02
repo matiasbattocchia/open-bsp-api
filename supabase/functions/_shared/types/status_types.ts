@@ -69,6 +69,7 @@ export type IncomingStatus = {
   // merely leave it out.
   pending?: string | null;
   read?: Receipt; // per-member map in team chat; scalar elsewhere
+  played?: Receipt; // a voice note heard, a view-once medium opened (whatsapp-web)
   typing?: string;
   edited?: string; // sender edited the message (Instagram, WhatsApp coexistence)
   deleted?: string; // sender deleted/revoked the message (Instagram, WhatsApp coexistence)
@@ -84,6 +85,7 @@ export type OutgoingStatus = {
   sent?: string;
   delivered?: Receipt; // per-participant map on external group messages
   read?: Receipt; // per-participant map on external group messages
+  played?: Receipt; // past read: a voice note heard, a view-once medium opened (whatsapp-web)
   edited?: string; // sender edited the message (Instagram, WhatsApp coexistence)
   deleted?: string; // sender deleted/revoked the message (Instagram, WhatsApp coexistence)
   failed?: string;

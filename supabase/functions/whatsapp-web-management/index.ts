@@ -235,6 +235,26 @@ app.delete(
   },
 );
 
+// The bridge's words for a session gone down, and the issue each one is.
+const SESSION_ISSUES = {
+  logged_out: "logged_out",
+  temporary_ban: "banned",
+  replaced: "replaced",
+  client_outdated: "outdated",
+} as const satisfies Record<string, OrganizationAddressIssue["reason"]>;
+
+const SESSION_LOGS: Record<
+  (typeof SESSION_ISSUES)[keyof typeof SESSION_ISSUES],
+  string
+> = {
+  logged_out: "WhatsApp Web session logged out; re-pairing required",
+  banned: "WhatsApp Web number temporarily banned",
+  replaced:
+    "WhatsApp Web session taken over by another connection; it reconnects when the bridge restarts",
+  outdated:
+    "WhatsApp refuses the bridge's client as outdated; it reconnects once the bridge is upgraded",
+};
+
 // Session lifecycle callbacks from the bridge (auth: shared bridge token).
 // The bridge stays a pure WhatsApp I/O process; all onboarding-related DB
 // writes happen here.
@@ -263,15 +283,42 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
        */
       agent_id?: string;
       /**
-       * connected: { device_jid }; logged_out: { reason }; temporary_ban:
-       * { code, expire } — expire in seconds, when WhatsApp says.
+       * connected: { device_jid } on a pairing, nothing on a reconnect;
+       * logged_out: { reason }; temporary_ban: { code, expire } — expire in
+       * seconds, when WhatsApp says.
        */
       extra?: Record<string, Json>;
     }>();
 
   const client = createUnsecureClient();
 
-  if (event === "connected") {
+  if (event === "connected" && !extra?.device_jid) {
+    // A paired session's socket back (the bridge's LINK_EVENTS). It lifts
+    // what only a reconnect mends — the session taken over, the client
+    // outdated — and nothing else: a row a member disconnected, or one moved
+    // to another organization, stays as it is, and so does this one while
+    // another organization has the number connected.
+    const { data: elsewhere } = await client
+      .from("organizations_addresses")
+      .select("organization_id")
+      .eq("service", "whatsapp-web")
+      .eq("address", address)
+      .eq("status", "connected")
+      .neq("organization_id", organization_id)
+      .throwOnError();
+
+    if (elsewhere.length === 0) {
+      await client
+        .from("organizations_addresses")
+        .update({ status: "connected" })
+        .eq("organization_id", organization_id)
+        .eq("service", "whatsapp-web")
+        .eq("address", address)
+        .eq("status", "disconnected")
+        .in("issue->>reason", ["replaced", "outdated"])
+        .throwOnError();
+    }
+  } else if (event === "connected") {
     const { error } = await client
       .from("organizations_addresses")
       .upsert({
@@ -309,22 +356,23 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
 
       return c.json({ error: error.message }, 402);
     }
-  } else if (event === "logged_out" || event === "temporary_ban") {
-    // The service took the account away: the phone unlinked the device or
-    // WhatsApp evicted it (the bridge can't tell the two apart, both arrive
-    // as reason 401), or WhatsApp barred the number for a while. Either way
-    // nothing goes in or out, and the issue is what the UI warns about and
-    // the email reports. Only a connected row: one a member just
+  } else if (Object.hasOwn(SESSION_ISSUES, event)) {
+    // The account is down: the phone unlinked the device or WhatsApp evicted
+    // it (the bridge can't tell the two apart, both arrive as reason 401),
+    // WhatsApp barred the number for a while, another connection took the
+    // session over, or WhatsApp refuses the bridge's client until it is
+    // upgraded. Either way nothing goes in or out, and the issue is what the
+    // UI warns about and the email reports. The last two lift on the
+    // session's reconnect (above). Only a connected row: one a member just
     // disconnected is theirs, not the service's.
     const expire = typeof extra?.expire === "number" ? extra.expire : null;
-    const issue: OrganizationAddressIssue = event === "logged_out"
-      ? { reason: "logged_out" }
-      : {
-        reason: "banned",
-        ...(expire
-          ? { until: new Date(Date.now() + expire * 1000).toISOString() }
-          : {}),
-      };
+    const reason = SESSION_ISSUES[event as keyof typeof SESSION_ISSUES];
+    const issue: OrganizationAddressIssue = {
+      reason,
+      ...(reason === "banned" && expire
+        ? { until: new Date(Date.now() + expire * 1000).toISOString() }
+        : {}),
+    };
 
     const { data: rows } = await client
       .from("organizations_addresses")
@@ -345,33 +393,11 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
           category: "session",
           service: "whatsapp-web",
           level: "warning",
-          message: event === "logged_out"
-            ? "WhatsApp Web session logged out; re-pairing required"
-            : "WhatsApp Web number temporarily banned",
+          message: SESSION_LOGS[reason],
           metadata: (extra ?? {}) as Json,
         })
         .throwOnError();
     }
-  } else if (event === "replaced" || event === "client_outdated") {
-    // The session is down for a reason that is the bridge's, not the
-    // account's: another connection holds it until the bridge restarts, or
-    // WhatsApp refuses the bridge until it is upgraded. The account keeps its
-    // status — the bridge says nothing of the session coming back, so a
-    // disconnect here would outlive the fix — and the organization is told.
-    await client
-      .from("logs")
-      .insert({
-        organization_id,
-        organization_address: address,
-        category: "session",
-        service: "whatsapp-web",
-        level: "warning",
-        message: event === "replaced"
-          ? "WhatsApp Web session taken over by another connection; nothing goes in or out until the bridge restarts"
-          : "WhatsApp refuses the bridge's client as outdated; nothing goes in or out until the bridge is upgraded",
-        metadata: (extra ?? {}) as Json,
-      })
-      .throwOnError();
   } else {
     // A link-state word (`disconnected`), or one a newer bridge added: read
     // nothing of, and said.
