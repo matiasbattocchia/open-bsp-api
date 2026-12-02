@@ -1322,6 +1322,7 @@ export type Database = {
           language: string
           name: string
           organization_id: string
+          quality_score: string | null
           status: string
           updated_at: string
           waba_id: string
@@ -1334,6 +1335,7 @@ export type Database = {
           language: string
           name: string
           organization_id: string
+          quality_score?: string | null
           status: string
           updated_at?: string
           waba_id: string
@@ -1345,6 +1347,7 @@ export type Database = {
           language?: string
           name?: string
           organization_id?: string
+          quality_score?: string | null
           status?: string
           updated_at?: string
           waba_id?: string

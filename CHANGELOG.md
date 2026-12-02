@@ -26,7 +26,8 @@
   address-book entry is the `contacts_addresses` row itself, its display name in
   `extra` (`synced.name`, else `name`). `contacts` webhooks are gone.
 - A WhatsApp template message is refused at insert (400) when the account has no
-  such approved template or the values don't match its variables; its `text` is
-  the rendered body, beside `header`, `footer` and `buttons`.
+  such approved template, the values don't match its variables, or it is
+  marketing and the contact stopped the account's marketing messages; its `text`
+  is the rendered body, beside `header`, `footer` and `buttons`.
 - The connector webhook reads a chat's lines about itself from `rooms`
   (`{address, name?, view?}`); `groups` is no longer read.

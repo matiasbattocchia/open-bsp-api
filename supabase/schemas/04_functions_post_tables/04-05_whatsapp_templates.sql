@@ -1,7 +1,8 @@
 -- A WhatsApp template message as the contact will see it. Before it is sent,
 -- the template is looked up in the account's copy (public.whatsapp_templates)
--- and checked: it must exist, be approved, and get as many values as it has
--- variables. Its body goes into the content's text, beside its header (a text,
+-- and checked: it must exist, be approved, get as many values as it has
+-- variables and, if it is marketing, go to a contact who has not stopped
+-- marketing messages. Its body goes into the content's text, beside its header (a text,
 -- or {"type": "image"} and the like for media), footer and buttons, for
 -- whoever shows or reads the message later: templates change, and a reply
 -- makes sense next to what was asked. `data` stays as written; it is what
@@ -93,6 +94,27 @@ begin
         'The template %s (%s) is %s: only an approved template goes out',
         _name, _language, lower(_template.status)
       );
+  end if;
+
+  -- The contact told WhatsApp to stop this account's marketing messages
+  -- (the user_preferences webhook, or a send refused for it): Meta would not
+  -- deliver it.
+  if _template.category = 'MARKETING' and exists (
+    select 1
+    from public.contacts_addresses c
+    where c.organization_id = new.organization_id
+      and c.organization_address = new.organization_address
+      and c.service = 'whatsapp'
+      and c.address = new.conversation_address
+      and c.extra #>> '{user_preferences,marketing_messages,value}' = 'stop'
+  ) then
+    raise exception using
+      errcode = 'check_violation',
+      message = format(
+        '%s stopped marketing messages from this account: the template %s (%s) is marketing',
+        new.conversation_address, _name, _language
+      ),
+      hint = 'They can still get utility and authentication templates, and anything within 24h of their last message.';
   end if;
 
   _part := (

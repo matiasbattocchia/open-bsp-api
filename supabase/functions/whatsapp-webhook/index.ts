@@ -27,6 +27,13 @@ import {
 import { whatsappToMarkdown } from "../_shared/markdown.ts";
 import { handleAccountUpdate } from "./account_update.ts";
 import { syncWabaTemplates } from "../_shared/whatsapp_templates.ts";
+import {
+  type MarketingPreference,
+  recordBusinessCapability,
+  recordMarketingPreference,
+  recordPhoneNumberQuality,
+  recordTemplateQuality,
+} from "./standing.ts";
 
 const API_VERSION = "v24.0";
 const VERIFY_TOKEN = Deno.env.get("WHATSAPP_VERIFY_TOKEN");
@@ -570,6 +577,9 @@ async function processMessage(request: Request): Promise<Response> {
     original_message_id: string;
     timestamp: string;
   }[] = [];
+  // Recorded after the contacts are, so a contact named in the same payload
+  // keeps what it said there.
+  const preferences: MarketingPreference[] = [];
 
   for (const entry of payload.entry) {
     const waba_id = entry.id; // WhatsApp business account ID (WABA ID)
@@ -586,6 +596,51 @@ async function processMessage(request: Request): Promise<Response> {
         field === "template_category_update"
       ) {
         templatesChanged = true;
+      }
+
+      // Where a template, a number or its portfolio stands: kept as Meta
+      // says it (./standing.ts).
+      if (field === "message_template_quality_update") {
+        await recordTemplateQuality(client, waba_id, value);
+        continue;
+      }
+
+      if (field === "phone_number_quality_update") {
+        await recordPhoneNumberQuality(client, waba_id, value, entry.time);
+        continue;
+      }
+
+      if (field === "business_capability_update") {
+        await recordBusinessCapability(client, waba_id, value, entry.time);
+        continue;
+      }
+
+      // A contact stopped or resumed the account's marketing messages.
+      if (field === "user_preferences") {
+        const org = orgAddressMap.get(value.metadata.phone_number_id);
+
+        if (!org) {
+          log.warn("user_preferences: no organization for phone number", value);
+          continue;
+        }
+
+        for (const preference of value.user_preferences) {
+          const address = preference.wa_id ?? preference.user_id;
+          if (preference.category !== "marketing_messages" || !address) {
+            continue;
+          }
+
+          preferences.push({
+            organization_id: org.organization_id,
+            organization_address: org.address,
+            address,
+            phone_number: preference.wa_id,
+            bsuid: preference.user_id,
+            value: preference.value,
+            timestamp: new Date(preference.timestamp * 1000).toISOString(),
+          });
+        }
+        continue;
       }
 
       if (field === "account_update") {
@@ -780,6 +835,26 @@ async function processMessage(request: Request): Promise<Response> {
               errors: status.errors,
             },
           });
+
+          // A marketing template refused because the contact stopped the
+          // account's marketing messages says what user_preferences would.
+          const address = status.recipient_id ?? status.recipient_user_id;
+          if (
+            status.status === "failed" && address &&
+            status.errors?.some((error) => error.code === 131050)
+          ) {
+            preferences.push({
+              organization_id:
+                orgAddressMap.get(organization_address)!.organization_id,
+              organization_address,
+              address,
+              phone_number: status.recipient_id,
+              bsuid: status.recipient_user_id,
+              value: "stop",
+              timestamp: new Date(parseInt(status.timestamp) * 1000)
+                .toISOString(),
+            });
+          }
         }
       }
 
@@ -1294,6 +1369,10 @@ async function processMessage(request: Request): Promise<Response> {
       .eq("organization_id", organization_id)
       .eq("external_id", original_message_id)
       .throwOnError();
+  }
+
+  for (const preference of preferences) {
+    await recordMarketingPreference(client, preference);
   }
 
   return new Response();

@@ -688,9 +688,18 @@ Step 4: Configure the WhatsApp Business Account webhook
    - `message_template_status_update`
    - `message_template_components_update`
    - `template_category_update`
+   - `message_template_quality_update`
+   - `user_preferences`
+   - `phone_number_quality_update`
+   - `business_capability_update`
 
    The three template fields keep the organizations' copies of their templates
-   current, which template messages are checked against and rendered from.
+   current, which template messages are checked against and rendered from. The
+   quality field puts each template's quality score on its copy.
+   `user_preferences` records a contact's stop or resume of the account's
+   marketing messages, and a marketing template to one who stopped is refused.
+   The last two keep the number's throughput and its portfolio's messaging limit
+   on the account.
 
 > Optionally, test the configuration so far. In the `messages` subscription
 > section, click **Test**. You should see the request in Supabase > Project >

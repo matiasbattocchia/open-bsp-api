@@ -47,6 +47,23 @@ export type WhatsAppOrganizationAddressExtra = {
   // whatsapp-web (also when WhatsApp says the account's picture or about
   // changed).
   profile?: WhatsAppBusinessProfile | WhatsAppWebProfile;
+  // What Meta's webhooks last said, as said, and when: the number's
+  // throughput and its portfolio's messaging limit (TIER_250 ...
+  // TIER_UNLIMITED), and the portfolio's limits.
+  phone_number_quality_update?: {
+    event?: string | null; // ONBOARDING, THROUGHPUT_UPGRADE...
+    max_daily_conversations_per_business?: string | null;
+    current_limit?: string | null;
+    old_limit?: string | null;
+    timestamp: string;
+  };
+  business_capability_update?: {
+    max_daily_conversations_per_business?: string | number | null;
+    max_phone_numbers_per_business?: number | null;
+    max_phone_numbers_per_waba?: number | null;
+    max_daily_conversation_per_phone?: number | null;
+    timestamp: string;
+  };
 };
 
 // A Cloud API number's business profile, as the Business Profile API says it.
@@ -219,6 +236,12 @@ export type WhatsAppContactAddressExtra = {
   replaced_by_address?: string;
   // whatsapp-web only: what WhatsApp says of the person, as the bridge read it.
   profile?: WhatsAppWebProfile;
+  // The contact's latest word on the account's marketing messages (the
+  // user_preferences webhook, or a template refused with 131050). A marketing
+  // template to one who said stop is refused at insert.
+  user_preferences?: {
+    marketing_messages?: { value: "stop" | "resume"; timestamp: string };
+  };
 };
 
 // A person's profile as the whatsmeow bridge posts it, whole at each read:

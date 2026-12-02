@@ -292,6 +292,50 @@ export type WebhookTemplateUpdateValue = {
   message_template_language: string;
 };
 
+// A template's quality score changed.
+export type WebhookTemplateQualityValue = WebhookTemplateUpdateValue & {
+  previous_quality_score: string;
+  new_quality_score: string; // GREEN, YELLOW, RED, UNKNOWN
+};
+
+// Value type for user_preferences webhooks: a user stopped or resumed the
+// account's marketing messages.
+export type WebhookUserPreference = {
+  wa_id?: string; // Omitted for a username whose phone number is not shared.
+  user_id?: string; // BSUID, when enabled.
+  parent_user_id?: string;
+  detail: string;
+  category: "marketing_messages";
+  value: "stop" | "resume";
+  timestamp: number; // Unix seconds
+};
+
+export type WebhookValueUserPreferences = {
+  messaging_product: "whatsapp";
+  metadata: WebhookMetadata;
+  contacts?: WebhookContact[];
+  user_preferences: WebhookUserPreference[];
+};
+
+// Value type for phone_number_quality_update webhooks: a number's throughput,
+// or its portfolio's messaging limit, changed. Named by the display number.
+export type WebhookPhoneNumberQualityValue = {
+  display_phone_number: string;
+  event: string; // ONBOARDING, THROUGHPUT_UPGRADE...
+  max_daily_conversations_per_business?: string; // TIER_250 ... TIER_UNLIMITED
+  current_limit?: string; // Deprecated by Meta for the field above.
+  old_limit?: string; // Deprecated by Meta for the field above.
+};
+
+// Value type for business_capability_update webhooks: the portfolio's
+// messaging limit and how many numbers it may have.
+export type WebhookBusinessCapabilityValue = {
+  max_daily_conversations_per_business?: string | number;
+  max_phone_numbers_per_business?: number;
+  max_phone_numbers_per_waba?: number;
+  max_daily_conversation_per_phone?: number; // Deprecated by Meta.
+};
+
 // Change object that discriminates based on field value
 export type WebhookChange =
   | {
@@ -337,6 +381,22 @@ export type WebhookChange =
   | {
     field: "template_category_update";
     value: WebhookTemplateUpdateValue;
+  }
+  | {
+    field: "message_template_quality_update";
+    value: WebhookTemplateQualityValue;
+  }
+  | {
+    field: "user_preferences";
+    value: WebhookValueUserPreferences;
+  }
+  | {
+    field: "phone_number_quality_update";
+    value: WebhookPhoneNumberQualityValue;
+  }
+  | {
+    field: "business_capability_update";
+    value: WebhookBusinessCapabilityValue;
   };
 
 // Entry object that contains one or more changes

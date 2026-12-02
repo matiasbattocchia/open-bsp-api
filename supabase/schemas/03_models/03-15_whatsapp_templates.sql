@@ -16,6 +16,9 @@ create table public.whatsapp_templates (
   status text not null, -- APPROVED, PENDING, REJECTED, PAUSED, DISABLED...
   category text,
   components jsonb not null default '[]'::jsonb, -- HEADER, BODY, FOOTER, BUTTONS
+  -- GREEN, YELLOW, RED or UNKNOWN, as the quality webhook last said; null
+  -- until it says.
+  quality_score text,
   updated_at timestamp with time zone not null default now(),
   constraint whatsapp_templates_pkey
   primary key (organization_id, waba_id, name, language)

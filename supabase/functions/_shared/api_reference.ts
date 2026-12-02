@@ -303,7 +303,7 @@ A WhatsApp conversation takes free-form text only within 24h of the contact's la
 }}
 \`\`\`
 A template with named variables (\`{{first_name}}\`) takes each value with its name, in any order: \`{"type": "text", "parameter_name": "first_name", "text": "Ana"}\`.
-At insert the template is checked against the account's templates (it must exist, be approved and get one value per variable; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`PUT /functions/v1/whatsapp-management/templates\` lists the account's templates and their variables.
+At insert the template is checked against the account's templates (it must exist, be approved, get one value per variable and, if it is marketing, go to a contact who has not stopped the account's marketing messages; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`PUT /functions/v1/whatsapp-management/templates\` lists the account's templates and their variables.
 Note: The \`reply\` tool is easier: it takes a conversation_id and fills in the rest.
 
 **Publish a post (Instagram, TikTok):** a post is a publication — a conversation of type \`publication\` — whose first message is the post; the dispatcher publishes it at the message's \`timestamp\` (now by default; a later one schedules it, published within about a minute of it). Create the publication, then its post:
