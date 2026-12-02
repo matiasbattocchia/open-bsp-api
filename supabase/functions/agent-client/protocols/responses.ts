@@ -329,6 +329,14 @@ export class ResponsesHandler
           ? "+" + this.context.conversation.address
           : undefined,
       },
+      // Servers that could not be reached: their tools are not offered.
+      ...(this.context.unavailable?.length
+        ? {
+          unavailable_tools: this.context.unavailable.map((label) =>
+            `${label}: unreachable right now`
+          ),
+        }
+        : {}),
     };
 
     let instructions = inspect(contextInfo, {

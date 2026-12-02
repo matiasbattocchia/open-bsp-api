@@ -32,6 +32,11 @@ export interface RequestContext {
   posts?: Map<string, MessageRow>;
   contact?: ContactInfo;
   agent: AgentRowWithExtra;
+  /**
+   * The labels of the agent's MCP servers that could not be reached: it
+   * answers without their tools, and is told so.
+   */
+  unavailable?: string[];
 }
 
 /**

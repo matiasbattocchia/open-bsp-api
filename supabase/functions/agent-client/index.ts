@@ -3,6 +3,7 @@ import * as log from "../_shared/logger.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import {
   contactName,
+  type ConversationRow,
   createUnsecureClient,
   type Database,
   type DataPart,
@@ -10,6 +11,7 @@ import {
   isInternal,
   isServiceRole,
   isToolTrace,
+  type Json,
   type LocalMCPToolConfig,
   type MessageInsert,
   type MessageRow,
@@ -20,6 +22,7 @@ import {
   type ToolInfo,
   type WebhookPayload,
 } from "../_shared/supabase.ts";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { ProtocolFactory } from "./protocols/index.ts";
 import { callTool, initMCP, type MCPServer } from "./tools/mcp.ts";
 import { Toolbox } from "./tools/index.ts";
@@ -134,6 +137,67 @@ function getNewestIncomingMessage(
     });
 
   return sortedMessages.at(0);
+}
+
+/**
+ * Tells the organization's logs that an agent's MCP server could not be
+ * reached, at most once an hour per agent and server: a dead server is a
+ * setting to fix, not news at every message. Its URL stays out (a key may
+ * ride in its query), and so do the query strings in the error.
+ */
+async function reportUnreachable(
+  client: SupabaseClient<Database>,
+  context: {
+    organization: { id: string };
+    conversation: ConversationRow;
+    agent: AgentRowWithExtra;
+  },
+  tool: LocalMCPToolConfig,
+  reason: unknown,
+) {
+  const error = (reason instanceof Error ? reason.message : String(reason))
+    .replace(/(https?:\/\/[^\s?#]+)[?#][^\s)]*/g, "$1");
+
+  log.warn(`MCP server ${tool.label} unreachable`, {
+    agent_id: context.agent.id,
+    error,
+  });
+
+  try {
+    const { data: recent } = await client
+      .from("logs")
+      .select("id")
+      .eq("organization_id", context.organization.id)
+      .eq("category", "agent")
+      .eq("metadata->>agent_id", context.agent.id)
+      .eq("metadata->>label", tool.label)
+      .gte("created_at", new Date(Date.now() - 60 * 60 * 1000).toISOString())
+      .limit(1)
+      .throwOnError();
+
+    if (recent.length) return;
+
+    await client
+      .from("logs")
+      .insert({
+        organization_id: context.organization.id,
+        organization_address: context.conversation.organization_address,
+        service: context.conversation.service,
+        category: "agent",
+        level: "warning",
+        message:
+          `${context.agent.name}: its MCP server ${tool.label} could not be reached, so it answers without that server's tools`,
+        metadata: {
+          agent_id: context.agent.id,
+          label: tool.label,
+          conversation_id: context.conversation.id,
+          error,
+        } as Json,
+      })
+      .throwOnError();
+  } catch (logError) {
+    log.error("Could not log an unreachable MCP server", logError as Error);
+  }
 }
 
 Deno.serve(async (req) => {
@@ -606,6 +670,7 @@ Deno.serve(async (req) => {
     posts,
     contact,
     agent: agent as AgentRowWithExtra,
+    unavailable: [] as string[],
   };
 
   if (agent.extra.tools) {
@@ -749,22 +814,31 @@ Deno.serve(async (req) => {
       // MCP SERVERS INITIALIZATION
       // It is here because of multi-agents, which we are not using by the time being.
 
-      const mcpServersToInit = agent.extra.tools?.filter(
+      const mcpServersToInit = (agent.extra.tools?.filter(
         (tool) =>
           tool.provider === "local" &&
           tool.type === "mcp" &&
-          !mcpServers.has(tool.label),
-      ) || [];
+          !mcpServers.has(tool.label) &&
+          !context.unavailable.includes(tool.label),
+      ) || []) as LocalMCPToolConfig[];
 
-      const mcpServersAux = await Promise.all(
-        mcpServersToInit.map((tool) =>
-          initMCP(tool as LocalMCPToolConfig, context)
-        ),
+      // A server that cannot be reached does not silence the agent: it
+      // answers with the tools it has, told which are missing, and the
+      // organization's logs say why.
+      const initialized = await Promise.allSettled(
+        mcpServersToInit.map((tool) => initMCP(tool, context)),
       );
 
-      mcpServersAux.forEach((mcp) => {
-        mcpServers.set(mcp.label, mcp);
-      });
+      for (const [index, result] of initialized.entries()) {
+        if (result.status === "fulfilled") {
+          mcpServers.set(result.value.label, result.value);
+          continue;
+        }
+
+        const tool = mcpServersToInit[index];
+        context.unavailable.push(tool.label);
+        await reportUnreachable(client, context, tool, result.reason);
+      }
 
       // CURRENT ITERATION TOOLS
 
@@ -804,7 +878,10 @@ Deno.serve(async (req) => {
             break;
           }
           case "mcp": {
-            const unlabeledTools = mcpServers.get(toolConfig.label)!.tools;
+            const server = mcpServers.get(toolConfig.label);
+            if (!server) continue; // unreachable this turn
+
+            const unlabeledTools = server.tools;
 
             for (const unlabeledTool of unlabeledTools) {
               const labeledTool = {
