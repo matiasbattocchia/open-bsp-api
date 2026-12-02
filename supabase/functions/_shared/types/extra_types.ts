@@ -64,6 +64,34 @@ export type WhatsAppOrganizationAddressExtra = {
     max_daily_conversation_per_phone?: number | null;
     timestamp: string;
   };
+  // The display name's review: an approved name is also verified_name.
+  phone_number_name_update?: {
+    decision?: "APPROVED" | "DEFERRED" | "PENDING" | "REJECTED" | null;
+    requested_verified_name?: string | null;
+    rejection_reason?: string | null;
+    timestamp: string;
+  };
+  // The last PIN or two-step verification event.
+  security?: {
+    event?: "PIN_CHANGED" | "PIN_RESET_REQUEST" | "PIN_REQUEST_SUCCESS" | null;
+    requester?: string | null;
+    timestamp: string;
+  };
+  // By alert type (OBA_APPROVED, PROFILE_PICTURE_LOST...): over when its
+  // status is NONE.
+  account_alerts?: Record<string, {
+    entity_type?: string | null;
+    entity_id?: string | null;
+    alert_severity?: "CRITICAL" | "WARNING" | "INFORMATIONAL" | null;
+    alert_status?: "ACTIVE" | "NONE" | null;
+    alert_description?: string | null;
+    timestamp: string;
+  }>;
+  // The WABA's review: until APPROVED its numbers cannot use the API.
+  account_review_update?: {
+    decision?: "APPROVED" | "REJECTED" | "PENDING" | "DEFERRED" | null;
+    timestamp: string;
+  };
 };
 
 // A Cloud API number's business profile, as the Business Profile API says it.

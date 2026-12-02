@@ -292,6 +292,13 @@ export type WebhookTemplateUpdateValue = {
   message_template_language: string;
 };
 
+// A template's status changed: approved, rejected, paused, disabled...
+export type WebhookTemplateStatusValue = WebhookTemplateUpdateValue & {
+  event: string; // APPROVED, REJECTED, PAUSED, DISABLED, FLAGGED...
+  reason?: string | null; // NONE, or why it was rejected
+  other_info?: { title?: string; description?: string }; // why it was paused
+};
+
 // A template's quality score changed.
 export type WebhookTemplateQualityValue = WebhookTemplateUpdateValue & {
   previous_quality_score: string;
@@ -336,6 +343,41 @@ export type WebhookBusinessCapabilityValue = {
   max_daily_conversation_per_phone?: number; // Deprecated by Meta.
 };
 
+// Value type for phone_number_name_update webhooks: Meta decided on a
+// number's display name. Named by the display number.
+export type WebhookPhoneNumberNameValue = {
+  display_phone_number: string;
+  decision: "APPROVED" | "DEFERRED" | "PENDING" | "REJECTED";
+  requested_verified_name: string;
+  rejection_reason?: string | null;
+};
+
+// Value type for security webhooks: a number's PIN changed, or turning off its
+// two-step verification was requested or done. Named by the display number.
+export type WebhookSecurityValue = {
+  display_phone_number: string;
+  event: "PIN_CHANGED" | "PIN_RESET_REQUEST" | "PIN_REQUEST_SUCCESS";
+  requester?: string; // Meta Business Suite user, on a reset request
+};
+
+// Value type for account_alerts webhooks: the portfolio's messaging limit, a
+// number's Official Business Account status or its profile picture.
+export type WebhookAccountAlertsValue = {
+  entity_type: "BUSINESS" | "PHONE_NUMBER" | "CURRENT_STATUS_ID";
+  entity_id: string; // The business portfolio, or the phone number id
+  alert_info: {
+    alert_severity: "CRITICAL" | "WARNING" | "INFORMATIONAL";
+    alert_status: "ACTIVE" | "NONE";
+    alert_type: string; // OBA_APPROVED, PROFILE_PICTURE_LOST...
+    alert_description?: string;
+  };
+};
+
+// Value type for account_review_update webhooks: Meta reviewed the WABA.
+export type WebhookAccountReviewValue = {
+  decision: "APPROVED" | "REJECTED" | "PENDING" | "DEFERRED";
+};
+
 // Change object that discriminates based on field value
 export type WebhookChange =
   | {
@@ -371,7 +413,7 @@ export type WebhookChange =
   | {
     // approved, rejected, paused, disabled...
     field: "message_template_status_update";
-    value: WebhookTemplateUpdateValue;
+    value: WebhookTemplateStatusValue;
   }
   | {
     // edited in WhatsApp Manager
@@ -397,6 +439,22 @@ export type WebhookChange =
   | {
     field: "business_capability_update";
     value: WebhookBusinessCapabilityValue;
+  }
+  | {
+    field: "phone_number_name_update";
+    value: WebhookPhoneNumberNameValue;
+  }
+  | {
+    field: "security";
+    value: WebhookSecurityValue;
+  }
+  | {
+    field: "account_alerts";
+    value: WebhookAccountAlertsValue;
+  }
+  | {
+    field: "account_review_update";
+    value: WebhookAccountReviewValue;
   };
 
 // Entry object that contains one or more changes

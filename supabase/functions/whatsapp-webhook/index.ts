@@ -29,10 +29,15 @@ import { handleAccountUpdate } from "./account_update.ts";
 import { syncWabaTemplates } from "../_shared/whatsapp_templates.ts";
 import {
   type MarketingPreference,
+  recordAccountAlert,
+  recordAccountReview,
   recordBusinessCapability,
   recordMarketingPreference,
+  recordPhoneNumberName,
   recordPhoneNumberQuality,
+  recordSecurity,
   recordTemplateQuality,
+  recordTemplateStatus,
 } from "./standing.ts";
 
 const API_VERSION = "v24.0";
@@ -588,6 +593,12 @@ async function processMessage(request: Request): Promise<Response> {
     for (const { value, field } of entry.changes) {
       log.info(`WhatsApp ${field} payload`, value);
 
+      // Told before the copies are re-read: a copy still holding the old
+      // status is how a new one is told apart from a delivery again.
+      if (field === "message_template_status_update") {
+        await recordTemplateStatus(client, waba_id, value);
+      }
+
       // A template was approved, rejected, paused, edited or recategorized:
       // the organizations' copies are re-read, once for the whole entry.
       if (
@@ -612,6 +623,26 @@ async function processMessage(request: Request): Promise<Response> {
 
       if (field === "business_capability_update") {
         await recordBusinessCapability(client, waba_id, value, entry.time);
+        continue;
+      }
+
+      if (field === "phone_number_name_update") {
+        await recordPhoneNumberName(client, waba_id, value, entry.time);
+        continue;
+      }
+
+      if (field === "security") {
+        await recordSecurity(client, waba_id, value, entry.time);
+        continue;
+      }
+
+      if (field === "account_alerts") {
+        await recordAccountAlert(client, waba_id, value, entry.time);
+        continue;
+      }
+
+      if (field === "account_review_update") {
+        await recordAccountReview(client, waba_id, value, entry.time);
         continue;
       }
 
