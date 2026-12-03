@@ -6,6 +6,7 @@
 // — and a refusal is a non-zero `code`, usually on an HTTP 200.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "./logger.ts";
+import { retrying } from "./media.ts";
 import type {
   OrganizationAddressIssue,
   TikTokOrganizationAddressExtra,
@@ -449,9 +450,11 @@ export async function downloadMedia(
     media_type: "IMAGE" | "VIDEO";
   },
 ): Promise<Blob> {
-  const data = await tiktokApi<{ download_url?: string }>(
-    "/business/message/media/download/",
-    { access_token, body: media },
+  const data = await retrying(() =>
+    tiktokApi<{ download_url?: string }>(
+      "/business/message/media/download/",
+      { access_token, body: media },
+    )
   );
 
   if (!data?.download_url) {
@@ -460,10 +463,12 @@ export async function downloadMedia(
     });
   }
 
-  const response = await fetch(data.download_url, {
-    headers: { "x-user": access_token },
-    redirect: "error",
-  });
+  const response = await retrying(() =>
+    fetch(data.download_url!, {
+      headers: { "x-user": access_token },
+      redirect: "error",
+    })
+  );
 
   if (!response.ok) {
     throw new TikTokError(

@@ -21,6 +21,7 @@ import {
   fetchMedia,
   logUnstored,
   MAX_STORAGE_UPLOAD_SIZE,
+  retrying,
   uploadToStorage,
   withoutMedia,
 } from "../_shared/media.ts";
@@ -248,11 +249,10 @@ async function downloadMediaItem({
   const filename = message.content.file.name;
 
   // Fetch part 1: Get the download url using the media id
-  const response = await fetch(
-    `https://graph.facebook.com/${API_VERSION}/${media_id}`,
-    {
+  const response = await retrying(() =>
+    fetch(`https://graph.facebook.com/${API_VERSION}/${media_id}`, {
       headers: { Authorization: `Bearer ${access_token}` },
-    },
+    })
   );
 
   if (!response.ok) {

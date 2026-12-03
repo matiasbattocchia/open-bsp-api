@@ -27,6 +27,24 @@ export async function fetchMedia(url: string, token?: string) {
   }).blob();
 }
 
+/**
+ * Runs a download again after a network error (a dropped connection, a DNS
+ * blip), twice, waiting a little longer each time: a medium lost to a blip
+ * becomes a placeholder for good, while the service still holds it. A
+ * service's own answer, an error status included, is not retried.
+ */
+export async function retrying<T>(download: () => Promise<T>): Promise<T> {
+  for (let attempt = 1;; attempt++) {
+    try {
+      return await download();
+    } catch (error) {
+      // fetch rejects with a TypeError when no answer came back at all.
+      if (attempt > 2 || !(error instanceof TypeError)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, attempt * 500));
+    }
+  }
+}
+
 export function base64ToBlob(base64: string, mime_type?: string) {
   const buffer = decodeBase64(base64);
   // @ts-ignore: Uint8Array<ArrayBufferLike> is valid as BlobPart at runtime

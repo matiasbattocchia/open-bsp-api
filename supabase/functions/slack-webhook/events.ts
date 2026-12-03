@@ -23,6 +23,7 @@ import type {
 import {
   logUnstored,
   MAX_STORAGE_UPLOAD_SIZE,
+  retrying,
   uploadToStorage,
   withoutMedia,
 } from "../_shared/media.ts";
@@ -690,16 +691,21 @@ async function downloadFile(
   }
 
   try {
-    const response = await fetch(file.url_private, {
-      headers: { Authorization: `Bearer ${token}` },
+    const { status, blob } = await retrying(async () => {
+      const response = await fetch(file.url_private!, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      return {
+        status: response.status,
+        blob: response.ok ? await response.blob() : undefined,
+      };
     });
 
-    if (!response.ok) {
-      log.warn(`Slack file download failed (${response.status})`, file.id);
-      return { error: `Slack file download failed (${response.status})` };
+    if (!blob) {
+      log.warn(`Slack file download failed (${status})`, file.id);
+      return { error: `Slack file download failed (${status})` };
     }
 
-    const blob = await response.blob();
     return {
       uri: await uploadToStorage(
         ctx.client,

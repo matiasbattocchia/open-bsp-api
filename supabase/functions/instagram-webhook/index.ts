@@ -29,6 +29,7 @@ import {
   logUnstored,
   MAX_STORAGE_UPLOAD_SIZE,
   partWithoutMedia,
+  retrying,
   storePicture,
   storePostThumbnail,
   uploadToStorage,
@@ -665,8 +666,10 @@ async function readPost(
   if (!accessToken) return {};
 
   try {
-    const response = await fetch(
-      `https://graph.instagram.com/${API_VERSION}/${mediaId}?fields=permalink,caption,media_product_type,media_type,media_url,thumbnail_url,timestamp&access_token=${accessToken}`,
+    const response = await retrying(() =>
+      fetch(
+        `https://graph.instagram.com/${API_VERSION}/${mediaId}?fields=permalink,caption,media_product_type,media_type,media_url,thumbnail_url,timestamp&access_token=${accessToken}`,
+      )
     );
 
     if (!response.ok) {
