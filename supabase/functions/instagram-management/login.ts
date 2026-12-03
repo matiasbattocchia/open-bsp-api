@@ -33,16 +33,16 @@ const MESSAGING_FIELDS = [
 ];
 const COMMENTS_SCOPE = "instagram_business_manage_comments";
 
-// OAuth scopes requested during Instagram Business Login. Comments need their
-// own: to hear of them, and to answer them in public or in private. Publishing
-// posts, reels and stories needs content_publish; their metrics and the
-// account's, manage_insights.
+// OAuth scopes requested during Instagram Business Login: only those Meta has
+// approved for the app, as one it has not is granted to accounts with a role
+// on the app alone. Each feature's scope joins the list once approved:
+// comments need COMMENTS_SCOPE, to hear of them and to answer them in public
+// or in private; publishing posts, reels and stories needs
+// instagram_business_content_publish; their metrics and the account's,
+// instagram_business_manage_insights.
 export const SCOPES = [
   "instagram_business_basic",
   "instagram_business_manage_messages",
-  COMMENTS_SCOPE,
-  "instagram_business_content_publish",
-  "instagram_business_manage_insights",
 ];
 
 // Refresh long-lived tokens once they are within this window of expiring.
