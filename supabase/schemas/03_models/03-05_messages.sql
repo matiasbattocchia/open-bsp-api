@@ -99,6 +99,16 @@ create index messages_service_created_at_idx
 on public.messages
 using btree (service, created_at desc);
 
+-- Incremental polling by an organization's own clients: `where
+-- organization_id = ? [and service or organization_address = ?] and
+-- created_at >= ? order by created_at`. The (service, created_at) index above
+-- answers it only when service is given; without it, a 36-hour window read
+-- every organization's rows since (3.7 s, 6,000 blocks) and timed out under
+-- the API roles' 5-8 s limits once RLS was added.
+create index messages_org_created_at_idx
+on public.messages
+using btree (organization_id, created_at);
+
 create index messages_updated_at_idx
 on public.messages
 using btree (updated_at);
