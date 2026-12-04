@@ -13,6 +13,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
+import { addressType } from "./addresses.ts";
 import type { Database, Json } from "../_shared/supabase.ts";
 import type { WhatsAppOrganizationAddressExtra } from "../_shared/types/extra_types.ts";
 import type {
@@ -678,7 +679,7 @@ export async function recordMarketingPreference(
       extra: {
         phone_number: preference.phone_number,
         bsuid: preference.bsuid,
-        address_type: preference.phone_number ? "phone" : "bsuid",
+        address_type: addressType(address),
         user_preferences: {
           marketing_messages: {
             value: preference.value,

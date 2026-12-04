@@ -80,15 +80,9 @@ when (
 )
 execute function public.cleanup_removed_address_if_empty();
 
--- Lookup by BSUID (e.g. the user_id_update handler matching extra.bsuid).
+-- Lookup by BSUID: the contact a message naming only their BSUID is filed
+-- under (whatsapp-webhook's addressBook), and the user_id_update handler.
 create index contacts_addresses_bsuid_idx
 on public.contacts_addresses
 using btree ((extra->>'bsuid'))
-where service = 'whatsapp';
-
--- Lookup by the replaced_by_bsuid trail when linking a new address back to the
--- old contact after a BSUID change.
-create index contacts_addresses_replaced_by_bsuid_idx
-on public.contacts_addresses
-using btree ((extra->>'replaced_by_bsuid'))
 where service = 'whatsapp';

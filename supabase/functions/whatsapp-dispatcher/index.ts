@@ -504,7 +504,7 @@ Deno.serve(async (req) => {
   if (isBsuid(message.conversation_address)) {
     const { data: contactAddress } = await client
       .from("contacts_addresses")
-      .select("phone_number:extra->>phone_number")
+      .select("phone_number:extra->>phone_number, bsuid:extra->>bsuid")
       .eq("organization_id", message.organization_id)
       .eq("organization_address", message.organization_address)
       .eq("service", "whatsapp")
@@ -512,8 +512,10 @@ Deno.serve(async (req) => {
       .single()
       .throwOnError();
 
+    // A user_id_update records the contact's new BSUID beside the old one
+    // their address keeps.
     to = contactAddress.phone_number;
-    recipient = message.conversation_address;
+    recipient = contactAddress.bsuid ?? message.conversation_address;
   } else {
     to = message.conversation_address;
   }

@@ -27,6 +27,7 @@ import {
 } from "../_shared/media.ts";
 import { whatsappToMarkdown } from "../_shared/markdown.ts";
 import { handleAccountUpdate } from "./account_update.ts";
+import { addressBook, identitiesOf } from "./addresses.ts";
 import { syncWabaTemplates } from "../_shared/whatsapp_templates.ts";
 import {
   type MarketingPreference,
@@ -655,8 +656,21 @@ async function processMessage(request: Request): Promise<Response> {
           continue;
         }
 
+        const addressOf = await addressBook(
+          client,
+          org.organization_id,
+          org.address,
+          value.user_preferences.map((preference) => ({
+            phone: preference.wa_id,
+            bsuid: preference.user_id,
+          })),
+        );
+
         for (const preference of value.user_preferences) {
-          const address = preference.wa_id ?? preference.user_id;
+          const address = addressOf({
+            phone: preference.wa_id,
+            bsuid: preference.user_id,
+          })?.address;
           if (preference.category !== "marketing_messages" || !address) {
             continue;
           }
@@ -688,10 +702,9 @@ async function processMessage(request: Request): Promise<Response> {
       }
 
       // A user's BSUID changed (previous → current), e.g. after a phone-number
-      // change. We never re-key an address: instead mark the old address(es)
-      // inactive and leave a `replaced_by_bsuid` trail. The new address is
-      // created naturally by the first message under the new identity (phone- or
-      // bsuid-keyed) and linked back to the same contact via that trail.
+      // change. The contact keeps its address and records the new BSUID: a
+      // message that names only the new one is filed under that address (see
+      // addressBook), and the dispatcher sends to the BSUID recorded.
       if (field === "user_id_update") {
         const org = orgAddressMap.get(value.metadata.phone_number_id);
 
@@ -705,16 +718,14 @@ async function processMessage(request: Request): Promise<Response> {
 
           const { count } = await client
             .from("contacts_addresses")
-            .update({
-              status: "inactive",
-              extra: { replaced_by_bsuid: current },
-            }, { count: "exact" })
+            .update({ extra: { bsuid: current } }, { count: "exact" })
             .eq("organization_id", org.organization_id)
-            .eq("status", "active")
+            .eq("organization_address", org.address)
+            .eq("service", "whatsapp")
             .eq("extra->>bsuid", previous)
             .throwOnError();
 
-          log.info("user_id_update: deactivated old addresses", {
+          log.info("user_id_update: recorded the new BSUID", {
             organization_id: org.organization_id,
             previous,
             current,
@@ -744,6 +755,14 @@ async function processMessage(request: Request): Promise<Response> {
       const organization_id = orgAddressRow.organization_id;
       const organization_address = orgAddressRow.address;
 
+      // The address each contact the change names is filed under.
+      const addressOf = await addressBook(
+        client,
+        organization_id,
+        organization_address,
+        identitiesOf(value),
+      );
+
       if (
         (field === "messages" || field === "smb_message_echoes" ||
           field === "history") && "contacts" in value
@@ -751,17 +770,23 @@ async function processMessage(request: Request): Promise<Response> {
         // Both incoming and status (sent/delivered/read) payloads carry contacts;
         // status contacts is optional (omitted for failed), hence `?? []`.
         for (const contact of value.contacts ?? []) {
+          const filed = addressOf({
+            phone: contact.wa_id,
+            bsuid: contact.user_id,
+          });
+          if (!filed) continue;
+
           contacts_addresses.push({
             organization_id,
             organization_address,
-            address: contact.wa_id ?? contact.user_id,
+            address: filed.address,
             service: "whatsapp",
             extra: {
               name: contact.profile?.name,
               username: contact.profile?.username,
               phone_number: contact.wa_id,
               bsuid: contact.user_id,
-              address_type: contact.wa_id ? "phone" : "bsuid",
+              address_type: filed.address_type,
             },
           });
         }
@@ -771,11 +796,13 @@ async function processMessage(request: Request): Promise<Response> {
         (field === "messages" || field === "history") && "messages" in value
       ) {
         for (const webhookMessage of value.messages ?? []) {
-          // Payload-literal keying: prefer the phone number, fall back to the
-          // BSUID (present only-phone-less for username users). The conversation
-          // is created/looked up on this address and never re-keyed.
-          const contact_address = webhookMessage.from ??
-            webhookMessage.from_user_id;
+          // Filed under the address the account knows the contact by (see
+          // addressBook). The conversation is created/looked up on this
+          // address and never re-keyed.
+          const contact_address = addressOf({
+            phone: webhookMessage.from,
+            bsuid: webhookMessage.from_user_id,
+          })?.address!;
 
           if (webhookMessage.type === "errors") {
             errors.push(...webhookMessage.errors);
@@ -856,8 +883,10 @@ async function processMessage(request: Request): Promise<Response> {
             external_id: status.id,
             service: "whatsapp",
             organization_address,
-            conversation_address: status.recipient_id ??
-              status.recipient_user_id,
+            conversation_address: addressOf({
+              phone: status.recipient_id,
+              bsuid: status.recipient_user_id,
+            })?.address,
             content: {} as OutgoingMessage, // this will get merged (it won't overwrite)
             status: {
               [status.status]: new Date(
@@ -869,7 +898,10 @@ async function processMessage(request: Request): Promise<Response> {
 
           // A marketing template refused because the contact stopped the
           // account's marketing messages says what user_preferences would.
-          const address = status.recipient_id ?? status.recipient_user_id;
+          const address = addressOf({
+            phone: status.recipient_id,
+            bsuid: status.recipient_user_id,
+          })?.address;
           if (
             status.status === "failed" && address &&
             status.errors?.some((error) => error.code === 131050)
@@ -918,8 +950,10 @@ async function processMessage(request: Request): Promise<Response> {
         "message_echoes" in value
       ) {
         for (const webhookMessage of value.message_echoes ?? []) {
-          const contact_address = webhookMessage.to ??
-            webhookMessage.to_user_id;
+          const contact_address = addressOf({
+            phone: webhookMessage.to,
+            bsuid: webhookMessage.to_user_id,
+          })?.address!;
 
           if (webhookMessage.type === "errors") {
             errors.push(...webhookMessage.errors);
@@ -1022,10 +1056,13 @@ async function processMessage(request: Request): Promise<Response> {
 
             for (const thread of history.threads) {
               // The thread's context identifies the contact for the whole
-              // conversation (phone preferred, BSUID fallback). Register the
-              // address and key every message in the thread to it.
-              const contact_address = thread.context.wa_id ??
-                thread.context.user_id;
+              // conversation. Register the address it is filed under and key
+              // every message in the thread to it.
+              const filed = addressOf({
+                phone: thread.context.wa_id,
+                bsuid: thread.context.user_id,
+              })!;
+              const contact_address = filed.address;
 
               contacts_addresses.push({
                 organization_id,
@@ -1036,7 +1073,7 @@ async function processMessage(request: Request): Promise<Response> {
                   username: thread.context.username,
                   phone_number: thread.context.wa_id,
                   bsuid: thread.context.user_id,
-                  address_type: thread.context.wa_id ? "phone" : "bsuid",
+                  address_type: filed.address_type,
                 },
               });
 
@@ -1188,16 +1225,21 @@ async function processMessage(request: Request): Promise<Response> {
       if (field === "smb_app_state_sync") {
         for (const syncItem of value.state_sync) {
           if (syncItem.type === "contact") {
+            const filed = addressOf({
+              phone: syncItem.contact.phone_number,
+              bsuid: syncItem.contact.user_id,
+            });
+            if (!filed) continue;
+
             contacts_addresses.push({
               organization_id,
               organization_address,
-              address: syncItem.contact.phone_number ??
-                syncItem.contact.user_id,
+              address: filed.address,
               service: "whatsapp" as const,
               extra: {
                 phone_number: syncItem.contact.phone_number,
                 bsuid: syncItem.contact.user_id,
-                address_type: syncItem.contact.phone_number ? "phone" : "bsuid",
+                address_type: filed.address_type,
                 username: syncItem.contact.username,
                 synced: {
                   name: syncItem.contact.full_name,
