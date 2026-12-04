@@ -694,6 +694,47 @@ Deno.serve(async (req) => {
    * context.tools -> tools + expanded mcp tools
    */
 
+  // A peer message newer than the incoming one. It has a run of its own,
+  // which answers it with this one in view: this run then stops, wherever it
+  // is.
+  const newerPeerMessage = async (): Promise<MessageRow | null> => {
+    // In the chat: a newer comment of the contact's counts too.
+    if (holdsComments(conv)) {
+      return (await readChat<MessageRow>(client, conv, "*", {
+        scope: (q) =>
+          q.not("sender_address", "is", null).gt(
+            "created_at",
+            incoming.created_at,
+          ),
+        limit: 1,
+      }))[0] ?? null;
+    }
+
+    const newerQuery = client
+      .from("messages")
+      .select()
+      .eq("conversation_id", conv.id)
+      .gt("created_at", incoming.created_at);
+
+    // The fromPeer predicate, expressed as filters the database can apply.
+    if (conv.service === "local") {
+      newerQuery
+        .not("agent_id", "is", null)
+        .neq("agent_id", agent.id)
+        .is("content->internal", null);
+    } else {
+      newerQuery.not("sender_address", "is", null);
+    }
+
+    const { data } = await newerQuery
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle()
+      .throwOnError();
+
+    return data;
+  };
+
   const mcpServers: Map<string, MCPServer> = new Map();
 
   let iteration = 0;
@@ -762,42 +803,7 @@ Deno.serve(async (req) => {
 
       // CHECK IF THERE IS A NEWER INCOMING MESSAGE (posterior to the incoming one)
 
-      // In the chat: a newer comment of the contact's counts too.
-      const new_message = holdsComments(conv)
-        ? (await readChat<MessageRow>(client, conv, "*", {
-          scope: (q) =>
-            q.not("sender_address", "is", null).gt(
-              "created_at",
-              incoming.created_at,
-            ),
-          limit: 1,
-        }))[0]
-        : await (async () => {
-          const newerQuery = client
-            .from("messages")
-            .select()
-            .eq("conversation_id", conv.id)
-            .gt("created_at", incoming.created_at);
-
-          // The fromPeer predicate, expressed as filters the database can
-          // apply.
-          if (conv.service === "local") {
-            newerQuery
-              .not("agent_id", "is", null)
-              .neq("agent_id", agent.id)
-              .is("content->internal", null);
-          } else {
-            newerQuery.not("sender_address", "is", null);
-          }
-
-          const { data } = await newerQuery
-            .order("created_at", { ascending: true })
-            .limit(1)
-            .maybeSingle()
-            .throwOnError();
-
-          return data;
-        })();
+      const new_message = await newerPeerMessage();
 
       if (new_message) {
         log.info(
@@ -1143,6 +1149,22 @@ Deno.serve(async (req) => {
 
       if (!toolUses.length) {
         shouldContinue = false;
+
+        // The answer is in, and the model took seconds to write it: often
+        // more than the peer takes to write again. What they wrote meanwhile
+        // has its own run, which answers both; this answer would be a first
+        // reply to half of it.
+        const newer = await newerPeerMessage();
+
+        if (newer) {
+          log.info(
+            `Newer message ${newer.id} for conversation ${conv.id} came in while the agent was answering. Dropping its answer.`,
+          );
+
+          clearInterval(typingInterval);
+
+          return new Response("ok", { headers: corsHeaders });
+        }
       }
     } catch (error) {
       shouldContinue = false;
