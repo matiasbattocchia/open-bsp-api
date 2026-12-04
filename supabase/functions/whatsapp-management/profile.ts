@@ -1,4 +1,5 @@
 import * as log from "../_shared/logger.ts";
+import { graphReason } from "../_shared/graph.ts";
 import { storePicture } from "../_shared/media.ts";
 import type {
   createClient,
@@ -49,8 +50,13 @@ export async function readBusinessProfile(
   });
 
   if (!response.ok) {
+    const cause = await response.json().catch(() => ({}));
+
     throw new Error(
-      `Could not read the business profile: ${await response.text()}`,
+      `Could not read the business profile: ${
+        graphReason(cause) ?? `HTTP ${response.status}`
+      }`,
+      { cause },
     );
   }
 

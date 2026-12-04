@@ -159,18 +159,25 @@ export async function tiktokApi<T>(
     .catch(() => null);
 
   if (!response.ok || !envelope) {
-    throw new TikTokError(`TikTok ${path} answered HTTP ${response.status}`, {
-      code: envelope?.code,
-      status: response.status,
-      cause: envelope ?? undefined,
-    });
+    const said = envelope?.message
+      ? `: ${envelope.message} (code ${envelope.code})`
+      : "";
+
+    throw new TikTokError(
+      `TikTok ${path} answered HTTP ${response.status}${said}`,
+      {
+        code: envelope?.code,
+        status: response.status,
+        cause: envelope ?? undefined,
+      },
+    );
   }
 
   if (envelope.code !== 0) {
-    throw new TikTokError(`TikTok ${path}: ${envelope.message}`, {
-      code: envelope.code,
-      cause: envelope,
-    });
+    throw new TikTokError(
+      `TikTok ${path}: ${envelope.message} (code ${envelope.code})`,
+      { code: envelope.code, cause: envelope },
+    );
   }
 
   return envelope.data as T;

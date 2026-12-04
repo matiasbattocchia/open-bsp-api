@@ -496,10 +496,11 @@ app.post("/slack-management/refresh-tokens", async (c) => {
     } catch (error) {
       // A dead refresh token already flipped the connection to disconnected
       // inside ensureFreshToken, so the UI prompts a reconnect.
-      log.error(
-        `Slack token refresh failed for ${connection.address}`,
-        error instanceof SlackError ? error.cause : error,
-      );
+      log.error("Failed to refresh Slack token", {
+        organization_id: connection.organization_id,
+        address: connection.address,
+        error: error instanceof Error ? error.message : String(error),
+      });
       summary.failed++;
     }
   }

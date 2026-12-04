@@ -1,5 +1,6 @@
 import * as log from "../_shared/logger.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
+import { graphReason } from "../_shared/graph.ts";
 import { storePicture } from "../_shared/media.ts";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import { ContentfulStatusCode } from "jsr:@hono/hono/utils/http-status";
@@ -95,6 +96,28 @@ function resolveAppCredentials(
   return { app_id: ids[idIndex], app_secret: secrets[idIndex] };
 }
 
+/**
+ * Instagram's refusal as an HTTPException: what we tried, then what Instagram
+ * said, its answer kept as the cause.
+ */
+async function refusal(
+  response: Response,
+  message: string,
+): Promise<HTTPException> {
+  const cause = await response.json().catch(() => ({}));
+  const reason = graphReason(cause);
+
+  return new HTTPException(response.status as ContentfulStatusCode, {
+    message: reason ? `${message}: ${reason}` : message,
+    cause,
+  });
+}
+
+/** An account's token as a header: in a URL, an error would print it. */
+function bearer(access_token: string) {
+  return { Authorization: `Bearer ${access_token}` };
+}
+
 type ShortLivedToken = {
   access_token: string;
   user_id: string | number;
@@ -121,10 +144,10 @@ async function exchangeCodeForShortLivedToken(
   });
 
   if (!response.ok) {
-    throw new HTTPException(response.status as ContentfulStatusCode, {
-      message: "Could not exchange code for a short-lived token",
-      cause: await response.json().catch(() => ({})),
-    });
+    throw await refusal(
+      response,
+      "Could not exchange code for a short-lived token",
+    );
   }
 
   // Instagram returns either the flat `{ access_token, user_id, permissions }`
@@ -167,10 +190,7 @@ async function exchangeForLongLivedToken(
   const response = await fetch(url);
 
   if (!response.ok) {
-    throw new HTTPException(response.status as ContentfulStatusCode, {
-      message: "Could not exchange for a long-lived token",
-      cause: await response.json().catch(() => ({})),
-    });
+    throw await refusal(response, "Could not exchange for a long-lived token");
   }
 
   return await response.json();
@@ -194,15 +214,11 @@ async function getInstagramAccount(
     "fields",
     "user_id,username,name,biography,profile_picture_url",
   );
-  url.searchParams.set("access_token", access_token);
 
-  const response = await fetch(url);
+  const response = await fetch(url, { headers: bearer(access_token) });
 
   if (!response.ok) {
-    throw new HTTPException(response.status as ContentfulStatusCode, {
-      message: "Could not fetch Instagram account data",
-      cause: await response.json().catch(() => ({})),
-    });
+    throw await refusal(response, "Could not fetch Instagram account data");
   }
 
   const account = (await response.json()) as InstagramAccount;
@@ -225,15 +241,17 @@ async function subscribeToWebhooks(
     "subscribed_fields",
     [...MESSAGING_FIELDS, ...(comments ? ["comments"] : [])].join(","),
   );
-  url.searchParams.set("access_token", access_token);
 
-  const response = await fetch(url, { method: "POST" });
+  const response = await fetch(url, {
+    method: "POST",
+    headers: bearer(access_token),
+  });
 
   if (!response.ok) {
-    throw new HTTPException(response.status as ContentfulStatusCode, {
-      message: "Could not subscribe the account to webhooks",
-      cause: await response.json().catch(() => ({})),
-    });
+    throw await refusal(
+      response,
+      "Could not subscribe the account to webhooks",
+    );
   }
 
   return (await response.json()).success;
@@ -243,15 +261,17 @@ async function unsubscribeFromWebhooks(access_token: string): Promise<boolean> {
   const url = new URL(
     `https://graph.instagram.com/${API_VERSION}/me/subscribed_apps`,
   );
-  url.searchParams.set("access_token", access_token);
 
-  const response = await fetch(url, { method: "DELETE" });
+  const response = await fetch(url, {
+    method: "DELETE",
+    headers: bearer(access_token),
+  });
 
   if (!response.ok) {
-    throw new HTTPException(response.status as ContentfulStatusCode, {
-      message: "Could not unsubscribe the account from webhooks",
-      cause: await response.json().catch(() => ({})),
-    });
+    throw await refusal(
+      response,
+      "Could not unsubscribe the account from webhooks",
+    );
   }
 
   return (await response.json()).success;
@@ -262,15 +282,11 @@ async function refreshLongLivedToken(
 ): Promise<LongLivedToken> {
   const url = new URL("https://graph.instagram.com/refresh_access_token");
   url.searchParams.set("grant_type", "ig_refresh_token");
-  url.searchParams.set("access_token", access_token);
 
-  const response = await fetch(url);
+  const response = await fetch(url, { headers: bearer(access_token) });
 
   if (!response.ok) {
-    throw new HTTPException(response.status as ContentfulStatusCode, {
-      message: "Could not refresh the long-lived token",
-      cause: await response.json().catch(() => ({})),
-    });
+    throw await refusal(response, "Could not refresh the long-lived token");
   }
 
   return await response.json();
