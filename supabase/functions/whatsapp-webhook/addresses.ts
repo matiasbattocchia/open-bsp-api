@@ -19,10 +19,12 @@ export type AddressOf = (identity: Identity) => {
  * answers the address each is filed under: the one the account already knows
  * them by, so a person stays one contact and one conversation whichever of
  * their identifiers a message carries. That is their phone number when it is
- * an address of the book; else their BSUID when it is; else, for a BSUID
- * alone (a user with a username whose number WhatsApp hides), the address of
- * the contact that recorded that BSUID; and a contact the book does not hold
- * yet gets their phone number, or their BSUID without one.
+ * an address of the book; else their BSUID when it is; else the contact that
+ * recorded that number as its WhatsApp ID, filed under the number the account
+ * typed (whatsapp-dispatcher records it from a send's answer); else, for a
+ * BSUID alone (a user with a username whose number WhatsApp hides), the
+ * address of the contact that recorded that BSUID; and a contact the book
+ * does not hold yet gets their phone number, or their BSUID without one.
  */
 export async function addressBook(
   client: SupabaseClient<Database>,
@@ -47,6 +49,41 @@ export async function addressBook(
       .in("address", [...new Set(named)])
       .throwOnError()).data,
   );
+
+  // Numbers that are no address, of contacts whose BSUID is none either: the
+  // contact that recorded one as its WhatsApp ID is filed under the number the
+  // account typed.
+  const unknown = [
+    ...new Set(
+      identities
+        .filter(({ phone, bsuid }) =>
+          phone && !known.has(phone) && !(bsuid && known.has(bsuid))
+        )
+        .map(({ phone }) => phone!),
+    ),
+  ];
+
+  const typed = new Map<string, string>();
+
+  if (unknown.length > 0) {
+    const { data } = await client
+      .from("contacts_addresses")
+      .select("address, phone_number:extra->>phone_number")
+      .eq("organization_id", organization_id)
+      .eq("organization_address", organization_address)
+      .eq("service", "whatsapp")
+      .in("extra->>phone_number", unknown)
+      .order("address")
+      .throwOnError();
+
+    for (
+      const row of (data ?? []) as { address: string; phone_number: string }[]
+    ) {
+      if (!typed.has(row.phone_number)) {
+        typed.set(row.phone_number, row.address);
+      }
+    }
+  }
 
   // BSUIDs that came alone and are no address: the contact that recorded one
   // is filed under their phone number.
@@ -78,7 +115,7 @@ export async function addressBook(
   return ({ phone, bsuid }) => {
     const address = (phone && known.has(phone) && phone) ||
       (bsuid && known.has(bsuid) && bsuid) ||
-      phone ||
+      (phone && (typed.get(phone) ?? phone)) ||
       (bsuid && (recorded.get(bsuid) ?? bsuid)) ||
       undefined;
 

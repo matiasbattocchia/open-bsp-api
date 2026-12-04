@@ -90,7 +90,7 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
-**WhatsApp addresses:** a contact's address is their phone number (digits, country code first) or, when WhatsApp hides the number of a user with a username, the user ID it gives instead (a BSUID, e.g. \`US.13491208655302741918\`). \`extra\` keeps \`phone_number\`, \`bsuid\` and \`username\`. Either kind of address sends the same way.
+**WhatsApp addresses:** a contact's address is their phone number (digits, country code first) or, when WhatsApp hides the number of a user with a username, the user ID it gives instead (a BSUID, e.g. \`US.13491208655302741918\`). \`extra\` keeps \`phone_number\`, \`bsuid\` and \`username\`. Either kind of address sends the same way. An Argentine mobile typed without its 9 (\`54\` and ten digits) is filed as WhatsApp names its user, \`549\` and the ten.
 
 ### conversations
 | Column | Type | Notes |

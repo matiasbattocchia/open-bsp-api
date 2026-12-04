@@ -1455,6 +1455,7 @@ export type Database = {
         Args: { service: Database["public"]["Enums"]["service"]; type: string }
         Returns: number
       }
+      whatsapp_number: { Args: { typed: string }; Returns: string }
     }
     Enums: {
       log_level: "info" | "warning" | "error"

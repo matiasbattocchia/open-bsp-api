@@ -574,6 +574,31 @@ Deno.serve(async (req) => {
         },
       });
 
+      // WhatsApp's ID for a number the account typed another way (a
+      // Brazilian mobile with the 9 its older users go without): recorded on
+      // the contact, where whatsapp-webhook's addressBook files their answers
+      // and statuses.
+      const named = response.contacts?.[0]?.wa_id;
+      if (to && named && named !== to && to === message.conversation_address) {
+        const { error } = await client
+          .from("contacts_addresses")
+          .upsert({
+            organization_id: message.organization_id,
+            organization_address: message.organization_address,
+            service: "whatsapp",
+            address: message.conversation_address,
+            extra: { phone_number: named },
+          });
+
+        if (error) {
+          log.warn("Could not record a contact's WhatsApp ID", {
+            organization_id: message.organization_id,
+            address: message.conversation_address,
+            error: error.message,
+          });
+        }
+      }
+
       // A send that went through: the lock a send last found is over, and so
       // is a dead token, when the send was on the account's own.
       const issue = account.issue as OrganizationAddressIssue | null;

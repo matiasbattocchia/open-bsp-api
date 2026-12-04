@@ -226,6 +226,22 @@ begin
 end;
 $$;
 
+-- A WhatsApp number as typed, as WhatsApp names its user where the typed form
+-- does not reach them. Argentine mobiles are 54 9 and ten digits on WhatsApp
+-- but are written, and dialed, without the 9: 54 and ten digits, the area code
+-- starting with 1, 2 or 3. WhatsApp delivers to that form only sometimes, and
+-- its user answers from the form with the 9. Any other number is its own.
+create function public.whatsapp_number(typed text) returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when typed ~ '^54[123][0-9]{9}$' then '549' || substr(typed, 3)
+    else typed
+  end;
+$$;
+
 -- SECURITY DEFINER because this is now the ONLY way a conversation gets
 -- created for a mirror service: 05-03 grants INSERT on conversations to API
 -- roles for `local` alone, so a member starting a WhatsApp chat does it by
@@ -263,6 +279,13 @@ begin
   -- dispatch sweep tells a scheduled row (timestamp after created_at, which
   -- the dispatch trigger left for later) from one the trigger already sent.
   new.created_at := now();
+
+  -- A number a member typed is filed as WhatsApp names its user (see
+  -- whatsapp_number). The rows functions write carry WhatsApp's own word.
+  if _member and new.service = 'whatsapp' then
+    new.conversation_address := public.whatsapp_number(new.conversation_address);
+    new.sender_address := public.whatsapp_number(new.sender_address);
+  end if;
 
   -- If conversation_id is stated, the conversation is the authority on the
   -- denormalized addressing: fill what the writer omitted, refuse what they
@@ -516,6 +539,24 @@ begin
       else a.user_id = auth.uid()
     end
   on conflict do nothing;
+
+  return new;
+end;
+$$;
+
+-- BEFORE INSERT: a number a member typed is filed as WhatsApp names its user
+-- (see whatsapp_number), so the contact is the one its messages reach. The
+-- rows functions write carry WhatsApp's own word.
+create function public.before_insert_on_contacts_addresses() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_setting('role', true) in ('authenticated', 'anon')
+    and new.service = 'whatsapp'
+  then
+    new.address := public.whatsapp_number(new.address);
+  end if;
 
   return new;
 end;

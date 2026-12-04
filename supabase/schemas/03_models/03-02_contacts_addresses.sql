@@ -46,6 +46,12 @@ foreign key (organization_id)
 references public.organizations(id)
 on delete cascade;
 
+create trigger handle_new_contact_address
+before insert
+on public.contacts_addresses
+for each row
+execute function public.before_insert_on_contacts_addresses();
+
 create trigger set_extra
 before update
 on public.contacts_addresses
@@ -85,4 +91,12 @@ execute function public.cleanup_removed_address_if_empty();
 create index contacts_addresses_bsuid_idx
 on public.contacts_addresses
 using btree ((extra->>'bsuid'))
+where service = 'whatsapp';
+
+-- Lookup by WhatsApp ID: the contact a number WhatsApp names is filed under
+-- when the account typed it another way, as whatsapp-dispatcher records it
+-- from a send's answer (whatsapp-webhook's addressBook).
+create index contacts_addresses_phone_number_idx
+on public.contacts_addresses
+using btree ((extra->>'phone_number'))
 where service = 'whatsapp';
