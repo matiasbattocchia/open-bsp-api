@@ -3,7 +3,7 @@
 // envelope, a connector adapts to OpenBSP and POSTs rows in our native shape;
 // this function only resolves the organization, stamps service columns, and
 // runs the same persistence the Meta webhooks do (upserts on the
-// organization's external_id, edits/revokes as in-place updates).
+// organization's external_id, edits/revokes as rows on their message's id).
 //
 // Each connector service is registered in config.toml as its own slug (e.g.
 // whatsapp-web-webhook) pointing at THIS entrypoint; the service is derived
@@ -31,7 +31,8 @@
 //     rooms?:     [{ address, name?, view? }], // a chat's line about itself
 //     edits?:     [{ original_message_id, conversation_address?,
 //                    sender_address?, text, mentions?, timestamp }],
-//     revokes?:   [{ original_message_id, timestamp }],
+//     revokes?:   [{ original_message_id, conversation_address?,
+//                    sender_address?, timestamp }],
 //     typing?:    [...],                // read nothing of
 //   }
 //
@@ -240,8 +241,9 @@ async function handle(req: Request): Promise<Response> {
     }>;
     edits?: Array<{
       original_message_id: string;
-      /** The chat and author, so an edit whose original never arrived can
-       * still land as a row instead of vanishing. */
+      /** The chat and author, so an edit that comes before its message, or
+       * whose message never arrives, is the row (keep_edits). Without them it
+       * only lands on a message already stored. */
       conversation_address?: string;
       sender_address?: string;
       text: string;
@@ -249,7 +251,13 @@ async function handle(req: Request): Promise<Response> {
       mentions?: Json[];
       timestamp: string;
     }>;
-    revokes?: Array<{ original_message_id: string; timestamp: string }>;
+    revokes?: Array<{
+      original_message_id: string;
+      /** The chat and author, as an edit's. */
+      conversation_address?: string;
+      sender_address?: string;
+      timestamp: string;
+    }>;
   };
 
   const organization_id = await resolveOrganization(
@@ -517,62 +525,64 @@ async function handle(req: Request): Promise<Response> {
       .throwOnError();
   }
 
-  // Edits and revokes are in-place updates keyed by the ORIGINAL external
-  // id, after the upserts so an original delivered in the same batch exists.
-  // The merge_update triggers on content/status fold the patch in — a caption
-  // edit on media replaces content.text and leaves the file alone.
-  for (const edit of batch.edits ?? []) {
-    const { original_message_id, conversation_address, sender_address, text } =
-      edit;
-    // The edit's mentions replace the original's; null takes them out, since
-    // the content column merges.
-    const mentions = edit.mentions?.length ? edit.mentions : null;
-
-    const { data: updated } = await client
-      .from("messages")
-      .update({
-        content: { text, mentions },
-        status: { edited: edit.timestamp },
-      })
-      .eq("organization_id", organization_id)
-      .eq("external_id", original_message_id)
-      .select("id")
-      .throwOnError();
-
-    // No original — it predates the session or fell in a gap. When the edit
-    // carries its coordinates, land it as the message row instead of dropping
-    // the words; stamped status keeps it inert to automation.
-    if (updated.length === 0 && conversation_address) {
+  // Edits and revokes are rows keyed by their message's external id, after
+  // the upserts so a message delivered in the same batch is there to land on.
+  // On its message an edit or a delete merges in; before it, it is the row
+  // until the message arrives (keep_edits). One at a time: two can name the
+  // same message.
+  const land = async (
+    change: {
+      original_message_id: string;
+      conversation_address?: string;
+      sender_address?: string;
+      timestamp: string;
+    },
+    patch: Pick<MessageInsert, "content" | "status">,
+  ) => {
+    if (!change.conversation_address) {
       await client
         .from("messages")
-        .upsert([{
-          organization_id,
-          service,
-          organization_address,
-          external_id: original_message_id,
-          conversation_address,
-          ...(sender_address && { sender_address }),
-          content: {
-            version: "1",
-            type: "text",
-            kind: "text",
-            text,
-            ...(mentions && { mentions }),
-          } as unknown as IncomingMessage,
-          status: { edited: edit.timestamp } as IncomingStatus,
-          timestamp: edit.timestamp,
-        }], { onConflict: "organization_id,external_id" })
+        .update(patch)
+        .eq("organization_id", organization_id)
+        .eq("external_id", change.original_message_id)
         .throwOnError();
+      return;
     }
-  }
 
-  for (const { original_message_id, timestamp } of batch.revokes ?? []) {
     await client
       .from("messages")
-      .update({ status: { deleted: timestamp } })
-      .eq("organization_id", organization_id)
-      .eq("external_id", original_message_id)
+      .upsert({
+        organization_id,
+        service,
+        organization_address,
+        external_id: change.original_message_id,
+        conversation_address: change.conversation_address,
+        sender_address: change.sender_address ?? null,
+        ...patch,
+        timestamp: change.timestamp,
+      }, { onConflict: "organization_id,external_id" })
       .throwOnError();
+  };
+
+  for (const edit of batch.edits ?? []) {
+    // The edit's mentions replace the message's: without any, it names nobody.
+    await land(edit, {
+      content: {
+        version: "1",
+        type: "text",
+        kind: "text",
+        text: edit.text,
+        ...(edit.mentions?.length && { mentions: edit.mentions }),
+      } as unknown as IncomingMessage,
+      status: { edited: edit.timestamp } as IncomingStatus,
+    });
+  }
+
+  for (const revoke of batch.revokes ?? []) {
+    await land(revoke, {
+      content: {} as IncomingMessage,
+      status: { deleted: revoke.timestamp } as IncomingStatus,
+    });
   }
 
   return new Response();

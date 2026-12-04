@@ -285,6 +285,20 @@ on public.messages
 for each row
 execute function public.notify_webhook();
 
+-- Named to sort before set_message and set_status, like keep_stored_media:
+-- BEFORE triggers fire alphabetically, and this one reads the update as it
+-- came, before the merges fold it into the row.
+create trigger keep_edits
+before update
+on public.messages
+for each row
+when (
+  old.status ? 'edited'
+  or new.status ? 'edited'
+  or new.status ? 'deleted'
+)
+execute function public.keep_message_edits();
+
 -- Named to sort before set_message: BEFORE triggers fire alphabetically, and
 -- this one decides what the merge receives.
 create trigger keep_stored_media

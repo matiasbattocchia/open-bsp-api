@@ -436,6 +436,55 @@ begin
 end;
 $$;
 
+-- BEFORE UPDATE, ahead of the content merge: an edit or a delete and its
+-- message can land in either order, as no service promises its webhooks' order.
+-- Whichever comes first is the row (the webhooks upsert an edit or a delete on
+-- its message's external_id), and the later word wins:
+--
+--   an edit landing on its message changes the text and who it names, nothing
+--     else, and an older edit than the row's changes nothing;
+--   anything else landing on an edited message, as the message itself arriving
+--     after its edit, leaves the edited text and mentions alone;
+--   an edit or a delete keeps the message's timestamp, when it was sent.
+--
+-- A delete needs nothing more: the status merge keeps `deleted` whatever lands
+-- after it.
+create function public.keep_message_edits() returns trigger
+language plpgsql
+as $$
+declare
+  -- What this update itself stamps; a status it does not write is the row's.
+  _patch jsonb := case
+    when new.status is distinct from old.status then new.status
+    else '{}'::jsonb
+  end;
+begin
+  if _patch ? 'edited' or _patch ? 'deleted' then
+    new.timestamp := old.timestamp;
+  end if;
+
+  if _patch ? 'edited' then
+    if (old.status->>'edited')::timestamptz
+      >= (_patch->>'edited')::timestamptz
+    then
+      new.content := old.content;
+      new.status := new.status - 'edited';
+    else
+      -- An absent `mentions` is null, which the merge takes as removal: the
+      -- edit's mentions replace the message's.
+      new.content := jsonb_build_object(
+        'text', new.content->'text',
+        'mentions', new.content->'mentions'
+      );
+    end if;
+  elsif old.status ? 'edited' then
+    new.content := new.content - 'text' - 'mentions';
+  end if;
+
+  return new;
+end;
+$$;
+
 -- BEFORE UPDATE, ahead of the content merge: a medium and its placeholder can
 -- land on the same row in either order — the Cloud API's history sync replays
 -- a media message as a media_placeholder and sends the asset on its own, and

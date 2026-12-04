@@ -869,12 +869,36 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
     .maybeSingle()
     .throwOnError();
 
+  // A delete is a row keyed by the comment's id, on a post the account has:
+  // on the comment it merges in (keep_edits), and before it, it holds the
+  // comment's place, which keeps it deleted (a comment known is not read
+  // again).
   if (comment_action === "delete") {
-    if (known) {
+    const { data: post } = await client
+      .from("conversations")
+      .select("id")
+      .eq("organization_id", account.organization_id)
+      .eq("organization_address", account.address)
+      .eq("service", "tiktok")
+      .eq("external_id", video_id)
+      .maybeSingle()
+      .throwOnError();
+
+    if (post) {
       await client
         .from("messages")
-        .update({ status: { deleted: timestamp } })
-        .eq("id", known.id)
+        .upsert({
+          organization_id: account.organization_id,
+          service: "tiktok",
+          organization_address: account.address,
+          conversation_id: post.id,
+          ...(event.unique_identifier &&
+            { sender_address: event.unique_identifier }),
+          external_id: comment_id,
+          content: {} as IncomingMessage,
+          status: { deleted: timestamp },
+          timestamp,
+        }, { onConflict: "organization_id,external_id" })
         .throwOnError();
     }
     return;

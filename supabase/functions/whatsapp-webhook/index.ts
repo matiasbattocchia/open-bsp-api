@@ -543,6 +543,52 @@ function extractEditedText(message: EditedMessage): string | undefined {
   }
 }
 
+/** Where an edit or a delete lands: the chat and author of its message. */
+type Addressing = {
+  organization_id: string;
+  organization_address: string;
+  conversation_address: string;
+  sender_address: string | null;
+};
+
+/**
+ * An edit as a row keyed by its message's id. Upserted, it merges into the
+ * message, or holds the edited text until the message arrives (keep_edits).
+ */
+function editRow(
+  at: Addressing,
+  original_message_id: string,
+  text: string,
+  timestamp: number | string,
+): MessageInsert {
+  const stamp = new Date(Number(timestamp) * 1000).toISOString();
+  return {
+    ...at,
+    service: "whatsapp",
+    external_id: original_message_id,
+    content: { version: "1", type: "text", kind: "text", text },
+    status: { edited: stamp },
+    timestamp: stamp,
+  } as MessageInsert;
+}
+
+/** A delete as a row keyed by its message's id, as editRow. */
+function revokeRow(
+  at: Addressing,
+  original_message_id: string,
+  timestamp: number | string,
+): MessageInsert {
+  const stamp = new Date(Number(timestamp) * 1000).toISOString();
+  return {
+    ...at,
+    service: "whatsapp",
+    external_id: original_message_id,
+    content: {},
+    status: { deleted: stamp },
+    timestamp: stamp,
+  } as MessageInsert;
+}
+
 async function processMessage(request: Request): Promise<Response> {
   const body = await request.text();
 
@@ -570,19 +616,10 @@ async function processMessage(request: Request): Promise<Response> {
   const messages: MessageInsert[] = [];
   const statuses: MessageInsert[] = [];
   const contacts_addresses: ContactAddressInsert[] = [];
-  // Coexistence edit/revoke events modify existing rows by their ORIGINAL id,
-  // so they are applied as UPDATEs after the upserts rather than batched.
-  const edits: {
-    organization_id: string;
-    original_message_id: string;
-    text: string;
-    timestamp: string;
-  }[] = [];
-  const revokes: {
-    organization_id: string;
-    original_message_id: string;
-    timestamp: string;
-  }[] = [];
+  // Coexistence edits and revokes, as rows keyed by their message's id
+  // (editRow, revokeRow), upserted after the messages one at a time: two can
+  // name the same message.
+  const changes: MessageInsert[] = [];
   // Recorded after the contacts are, so a contact named in the same payload
   // keeps what it said there.
   const preferences: MarketingPreference[] = [];
@@ -809,22 +846,28 @@ async function processMessage(request: Request): Promise<Response> {
             continue;
           }
 
-          // ---- Revoke (deletion): merge a `deleted` status onto the original
-          // row. Coexistence-only event.
+          // ---- Revoke (deletion): a `deleted` status on its message's row
+          // (revokeRow). Coexistence-only event.
           if (webhookMessage.type === "revoke") {
-            revokes.push({
-              organization_id,
-              original_message_id: webhookMessage.revoke.original_message_id,
-              timestamp: new Date(webhookMessage.timestamp * 1000)
-                .toISOString(),
-            });
+            changes.push(
+              revokeRow(
+                {
+                  organization_id,
+                  organization_address,
+                  conversation_address: contact_address,
+                  sender_address: contact_address,
+                },
+                webhookMessage.revoke.original_message_id,
+                webhookMessage.timestamp,
+              ),
+            );
             continue;
           }
 
-          // ---- Edit: replace the text/caption of the original row in place.
+          // ---- Edit: the new text/caption of its message's row (editRow).
           // Coexistence-only event. WhatsApp only lets users edit text or media
-          // captions, so the media itself is unchanged — update just the text
-          // leaf (merged in) and leave the stored file alone.
+          // captions, so the media itself is unchanged: keep_edits merges just
+          // the text and leaves the stored file alone.
           if (webhookMessage.type === "edit") {
             const text = extractEditedText(webhookMessage.edit.message);
             if (text === undefined) {
@@ -834,13 +877,19 @@ async function processMessage(request: Request): Promise<Response> {
               );
               continue;
             }
-            edits.push({
-              organization_id,
-              original_message_id: webhookMessage.edit.original_message_id,
-              text,
-              timestamp: new Date(webhookMessage.timestamp * 1000)
-                .toISOString(),
-            });
+            changes.push(
+              editRow(
+                {
+                  organization_id,
+                  organization_address,
+                  conversation_address: contact_address,
+                  sender_address: contact_address,
+                },
+                webhookMessage.edit.original_message_id,
+                text,
+                webhookMessage.timestamp,
+              ),
+            );
             continue;
           }
 
@@ -961,21 +1010,25 @@ async function processMessage(request: Request): Promise<Response> {
           }
 
           // ---- Revoke (deletion) by the business customer via the WhatsApp
-          // Business app: merge a `deleted` status onto the original row, same
-          // as an incoming revoke (applied below, keyed by external_id).
+          // Business app, as an incoming revoke.
           if (webhookMessage.type === "revoke") {
-            revokes.push({
-              organization_id,
-              original_message_id: webhookMessage.revoke.original_message_id,
-              timestamp: new Date(webhookMessage.timestamp * 1000)
-                .toISOString(),
-            });
+            changes.push(
+              revokeRow(
+                {
+                  organization_id,
+                  organization_address,
+                  conversation_address: contact_address,
+                  sender_address: null,
+                },
+                webhookMessage.revoke.original_message_id,
+                webhookMessage.timestamp,
+              ),
+            );
             continue;
           }
 
-          // ---- Edit by the business customer via the WhatsApp Business app:
-          // replace the text/caption of the original row, same as an incoming
-          // edit (applied below, keyed by external_id).
+          // ---- Edit by the business customer via the WhatsApp Business app,
+          // as an incoming edit.
           if (webhookMessage.type === "edit") {
             const text = extractEditedText(webhookMessage.edit.message);
             if (text === undefined) {
@@ -985,13 +1038,19 @@ async function processMessage(request: Request): Promise<Response> {
               );
               continue;
             }
-            edits.push({
-              organization_id,
-              original_message_id: webhookMessage.edit.original_message_id,
-              text,
-              timestamp: new Date(webhookMessage.timestamp * 1000)
-                .toISOString(),
-            });
+            changes.push(
+              editRow(
+                {
+                  organization_id,
+                  organization_address,
+                  conversation_address: contact_address,
+                  sender_address: null,
+                },
+                webhookMessage.edit.original_message_id,
+                text,
+                webhookMessage.timestamp,
+              ),
+            );
             continue;
           }
 
@@ -1088,18 +1147,23 @@ async function processMessage(request: Request): Promise<Response> {
                   continue;
                 }
 
-                // Edits/revokes can appear in history too (coexistence). Merge
-                // them onto the original row by external_id, same as the live
-                // and echo paths — otherwise they hit webhookMessageToIncoming-
-                // Message's default branch and get dropped with a warning.
+                // Edits/revokes can appear in history too (coexistence), as on
+                // the live and echo paths; otherwise they would hit
+                // webhookMessageToIncomingMessage's default branch and be
+                // dropped with a warning.
                 if (webhookMessage.type === "revoke") {
-                  revokes.push({
-                    organization_id,
-                    original_message_id:
+                  changes.push(
+                    revokeRow(
+                      {
+                        organization_id,
+                        organization_address,
+                        conversation_address: contact_address,
+                        sender_address: isEcho ? null : contact_address,
+                      },
                       webhookMessage.revoke.original_message_id,
-                    timestamp: new Date(webhookMessage.timestamp * 1000)
-                      .toISOString(),
-                  });
+                      webhookMessage.timestamp,
+                    ),
+                  );
                   continue;
                 }
 
@@ -1112,14 +1176,19 @@ async function processMessage(request: Request): Promise<Response> {
                     );
                     continue;
                   }
-                  edits.push({
-                    organization_id,
-                    original_message_id:
+                  changes.push(
+                    editRow(
+                      {
+                        organization_id,
+                        organization_address,
+                        conversation_address: contact_address,
+                        sender_address: isEcho ? null : contact_address,
+                      },
                       webhookMessage.edit.original_message_id,
-                    text,
-                    timestamp: new Date(webhookMessage.timestamp * 1000)
-                      .toISOString(),
-                  });
+                      text,
+                      webhookMessage.timestamp,
+                    ),
+                  );
                   continue;
                 }
 
@@ -1309,8 +1378,7 @@ async function processMessage(request: Request): Promise<Response> {
   log.info("Webhook processing summary", {
     messages: messages.length,
     statuses: statuses.length,
-    edits: edits.length,
-    revokes: revokes.length,
+    changes: changes.length,
     contacts_addresses: contacts_addresses.length,
     organizations: orgSummary,
   });
@@ -1418,29 +1486,12 @@ async function processMessage(request: Request): Promise<Response> {
   await upsertBatch("statuses", statuses);
   await upsertBatch("messages", patchedMessages);
 
-  // Apply edits and revokes as in-place updates keyed by the ORIGINAL message
-  // id (not the event's own id). They modify existing rows, so an UPDATE lets
-  // the content/status merge triggers run without clobbering the row's
-  // direction; if we never stored the original, the update matches no rows (you
-  // cannot edit or delete a message we do not have). Run after the upserts so an
-  // original delivered in the same webhook already exists.
-  for (
-    const { organization_id, original_message_id, text, timestamp } of edits
-  ) {
+  // After the messages, so a message delivered in the same webhook is there
+  // for its edit or delete to land on.
+  for (const change of changes) {
     await client
       .from("messages")
-      .update({ content: { text }, status: { edited: timestamp } })
-      .eq("organization_id", organization_id)
-      .eq("external_id", original_message_id)
-      .throwOnError();
-  }
-
-  for (const { organization_id, original_message_id, timestamp } of revokes) {
-    await client
-      .from("messages")
-      .update({ status: { deleted: timestamp } })
-      .eq("organization_id", organization_id)
-      .eq("external_id", original_message_id)
+      .upsert(change, { onConflict: "organization_id,external_id" })
       .throwOnError();
   }
 

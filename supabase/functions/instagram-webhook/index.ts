@@ -1296,12 +1296,11 @@ async function processMessage(request: Request): Promise<Response> {
         continue;
       }
 
-      // ---- Edit — update the original row in place (no new row).
-      // The content merge trigger replaces the `text` leaf and the `edited`
-      // status records when it changed. Prior versions are not retained yet —
-      // this is the first step toward proper edit handling. `num_edit` is
-      // intentionally dropped: it has no home on a TextPart and merging it into
-      // `content` would pollute the text object.
+      // ---- Edit — a row keyed by its message's id: it merges the new `text`
+      // into the message, or holds it until the message arrives (keep_edits),
+      // and the `edited` status records when it changed. Prior versions are
+      // not kept. `num_edit` is dropped: it has no home on a TextPart and
+      // merging it into `content` would pollute the text object.
       if (event.message_edit) {
         messages.push({
           organization_id,
@@ -1326,7 +1325,7 @@ async function processMessage(request: Request): Promise<Response> {
       if (event.message) {
         const msg = event.message;
 
-        // Deletion — update the original row in place via the status merge trigger.
+        // Deletion — a `deleted` status on its message's row, as an edit.
         if (msg.is_deleted) {
           statuses.push(
             isEcho && !isSelf
