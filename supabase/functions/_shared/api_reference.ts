@@ -90,6 +90,8 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
+**WhatsApp addresses:** a contact's address is their phone number (digits, country code first) or, when WhatsApp hides the number of a user with a username, the user ID it gives instead (a BSUID, e.g. \`US.13491208655302741918\`). \`extra\` keeps \`phone_number\`, \`bsuid\` and \`username\`. Either kind of address sends the same way.
+
 ### conversations
 | Column | Type | Notes |
 |--------|------|-------|
@@ -133,7 +135,11 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 }
 \`\`\`
 
-Types: text, file, data. Kinds vary by type (text: text/caption; file: audio/image/video/document/sticker; data: location/contacts/reaction/share/comment/post/poll/template/media_placeholder/unsupported).
+Types: text, file, data. Kinds vary by type (text: text/caption; file: audio/image/video/document/sticker; data: location/contacts/reaction/share/comment/post/poll/template/interactive/button/media_placeholder/unsupported).
+
+**Button and list replies (WhatsApp):** a contact's tap on a button or a list row arrives as \`kind: "interactive"\`, WhatsApp's object in \`data\` (\`{"type": "button_reply", "button_reply": {"id", "title"}}\` or \`{"type": "list_reply", "list_reply": {"id", "title", "description"}}\`); a tap on a template's quick-reply button as \`kind: "button"\`, \`data\` \`{"payload", "text"}\`.
+
+**Files:** a contact's file is stored when it arrives: its \`file.uri\` is \`internal://media/<path>\`. One that could not be stored arrives as \`kind: "media_placeholder"\`, \`status.errors\` saying why. Download a stored file with the same headers as any request, \`GET /storage/v1/object/authenticated/media/<path>\`, or get a link that needs none: \`POST /storage/v1/object/sign/media/<path>\` with \`{"expiresIn": 3600}\` answers \`{"signedURL": "/object/sign/media/<path>?token=…"}\`, served under \`/storage/v1\`. To send a file, upload it first, \`POST /storage/v1/object/media/organizations/<org>/attachments/<name>\` with its bytes and \`content-type\`, and send \`internal://media/organizations/<org>/attachments/<name>\` (WhatsApp also takes an https URL); a path outside the organization's folder is refused.
 
 **Comments (Instagram, TikTok):** a comment on one of the account's posts is filed in the post's publication (a conversation of type \`publication\`, its first message the post), with \`sender_address\` its author and, for a reply, \`content.re_message_id\` the comment it answers. A contact's chat is their direct conversation's messages plus their comments and the account's answers under them — three reads, merged by \`timestamp\`:
 1. \`GET /rest/v1/messages?conversation_id=eq.<direct id>\`
@@ -200,6 +206,8 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 | token | varchar | |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
+
+**Delivery:** each change to a subscribed table is POSTed to the url as \`{"entity": "<table>", "action": "insert" | "update", "data": <the row after the change>}\`, with \`authorization: Bearer <token>\` when the webhook has a token (check it on arrival). Inserts and updates are sent (\`logs\`: inserts), deletes are not; up to 3 webhooks per table and operation get each change. An update carries the whole row, and \`data.updated_at\` tells two updates of one row apart. A change is sent once, with no retry: one the endpoint misses (down, slow, an error) is not sent again. Catch up by reading the rows created since the last one seen, \`GET /rest/v1/messages?organization_id=eq.<org>&created_at=gt.<its created_at>&order=created_at\`, and a message's current status by its id.
 
 ### invitations
 | Column | Type | Notes |
