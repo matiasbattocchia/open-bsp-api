@@ -150,6 +150,8 @@ To answer a comment in public, insert a message with \`{"type": "data", "kind": 
 
 **Text limits:** an outgoing text (or caption) longer than its service sends is refused at insert — whatsapp 4096 (caption 1024), instagram 1000, tiktok 6000, slack 40000, whatsapp-web 65536 characters; a post's caption 2200. \`POST /rest/v1/rpc/text_limit\` with \`{"service": "...", "type": "text"|"file"|"post"}\` returns it. Split longer texts into several messages.
 
+**Read receipts and typing:** to show a contact their message was read, or that an answer is being typed, set it on their message: \`PATCH /rest/v1/messages?id=eq.<id>\` with \`{"status": {"read": "<now>", "typing": "<now>"}}\` (either or both; \`status\` merges into what is there). It goes out when set within the last 60 seconds: read and typing on WhatsApp (where typing also marks the message read), Instagram and WhatsApp-Web; read on TikTok; neither on Slack.
+
 ### organizations_addresses
 | Column | Type | Notes |
 |--------|------|-------|

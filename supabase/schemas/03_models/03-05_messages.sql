@@ -199,6 +199,9 @@ execute function public.local_message_to_agent();
 -- Internal comms have a second, unanswered question anyway: a read is by ONE
 -- of several members, so "the message was read" is not a fact about the
 -- conversation. See TODO.
+--
+-- A message's first read or typing has no earlier value: `is distinct from`
+-- counts null → value as a change, where `<>` yields null and never fires.
 create trigger handle_mark_as_read_to_dispatcher
 after update
 on public.messages
@@ -207,8 +210,8 @@ when (
   new.sender_address is not null
   and new.service not in ('local'::public.service, 'slack'::public.service)
   and (
-    (old.status ->> 'read') <> (new.status ->> 'read')
-    or (old.status ->> 'typing') <> (new.status ->> 'typing')
+    (old.status ->> 'read') is distinct from (new.status ->> 'read')
+    or (old.status ->> 'typing') is distinct from (new.status ->> 'typing')
   )
   and (new.status ->> 'pending') is not null
 )
