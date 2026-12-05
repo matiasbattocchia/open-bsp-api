@@ -44,6 +44,11 @@ verify_jwt = false
 import_map = "./functions/deno.json"
 entrypoint = "./functions/instagram-management/index.ts"
 
+[functions.billing]
+verify_jwt = false
+import_map = "./functions/deno.json"
+entrypoint = "./functions/billing/index.ts"
+
 [functions.tiktok-management]
 verify_jwt = false
 import_map = "./functions/deno.json"

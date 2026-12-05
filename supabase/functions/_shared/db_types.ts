@@ -438,6 +438,64 @@ export type Database = {
         }
         Relationships: []
       }
+      subscription_changes: {
+        Row: {
+          agent_id: string | null
+          amount: number
+          applied_at: string | null
+          created_at: string
+          effective_at: string
+          from_plan_id: string | null
+          id: string
+          organization_id: string
+          status: string
+          to_plan_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent_id?: string | null
+          amount?: number
+          applied_at?: string | null
+          created_at?: string
+          effective_at: string
+          from_plan_id?: string | null
+          id?: string
+          organization_id: string
+          status?: string
+          to_plan_id: string
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string | null
+          amount?: number
+          applied_at?: string | null
+          created_at?: string
+          effective_at?: string
+          from_plan_id?: string | null
+          id?: string
+          organization_id?: string
+          status?: string
+          to_plan_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "subscription_changes_from_plan_id_fkey"
+            columns: ["from_plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "subscription_changes_to_plan_id_fkey"
+            columns: ["to_plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       subscriptions: {
         Row: {
           account_id: string | null
@@ -609,6 +667,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_subscription_changes: {
+        Args: { _organization_id?: string }
+        Returns: number
+      }
       check_limit: {
         Args: {
           _amount?: number

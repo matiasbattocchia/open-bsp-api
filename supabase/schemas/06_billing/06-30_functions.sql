@@ -414,11 +414,12 @@ $$;
 -- balance product the plan includes.
 -- No tiers = no billing.
 --
--- Changing plan later (upgrades, purchases) is an app-layer concern — an edge
--- function updating billing.subscriptions and billing.ledger as service_role —
--- deliberately not a database function: the billing schema is exposed to
--- PostgREST, where any function is one default EXECUTE grant away from being a
--- signed-in user's RPC (see 06-40_grants.sql).
+-- Deciding a plan change later (who may, what it costs, whether it is paid) is
+-- the billing edge function's, as service_role, deliberately not a database
+-- function's: the billing schema is exposed to PostgREST, where any function
+-- is one default EXECUTE grant away from being a signed-in user's RPC (see
+-- 06-40_grants.sql). The database only makes the changes the edge function has
+-- written, once due (billing.apply_subscription_changes).
 create function billing.initialize_subscription() returns trigger
 language plpgsql
 security definer
@@ -490,3 +491,70 @@ begin
 end;
 $$;
 
+
+-- Makes the plan changes whose time has come (06-15): the subscription takes
+-- the new plan and its tier. An upgrade keeps a tier already above the plan's,
+-- one granted by hand; a downgrade takes the plan's own. The billing edge
+-- function calls it right after writing an upgrade, and pg_cron hourly for the
+-- downgrades due on the 1st. Harmless to whoever could call it: it only makes
+-- changes already written, once they are due.
+create function billing.apply_subscription_changes(
+  _organization_id uuid default null
+) returns integer
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _change record;
+  _tier billing.tiers%rowtype;
+  _applied integer := 0;
+begin
+  for _change in
+    select
+      c.id,
+      c.organization_id,
+      c.to_plan_id,
+      p.min_tier,
+      p.price > coalesce(f.price, 0) as is_upgrade
+    from billing.subscription_changes c
+    join billing.plans p on p.id = c.to_plan_id
+    left join billing.plans f on f.id = c.from_plan_id
+    where c.status = 'scheduled'
+      and c.effective_at <= now()
+      and (_organization_id is null or c.organization_id = _organization_id)
+    order by c.effective_at
+    for update of c skip locked
+  loop
+    select t.* into _tier
+    from billing.tiers t
+    where t.active = true
+      and t.level >= _change.min_tier
+    order by t.level asc
+    limit 1;
+
+    if not found then
+      raise exception 'No active tier found for plan %', _change.to_plan_id;
+    end if;
+
+    update billing.subscriptions s
+    set plan_id = _change.to_plan_id,
+        tier_id = case
+          when _change.is_upgrade and (
+            select t.level from billing.tiers t where t.id = s.tier_id
+          ) > _tier.level then s.tier_id
+          else _tier.id
+        end
+    where s.organization_id = _change.organization_id;
+
+    update billing.subscription_changes
+    set status = 'applied',
+        applied_at = now()
+    where id = _change.id;
+
+    _applied := _applied + 1;
+  end loop;
+
+  return _applied;
+end;
+$$;

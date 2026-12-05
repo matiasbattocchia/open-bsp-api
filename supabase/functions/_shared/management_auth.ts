@@ -5,9 +5,10 @@
 import type { Context } from "@hono/hono";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import type { User } from "@supabase/supabase-js";
-import type { createClient } from "./supabase.ts";
+import { createApiClient, createClient } from "./supabase.ts";
 import type { ApiKeyRow } from "./types/database_types.ts";
 import type { Database } from "./db_types.ts";
+import * as log from "./logger.ts";
 
 type Service = Database["public"]["Enums"]["service"];
 type Role = Database["public"]["Enums"]["role"];
@@ -31,6 +32,51 @@ type Middleware = (
   c: Context<ManagementEnv>,
   next: () => Promise<void>,
 ) => Promise<void>;
+
+/**
+ * Who is calling: a signed-in user (a JWT) or an API key, set on the context
+ * with a client acting as them, for the role gates below.
+ */
+export const authenticate: Middleware = async (c, next) => {
+  const token = c.req.header("Authorization")?.replace("Bearer ", "");
+
+  if (!token) {
+    throw new HTTPException(401, { message: "Missing authorization token" });
+  }
+
+  c.set("token", token);
+
+  if (token.startsWith("eyJ")) {
+    const client = createClient(c.req.raw);
+    const { data: { user }, error } = await client.auth.getUser();
+
+    if (error || !user) {
+      log.error("Invalid JWT", error);
+      throw new HTTPException(401, { message: "Invalid JWT", cause: error });
+    }
+
+    c.set("user", user);
+    c.set("supabase", client);
+    await next();
+    return;
+  }
+
+  const client = createApiClient(c.req.raw);
+  const { data: apiKey, error } = await client
+    .from("api_keys")
+    .select()
+    .eq("key", token)
+    .maybeSingle();
+
+  if (error || !apiKey) {
+    log.error("Invalid API key", error);
+    throw new HTTPException(401, { message: "Invalid API key", cause: error });
+  }
+
+  c.set("apiKey", apiKey);
+  c.set("supabase", client);
+  await next();
+};
 
 /**
  * The organization the request is about: the query string when present

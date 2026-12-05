@@ -392,8 +392,16 @@ Messages count both ways: sent and received, on any channel, including those
 sent from the phone or a linked device. On Free, once the month's messages run
 out, sending stops until the next month; received messages keep arriving.
 
-There are no online payments yet: to change plans, or for higher limits or a
-special feature, [get in touch](#community).
+Plans run by calendar month (UTC). An upgrade takes effect at once: it costs the
+price difference for the days left in the month, and that month's included
+messages are blended, each plan's counted for the days it was in force. A
+downgrade takes effect on the 1st, when the month's counts start over. An owner
+can downgrade, or cancel a downgrade, in Settings → Plans or with
+`POST /functions/v1/billing/plan` (`organization_id`, `plan_id`; the current
+plan cancels a downgrade).
+
+There are no online payments yet: to upgrade, or for higher limits or a special
+feature, [get in touch](#community).
 
 AI Credits apply only when agents use the built-in LLM gateway. Configuring an
 agent with your own provider API key (`AgentExtra.api_key`) bypasses credit

@@ -156,3 +156,16 @@ using (
     select public.get_authorized_orgs('owner')
   )
 );
+
+-- A plan change carries what it charges, so it reads like the invoices.
+alter table billing.subscription_changes enable row level security;
+
+create policy "owners can read their org subscription changes"
+on billing.subscription_changes
+for select
+to authenticated, anon
+using (
+  organization_id in (
+    select public.get_authorized_orgs('owner')
+  )
+);
