@@ -27,7 +27,7 @@ Almost every table is readable through PostgREST + RLS:
 | messages                | Yes                         | member      |
 | agents                  | Yes                         | member      |
 | api_keys                | Yes                         | owner       |
-| webhooks                | Yes                         | admin       |
+| webhooks                | Yes                         | owner       |
 | quick_replies           | Yes                         | member      |
 | storage.objects         | Yes (Storage API for files) | member      |
 | onboarding_tokens       | No (JWT only)               | —           |

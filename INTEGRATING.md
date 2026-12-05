@@ -51,8 +51,8 @@ Your organization is created on first sign-in.
 
 Dashboard → **Settings → API Keys → New**. Pick a role:
 
-- **owner** — full access, including minting onboarding links.
-- **admin** — manage templates, contacts, webhooks, send messages.
+- **owner** — full access, including webhooks and minting onboarding links.
+- **admin** — manage templates and contacts, send messages.
 - **member** — read + send.
 
 Copy the key. It's scoped to this one organization and carries that role.
@@ -75,11 +75,12 @@ curl 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/logs?select=level,categor
 ## 4. (Optional) Register webhooks instead of polling
 
 So your app is _pushed_ events. Dashboard → **Settings → Webhooks → New**, or
-via REST:
+via REST with an **owner** API key (a webhook receives the organization's
+traffic, so an admin or member key is refused):
 
 ```bash
 curl -X POST 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/webhooks' \
-  -H 'apikey: <PUBLISHABLE_KEY>' -H 'api-key: <OPENBSP_API_KEY>' \
+  -H 'apikey: <PUBLISHABLE_KEY>' -H 'api-key: <OWNER_OPENBSP_API_KEY>' \
   -H 'Content-Type: application/json' \
   -d '{
     "table_name": "organizations_addresses",
