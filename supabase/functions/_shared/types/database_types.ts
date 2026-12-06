@@ -21,6 +21,7 @@ import type {
   OrganizationExtra,
   VaultKeys,
   VaultWrite,
+  WebhookVault,
 } from "./extra_types.ts";
 
 export type { Json, Tables };
@@ -57,6 +58,20 @@ export type Database = MergeDeep<
           Update: {
             extra?: OrganizationAddressExtra;
             vault?: VaultWrite<OrganizationAddressVault> | null;
+          };
+        };
+        webhooks: {
+          Row: {
+            vault: VaultKeys<WebhookVault> | null;
+            // Only when selected: `select("*, decrypted_vault")`.
+            decrypted_vault: WebhookVault | null;
+          };
+          // Clients write the token; the signing secrets are OpenBSP's.
+          Insert: {
+            vault?: VaultWrite<Pick<WebhookVault, "token">> | null;
+          };
+          Update: {
+            vault?: VaultWrite<Pick<WebhookVault, "token">> | null;
           };
         };
         conversations: {

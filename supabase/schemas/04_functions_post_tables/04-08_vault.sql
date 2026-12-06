@@ -31,3 +31,21 @@ as $$
       )
     );
 $$;
+
+-- A webhook's secrets: the functions' and its organization's owners', who
+-- alone read webhooks.
+create function public.decrypted_vault(public.webhooks) returns jsonb
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  select s.decrypted_secret::jsonb
+  from public.webhooks w
+  join vault.decrypted_secrets s on s.id = w.vault_id
+  where w.id = $1.id
+    and (
+      (select auth.role()) = 'service_role'
+      or w.organization_id in (select public.get_authorized_orgs('owner'))
+    );
+$$;

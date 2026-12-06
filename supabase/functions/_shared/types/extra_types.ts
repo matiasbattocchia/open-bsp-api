@@ -198,6 +198,14 @@ export type VaultWrite<T> = { [K in keyof T]?: T[K] | null | true };
 // credentials, kept in Supabase Vault (see store_vault). The column itself
 // says `true` for each key held. Written like extra: a key written null is
 // removed, and null for the whole column removes both.
+// webhooks.decrypted_vault: the owner's token, and the signing secrets
+// OpenBSP makes.
+export type WebhookVault = {
+  token?: string;
+  signing_secret?: string;
+  previous_signing_secret?: string;
+};
+
 export type OrganizationAddressVault = {
   // WhatsApp: the Meta system-user token (absent: ours, the fallback).
   // Instagram: the account's long-lived token (60 days). TikTok: 24 hours.

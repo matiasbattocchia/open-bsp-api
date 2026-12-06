@@ -1420,8 +1420,11 @@ export type Database = {
           token: string | null
           updated_at: string
           url: string
+          vault: Json | null
+          vault_id: string | null
+          decrypted_vault: Json | null
         }
-        ComputedFields: never
+        ComputedFields: "decrypted_vault"
         Insert: {
           created_at?: string
           failing_since?: string | null
@@ -1440,6 +1443,8 @@ export type Database = {
           token?: string | null
           updated_at?: string
           url: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Update: {
           created_at?: string
@@ -1459,6 +1464,8 @@ export type Database = {
           token?: string | null
           updated_at?: string
           url?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Relationships: [
           {
@@ -1541,14 +1548,21 @@ export type Database = {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean
       }
-      decrypted_vault: {
-        Args: {
-          "": Database["public"]["Tables"]["organizations_addresses"]["Row"]
-        }
-        Returns: {
-          error: true
-        } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
-      }
+      decrypted_vault:
+        | {
+            Args: {
+              "": Database["public"]["Tables"]["organizations_addresses"]["Row"]
+            }
+            Returns: {
+              error: true
+            } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+          }
+        | {
+            Args: { "": Database["public"]["Tables"]["webhooks"]["Row"] }
+            Returns: {
+              error: true
+            } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+          }
       deliver_webhooks: { Args: Record<PropertyKey, never>; Returns: undefined }
       fill_template_text: {
         Args: { _part: string; _template: string; _text: string; _values: Json }

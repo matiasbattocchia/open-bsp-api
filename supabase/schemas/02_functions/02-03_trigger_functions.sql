@@ -936,23 +936,63 @@ begin
 end;
 $$;
 
--- The signing secret is OpenBSP's to make: generated at insert, replaced by
--- rotate_webhook_secret. A client's write leaves it as it was.
+-- The signing secret is OpenBSP's to make: generated into the vault at
+-- insert (and copied to its column), replaced by rotate_webhook_secret. A
+-- client's write leaves it as it was, in the vault and in the columns; a
+-- client's null for the whole vault removes only the token.
 create function public.keep_webhook_signing_secret() returns trigger
 language plpgsql
 set search_path = ''
 as $$
+declare
+  _client boolean := current_user in ('anon', 'authenticated');
+  _secret text;
 begin
-  if current_user in ('anon', 'authenticated') then
-    if tg_op = 'INSERT' then
-      new.signing_secret := 'whsec_' || encode(extensions.gen_random_bytes(32), 'base64');
-      new.previous_signing_secret := null;
-      new.signing_secret_rotated_at := null;
-    else
+  if _client then
+    if tg_op = 'INSERT' or new.vault is distinct from old.vault then
+      new.vault := coalesce(
+        new.vault,
+        case when tg_op = 'UPDATE' then '{"token": null}'::jsonb end
+      ) - 'signing_secret' - 'previous_signing_secret';
+    end if;
+
+    if tg_op = 'UPDATE' then
       new.signing_secret := old.signing_secret;
       new.previous_signing_secret := old.previous_signing_secret;
       new.signing_secret_rotated_at := old.signing_secret_rotated_at;
     end if;
+  end if;
+
+  if tg_op = 'INSERT'
+    and (_client or not coalesce(new.vault ? 'signing_secret', false))
+  then
+    _secret := 'whsec_' || encode(extensions.gen_random_bytes(32), 'base64');
+    new.vault := coalesce(new.vault, '{}')
+      || jsonb_build_object('signing_secret', _secret);
+    new.signing_secret := _secret;
+    new.previous_signing_secret := null;
+    new.signing_secret_rotated_at := null;
+  end if;
+
+  return new;
+end;
+$$;
+
+-- A webhook's token is kept in its vault, and copied to the `token` column
+-- for clients that read it there. A write to either sets both: the vault's
+-- when both are written.
+create function public.mirror_webhook_token() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if jsonb_typeof(new.vault -> 'token') in ('string', 'null') then
+    new.token := new.vault ->> 'token';
+  elsif new.token is distinct from (
+    case when tg_op = 'UPDATE' then old.token end
+  ) then
+    new.vault := coalesce(new.vault, '{}')
+      || jsonb_build_object('token', new.token);
   end if;
 
   return new;
