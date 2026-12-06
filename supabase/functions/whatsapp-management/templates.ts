@@ -16,6 +16,11 @@ import { ContentfulStatusCode } from "jsr:@hono/hono/utils/http-status";
 
 const API_VERSION = "v24.0";
 
+/**
+ * The account's WABA and token. The caller's client says whether they may use
+ * the account; the token, which decrypted_vault answers to owners alone, is
+ * read with the service role once they may.
+ */
 async function getBusinessCredentials(
   client: SupabaseClient<Database>,
   organization_id: string,
@@ -23,10 +28,9 @@ async function getBusinessCredentials(
 ): Promise<{ waba_id: string; access_token: string }> {
   const { data, error } = await client
     .from("organizations_addresses")
-    .select(
-      "status, issue, extra->>waba_id, access_token:decrypted_vault->>access_token",
-    )
+    .select("status, issue, extra->>waba_id")
     .eq("organization_id", organization_id)
+    .eq("service", "whatsapp")
     .eq("address", organization_address)
     .single();
 
@@ -47,7 +51,22 @@ async function getBusinessCredentials(
     });
   }
 
-  return data;
+  const { data: vault } = await createUnsecureClient()
+    .from("organizations_addresses")
+    .select("access_token:decrypted_vault->>access_token")
+    .eq("organization_id", organization_id)
+    .eq("service", "whatsapp")
+    .eq("address", organization_address)
+    .single()
+    .throwOnError();
+
+  if (!vault.access_token) {
+    throw new HTTPException(409, {
+      message: "The WhatsApp account has no access token",
+    });
+  }
+
+  return { waba_id: data.waba_id, access_token: vault.access_token };
 }
 
 // The organization's copy follows each change; best-effort, since the change
