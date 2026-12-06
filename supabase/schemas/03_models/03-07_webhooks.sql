@@ -23,13 +23,10 @@ create table public.webhooks (
   --   without missing deliveries.
   vault jsonb,
   vault_id uuid,
-  -- Copies of the vault's, for clients that read them here. Writing `token`
-  -- sets the vault's (mirror_webhook_token).
+  -- Deprecated, to be removed on 2027-01-06: a copy of the vault's token,
+  -- for clients written before the vault. Writing it sets the vault's
+  -- (mirror_webhook_token).
   token character varying,
-  signing_secret text default (
-    'whsec_' || encode(extensions.gen_random_bytes(32), 'base64')
-  ) not null,
-  previous_signing_secret text,
   signing_secret_rotated_at timestamp with time zone,
   -- Set by an owner to stop the deliveries, or by the deliverer when the
   -- endpoint says it is gone (410) or has failed every delivery for 3 days.

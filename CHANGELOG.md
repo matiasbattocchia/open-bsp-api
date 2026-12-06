@@ -38,3 +38,5 @@
   arrive more than once: drop an `id` already seen. A row's changes still
   waiting arrive as one delivery of its latest state.
 - A webhook's url must be https (http only to localhost).
+- `webhooks.token` is deprecated and will be removed on 2027-01-06: write the
+  token in `vault` (`{"token": "..."}`), read it from `decrypted_vault`.

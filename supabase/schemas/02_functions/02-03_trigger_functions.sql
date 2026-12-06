@@ -937,9 +937,8 @@ end;
 $$;
 
 -- The signing secret is OpenBSP's to make: generated into the vault at
--- insert (and copied to its column), replaced by rotate_webhook_secret. A
--- client's write leaves it as it was, in the vault and in the columns; a
--- client's null for the whole vault removes only the token.
+-- insert, replaced by rotate_webhook_secret. A client's write leaves it as it
+-- was; a client's null for the whole vault removes only the token.
 create function public.keep_webhook_signing_secret() returns trigger
 language plpgsql
 set search_path = ''
@@ -957,8 +956,6 @@ begin
     end if;
 
     if tg_op = 'UPDATE' then
-      new.signing_secret := old.signing_secret;
-      new.previous_signing_secret := old.previous_signing_secret;
       new.signing_secret_rotated_at := old.signing_secret_rotated_at;
     end if;
   end if;
@@ -969,8 +966,6 @@ begin
     _secret := 'whsec_' || encode(extensions.gen_random_bytes(32), 'base64');
     new.vault := coalesce(new.vault, '{}')
       || jsonb_build_object('signing_secret', _secret);
-    new.signing_secret := _secret;
-    new.previous_signing_secret := null;
     new.signing_secret_rotated_at := null;
   end if;
 
@@ -978,9 +973,9 @@ begin
 end;
 $$;
 
--- A webhook's token is kept in its vault, and copied to the `token` column
--- for clients that read it there. A write to either sets both: the vault's
--- when both are written.
+-- A webhook's token is kept in its vault, and copied to the deprecated `token`
+-- column for clients that read it there. A write to either sets both: the
+-- vault's when both are written.
 create function public.mirror_webhook_token() returns trigger
 language plpgsql
 set search_path = ''

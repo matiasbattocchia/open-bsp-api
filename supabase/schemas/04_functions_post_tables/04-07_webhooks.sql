@@ -240,8 +240,7 @@ $$;
 -- A new signing secret for a webhook of an organization the caller owns,
 -- returned. The old one keeps signing beside it for 24 hours (the deliverer
 -- signs with both), so the endpoint can switch without missing deliveries.
--- Both are written to the vault and copied to their columns. Security
--- definer, since a client's write to the secret is ignored
+-- Security definer, since a client's write to the secret is ignored
 -- (keep_webhook_signing_secret); the owner check is here.
 create function public.rotate_webhook_secret(webhook_id uuid) returns text
 language plpgsql
@@ -262,8 +261,6 @@ begin
         where s.id = w.vault_id
       )
     ),
-    previous_signing_secret = w.signing_secret,
-    signing_secret = _secret,
     signing_secret_rotated_at = now()
   where w.id = rotate_webhook_secret.webhook_id
     and w.organization_id in (select public.get_authorized_orgs('owner'))

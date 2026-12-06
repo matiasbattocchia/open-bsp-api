@@ -1412,8 +1412,6 @@ export type Database = {
           operations: Database["public"]["Enums"]["webhook_operation"][]
           organization_id: string
           paused_at: string | null
-          previous_signing_secret: string | null
-          signing_secret: string
           signing_secret_rotated_at: string | null
           table_name: Database["public"]["Enums"]["webhook_table"] | null
           tables: Database["public"]["Enums"]["webhook_table"][]
@@ -1435,8 +1433,6 @@ export type Database = {
           operations: Database["public"]["Enums"]["webhook_operation"][]
           organization_id: string
           paused_at?: string | null
-          previous_signing_secret?: string | null
-          signing_secret?: string
           signing_secret_rotated_at?: string | null
           table_name?: Database["public"]["Enums"]["webhook_table"] | null
           tables: Database["public"]["Enums"]["webhook_table"][]
@@ -1456,8 +1452,6 @@ export type Database = {
           operations?: Database["public"]["Enums"]["webhook_operation"][]
           organization_id?: string
           paused_at?: string | null
-          previous_signing_secret?: string | null
-          signing_secret?: string
           signing_secret_rotated_at?: string | null
           table_name?: Database["public"]["Enums"]["webhook_table"] | null
           tables?: Database["public"]["Enums"]["webhook_table"][]

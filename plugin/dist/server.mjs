@@ -317,10 +317,8 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 | operations | webhook_operation[] | insert, update; for every table listed (logs: inserts) |
 | url | varchar | https (http only to localhost) |
 | vault | jsonb | its secrets, kept encrypted: write the token, \`{"token": "<token>"}\` (null removes it), sent as \`authorization: Bearer <token>\`; reads \`true\` for each one held |
-| decrypted_vault | jsonb | not in \`*\`, select it: \`select=*,decrypted_vault\`. \`token\`; \`signing_secret\`, \`whsec_\u2026\`, which signs every delivery (see Signing), generated at insert and replaced by \`rotate_webhook_secret\`; \`previous_signing_secret\`, the one before the last rotation, still signing for 24 hours |
-| token | varchar | deprecated: write \`vault\`, read \`decrypted_vault\` |
-| signing_secret | text | deprecated, to be removed: read \`decrypted_vault\` |
-| previous_signing_secret | text | deprecated, to be removed: read \`decrypted_vault\` |
+| decrypted_vault | jsonb | not in \`*\`, select it: \`select=*,decrypted_vault\` (a write's return takes it beside named columns, not \`*\`: \`select=id,decrypted_vault\`). \`token\`; \`signing_secret\`, \`whsec_\u2026\`, which signs every delivery (see Signing), generated at insert and replaced by \`rotate_webhook_secret\`; \`previous_signing_secret\`, the one before the last rotation, still signing for 24 hours |
+| token | varchar | deprecated, removed on 2027-01-06: write \`vault\`, read \`decrypted_vault\` |
 | signing_secret_rotated_at | timestamptz | read-only |
 | paused_at | timestamptz | set it to pause the deliveries, clear it to resume; set by OpenBSP when the endpoint is gone (410) or failed every delivery for 3 days |
 | last_delivered_at | timestamptz | read-only |
