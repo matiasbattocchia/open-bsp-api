@@ -1034,9 +1034,11 @@ $$;
 -- dispatcher. `local` has no service to send to (deliver_local_message).
 --
 -- Per statement, so a bulk insert queues in one go. An account holds up to
--- 100,000 waiting sends: a statement that leaves more is refused whole (429,
--- PostgREST's PT429), unless all it brings that account are answers to a
--- contact who is writing (engaged), which are never refused.
+-- 100,000 waiting sends at a priority or above: a statement that leaves more
+-- is refused whole (429, PostgREST's PT429). Each row counts what waits at
+-- its priority or ahead of it, so a campaign's templates (bulk) never refuse
+-- a person's message (normal), and answers to a contact who is writing
+-- (engaged) are never refused.
 create function public.queue_dispatches() returns trigger
 language plpgsql
 security definer
@@ -1075,7 +1077,11 @@ begin
   select a.service, a.organization_address, oa.extra
   into _full
   from (
-    select distinct q.organization_id, q.service, q.organization_address
+    select distinct
+      q.organization_id,
+      q.service,
+      q.organization_address,
+      q.priority
     from changed_rows n
     join public.dispatch_queue q on q.message_id = n.id
     where q.priority <> 'engaged'
@@ -1092,6 +1098,7 @@ begin
       where w.organization_id = a.organization_id
         and w.service = a.service
         and w.organization_address = a.organization_address
+        and w.priority <= a.priority
       limit _limit + 1
     ) waiting
   ) > _limit
