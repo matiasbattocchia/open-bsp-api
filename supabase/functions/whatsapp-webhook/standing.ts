@@ -459,7 +459,7 @@ export async function recordAccountAlert(
   }
 
   const { alert_type, alert_severity, alert_status, alert_description } =
-    value.alert_info;
+    value.alert_info ?? value;
 
   await keep(client, {
     waba_id,

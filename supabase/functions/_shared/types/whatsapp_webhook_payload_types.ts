@@ -360,18 +360,27 @@ export type WebhookSecurityValue = {
   requester?: string; // Meta Business Suite user, on a reset request
 };
 
-// Value type for account_alerts webhooks: the portfolio's messaging limit, a
-// number's Official Business Account status or its profile picture.
-export type WebhookAccountAlertsValue = {
-  entity_type: "BUSINESS" | "PHONE_NUMBER" | "CURRENT_STATUS_ID";
-  entity_id: string; // The business portfolio, or the phone number id
-  alert_info: {
-    alert_severity: "CRITICAL" | "WARNING" | "INFORMATIONAL";
-    alert_status: "ACTIVE" | "NONE";
-    alert_type: string; // OBA_APPROVED, PROFILE_PICTURE_LOST...
-    alert_description?: string;
-  };
+// An account alert's own fields.
+export type WebhookAccountAlertInfo = {
+  alert_severity: "CRITICAL" | "WARNING" | "INFORMATIONAL";
+  alert_status: "ACTIVE" | "NONE";
+  alert_type: string; // OBA_APPROVED, PROFILE_PICTURE_LOST...
+  alert_description?: string;
 };
+
+// Value type for account_alerts webhooks: the portfolio's messaging limit, a
+// number's Official Business Account status or its profile picture. Meta's
+// reference nests the alert's fields in alert_info; its webhooks send them
+// beside entity_id.
+export type WebhookAccountAlertsValue =
+  & {
+    entity_type: "BUSINESS" | "PHONE_NUMBER" | "CURRENT_STATUS_ID";
+    entity_id: string; // The business portfolio, or the phone number id
+  }
+  & (
+    | { alert_info: WebhookAccountAlertInfo }
+    | (WebhookAccountAlertInfo & { alert_info?: undefined })
+  );
 
 // Value type for account_review_update webhooks: Meta reviewed the WABA.
 export type WebhookAccountReviewValue = {
