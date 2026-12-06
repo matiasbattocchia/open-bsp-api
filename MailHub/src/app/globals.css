@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --background: #f6f7fb;
+  --surface: #ffffff;
+  --surface-border: #e2e6ef;
+  --brand: #254edb;
+  --brand-hover: #1d3fb8;
+  --brand-tint: #eaf0ff;
+  --foreground: #09090b;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #10121a;
+  --surface: #171a24;
+  --surface-border: #2b3040;
+  --brand: #365eea;
+  --brand-hover: #2c51d4;
+  --brand-tint: #222d4b;
+  --foreground: #fafafa;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@layer base {
+  :where(a, button, [tabindex]):focus-visible {
+    outline: 2px solid #6688ff;
+    outline-offset: 3px;
+  }
+}
+
+.auth-canvas {
+  background: radial-gradient(ellipse at 50% 0%, var(--brand-tint), transparent 60%), var(--background);
+}
+
+code, pre {
+  font-family: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}

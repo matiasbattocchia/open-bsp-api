@@ -1,0 +1,235 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model SmtpAccount {
+  id                String        @id @default(cuid())
+  name              String
+  provider          String        @default("custom") // gmail | google_workspace | outlook | custom
+  email             String
+  host              String
+  port              Int           @default(587)
+  username          String
+  encryptedPassword String
+  senderName        String
+  senderEmail       String
+  secure            Boolean       @default(false) // true for port 465 SSL
+  requireTls        Boolean       @default(true)  // true for STARTTLS on port 587
+  isDefault         Boolean       @default(false)
+  isActive          Boolean       @default(true)
+  isFromEnv         Boolean       @default(false)
+  status            String        @default("untested") // untested | connected | error
+  lastTestedAt      DateTime?
+  lastError         String?
+  dailyLimit        Int           @default(500)
+  fallbackAccountId String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  applications      Application[]
+  emailLogs         EmailLog[]
+}
+
+model Application {
+  id            String        @id @default(cuid())
+  name          String
+  websiteUrl    String
+  description   String?
+  smtpAccountId     String?
+  smtpAccount       SmtpAccount?                @relation(fields: [smtpAccountId], references: [id], onDelete: SetNull)
+  dailyLimit        Int                         @default(1000)
+  dailyDiscordLimit Int                         @default(1000)
+  rateLimitPerMin   Int                         @default(60)
+  isActive          Boolean                     @default(true)
+  createdAt         DateTime                    @default(now())
+  updatedAt         DateTime                    @updatedAt
+
+  apiKeys           ApiKey[]
+  emailLogs         EmailLog[]
+  activityLogs      ActivityLog[]
+  discordWebhooks   ApplicationDiscordWebhook[]
+  discordLogs       DiscordLog[]
+}
+
+model ApiKey {
+  id            String        @id @default(cuid())
+  applicationId String
+  application   Application   @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  name          String
+  keyHash       String        @unique
+  keyPrefix     String
+  last4         String
+  permissions   String        @default("[\"mail:send\",\"mail:read\",\"templates:read\"]")
+  expiresAt     DateTime?
+  lastUsedAt    DateTime?
+  revokedAt     DateTime?
+  createdAt     DateTime      @default(now())
+
+  emailLogs     EmailLog[]
+  activityLogs  ActivityLog[]
+  discordLogs   DiscordLog[]
+}
+
+model EmailTemplate {
+  id          String     @id @default(cuid())
+  name        String
+  slug        String     @unique
+  category    String     @default("custom") // verification | password_reset | welcome | notification | custom
+  description String?
+  subject     String
+  htmlContent String
+  textContent String?
+  variables   String     @default("[]") // JSON array of variable names
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  emailLogs   EmailLog[]
+}
+
+model EmailLog {
+  id              String         @id @default(cuid())
+  applicationId   String?
+  application     Application?   @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  apiKeyId        String?
+  apiKey          ApiKey?        @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  smtpAccountId   String?
+  smtpAccount     SmtpAccount?   @relation(fields: [smtpAccountId], references: [id], onDelete: SetNull)
+  templateId      String?
+  template        EmailTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
+
+  idempotencyKey  String?        @unique
+  fromEmail       String
+  fromName        String?
+  toEmails        String         // JSON array of strings
+  ccEmails        String?        // JSON array of strings
+  bccEmails       String?        // JSON array of strings
+  replyTo         String?
+  subject         String
+  htmlContent     String?
+  textContent     String?
+  attachmentsJson String?        // JSON array for queued/retrying jobs
+
+  status          String         @default("queued") // queued | processing | accepted | failed | retrying | cancelled
+  smtpAccepted    Boolean        @default(false)
+  smtpMessageId   String?
+  smtpResponse    String?
+  errorMessage    String?
+
+  scheduledAt     DateTime?
+  sentAt          DateTime?
+  retryCount      Int            @default(0)
+  maxRetries      Int            @default(3)
+  nextRetryAt     DateTime?
+  lockedAt        DateTime?
+  durationMs      Int?
+
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([status, scheduledAt])
+  @@index([status, nextRetryAt])
+  @@index([applicationId, createdAt])
+  @@index([createdAt])
+}
+
+model ActivityLog {
+  id            String       @id @default(cuid())
+  applicationId String?
+  application   Application? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  apiKeyId      String?
+  apiKey        ApiKey?      @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  endpoint      String
+  method        String
+  statusCode    Int
+  durationMs    Int
+  ipAddress     String?
+  errorMessage  String?
+  emailLogId    String?
+  createdAt     DateTime     @default(now())
+
+  @@index([createdAt])
+  @@index([applicationId, createdAt])
+}
+
+model BlockedRecipient {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  reason    String?
+  createdAt DateTime @default(now())
+}
+
+model DiscordWebhook {
+  id               String                      @id @default(cuid())
+  webhookId        String                      @unique
+  name             String
+  encryptedUrl     String
+  urlHint          String
+  description      String?
+  defaultUsername  String?
+  defaultAvatarUrl String?
+  isActive         Boolean                     @default(true)
+  totalSent        Int                         @default(0)
+  lastUsedAt       DateTime?
+  createdAt        DateTime                    @default(now())
+  updatedAt        DateTime                    @updatedAt
+
+  applications     ApplicationDiscordWebhook[]
+  logs             DiscordLog[]
+}
+
+model ApplicationDiscordWebhook {
+  applicationId    String
+  discordWebhookId String
+  application      Application    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  discordWebhook   DiscordWebhook @relation(fields: [discordWebhookId], references: [id], onDelete: Cascade)
+
+  @@id([applicationId, discordWebhookId])
+}
+
+model DiscordTemplate {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  content     String?
+  username    String?
+  avatarUrl   String?
+  embedsJson  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model DiscordLog {
+  id               String          @id @default(cuid())
+  messageId        String          @unique
+  discordMessageId String?
+  applicationId    String?
+  application      Application?    @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+  apiKeyId         String?
+  apiKey           ApiKey?         @relation(fields: [apiKeyId], references: [id], onDelete: SetNull)
+  discordWebhookId String?
+  discordWebhook   DiscordWebhook? @relation(fields: [discordWebhookId], references: [id], onDelete: SetNull)
+  idempotencyKey   String?         @unique
+  content          String?
+  username         String?
+  embedsJson       String?
+  status           String          @default("sent") // sent | failed | rate_limited
+  statusCode       Int?
+  durationMs       Int?
+  errorMessage     String?
+  createdAt        DateTime        @default(now())
+
+  @@index([createdAt])
+  @@index([applicationId, createdAt])
+  @@index([discordWebhookId, createdAt])
+}
+
+model SystemSetting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}

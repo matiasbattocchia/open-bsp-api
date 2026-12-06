@@ -1,0 +1,17 @@
+services:
+  Mailhub:
+    build: .
+    container_name: Mailhub
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=file:/app/data/Mailhub.db
+      - NODE_ENV=production
+    volumes:
+      - Mailhub_data:/app/data
+
+volumes:
+  Mailhub_data:
