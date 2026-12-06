@@ -4,7 +4,7 @@ create table public.organizations_addresses (
   address text not null,
   -- Owner of a personal account (e.g. a member's Slack identity). null =
   -- ownerless: for customer-facing services that means org-wide (the shared
-  -- inbox); for intra-org services (slack) nothing is ever org-wide — the
+  -- inbox); for intra-org services (slack) nothing is ever org-wide - the
   -- ownerless workspace anchor's conversations are visible to their
   -- members only (see is_conversation_visible). The FK to agents is declared
   -- in 03-04_agents.sql because agents is created after this table.
@@ -19,7 +19,7 @@ create table public.organizations_addresses (
   -- What the service broke, when it was the service and not a member: the UI
   -- warns, and whoever can reconnect the account gets an email. null while
   -- the account works, and after a member disconnects it themselves.
-  -- { reason, until?: ISO, detail?: text } — reason is one of:
+  -- { reason, until?: ISO, detail?: text } - reason is one of:
   --   logged_out  WhatsApp unlinked the device (WhatsApp Web)
   --   banned      the number or account was barred; a ban that says when it
   --               lifts carries `until`

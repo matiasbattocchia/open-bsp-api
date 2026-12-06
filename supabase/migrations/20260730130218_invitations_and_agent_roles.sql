@@ -110,14 +110,14 @@ begin
 
   -- Revive a former member rather than mint a second agent: the agent id is
   -- named by message authorship and by the ADDRESS of every local direct and
-  -- multiple they were in, so a new id would strand both — the old DM would
+  -- multiple they were in, so a new id would strand both - the old DM would
   -- have no live participant and a new one would appear beside it. This is
   -- also why the unique index on (organization_id, user_id) is total rather
   -- than partial on deleted_at: it has to see the marked row to conflict with
   -- it.
   --
   -- SECURITY DEFINER carries this past preserve_agent_deletion, which pins
-  -- deleted_at for every role but the owner's — clearing it is exactly the
+  -- deleted_at for every role but the owner's - clearing it is exactly the
   -- privilege being exercised here, and only here.
   insert into public.agents (organization_id, user_id, name, role)
   values (
@@ -368,7 +368,7 @@ begin
   if old.role = 'owner' then
     -- No invitation clause any more: an agents row IS a member now, so there
     -- is no such thing as an owner who has not replied yet. `user_id is not
-    -- null` stands in for the old `ai = false` — an owner is a person.
+    -- null` stands in for the old `ai = false` - an owner is a person.
     select count(*) into owner_count
     from public.agents
     where organization_id = old.organization_id
@@ -517,7 +517,7 @@ CREATE TRIGGER prevent_owner_user_deletion BEFORE DELETE ON auth.users FOR EACH 
 alter table public.agents disable trigger user;
 
 -- Only the three enum values are roles. The same key holds a persona on AI
--- agents — "presupuestador metalúrgico", "Recopiladora de datos" — which is
+-- agents - "presupuestador metalúrgico", "Recopiladora de datos" - which is
 -- not an access level and must not become one; those rows keep the column
 -- default and their extra untouched.
 update public.agents
@@ -550,7 +550,7 @@ on conflict do nothing;
 -- no longer excludes unaccepted invitations, so leaving the row behind would
 -- silently admit someone who never replied.
 --
--- Accepted ones stay — those are members.
+-- Accepted ones stay - those are members.
 delete from public.agents
 where extra->'invitation'->>'status' = 'pending';
 

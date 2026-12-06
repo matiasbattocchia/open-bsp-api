@@ -55,8 +55,8 @@ type IgProfile = {
   username?: string;
   // The User Profile API exposes the picture as `profile_pic`. Note that
   // `profile_picture_url` and `biography` are NOT valid fields on a messaging
-  // participant (Instagram User) node — they only exist on the business's own
-  // account — so requesting them makes the whole fetch fail with (#100).
+  // participant (Instagram User) node - they only exist on the business's own
+  // account - so requesting them makes the whole fetch fail with (#100).
   profile_pic?: string;
 };
 
@@ -298,7 +298,7 @@ async function validateWebhookSignature(
 
 /**
  * Downloads an Instagram media URL and uploads it to internal storage.
- * Instagram attachment URLs are short-lived public CDN URLs — no Bearer
+ * Instagram attachment URLs are short-lived public CDN URLs - no Bearer
  * token needed (unlike WhatsApp's two-step download flow).
  */
 type FileToStore = Extract<Part, { type: "file" }>;
@@ -320,7 +320,7 @@ async function storeFile(
   const filename = part.file.name;
 
   // Fetch part 1: Instagram delivers a short-lived public CDN URL directly in
-  // the webhook attachment payload — no metadata round-trip is needed (unlike
+  // the webhook attachment payload - no metadata round-trip is needed (unlike
   // WhatsApp, which gives a media id that must first be resolved to a URL).
 
   log.info("Downloading IG media", { url });
@@ -440,7 +440,7 @@ async function downloadMediaItem({
  * Fetches the IG contact's profile fields via Graph API (Instagram API with
  * Instagram Login). Returns no profile on failure; the caller still records a
  * `name_fetched_at` so the TTL guard can suppress retries. `tokenDead` marks
- * Graph error 190 (token expired/invalidated) — webhooks keep flowing after a
+ * Graph error 190 (token expired/invalidated) - webhooks keep flowing after a
  * password change while the stored token is dead, making this the earliest
  * detection point for an expired token.
  */
@@ -461,7 +461,7 @@ async function fetchProfile(
     if (!response.ok) {
       const errorBody = await response.text().catch(() => "");
       log.warn(
-        `Failed to fetch IG profile for ${igsid}: ${response.status} — ${errorBody}`,
+        `Failed to fetch IG profile for ${igsid}: ${response.status} - ${errorBody}`,
       );
 
       let code: number | undefined;
@@ -469,7 +469,7 @@ async function fetchProfile(
         code = (JSON.parse(errorBody) as { error?: { code?: number } })
           .error?.code;
       } catch {
-        // not JSON — leave code undefined
+        // not JSON - leave code undefined
       }
 
       return { tokenDead: code === 190 };
@@ -509,9 +509,9 @@ const IG_ATTACHMENT_MIME: Record<InstagramAttachmentType, string> = {
 };
 
 /**
- * Converts an IG attachment into a `FilePart`. Every attachment type — plain
+ * Converts an IG attachment into a `FilePart`. Every attachment type - plain
  * media (image/video/audio/file) and the native shares (post/reel/story/
- * story_mention) — carries a downloadable CDN `payload.url`, so all are
+ * story_mention) - carries a downloadable CDN `payload.url`, so all are
  * persisted as files. `payload.title` (e.g. a shared post/reel caption) is kept
  * in `file.name`; the native `kind` is preserved so consumers can distinguish a
  * shared reel from a plain video. The caller wraps the result as a stand-alone
@@ -718,8 +718,8 @@ async function readPost(
  * One of the account's posts for its publication, as Graph describes it: its
  * kind (a feed post, a reel, a story), caption and link, and its cover,
  * stored as the post's file (a story's goes away with it). What the webhook
- * says fills in where Graph is silent — a story reply carries the story and a
- * link to it — and with no cover the post is known by its id alone.
+ * says fills in where Graph is silent - a story reply carries the story and a
+ * link to it - and with no cover the post is known by its id alone.
  */
 async function describePost(
   client: SupabaseClient,
@@ -771,7 +771,7 @@ function postAccount(account: OrganizationAddressRow): PostAccount {
  *
  * The account's own comments are filed too: one sent from here is a row
  * already and stays as it is; one written in the Instagram app is filed as
- * sent — an answer under someone's comment, or a comment on the post.
+ * sent - an answer under someone's comment, or a comment on the post.
  */
 async function commentsToMessages(
   client: SupabaseClient<Database>,
@@ -1099,7 +1099,7 @@ async function processMessage(request: Request): Promise<Response> {
     if (stale) fetchTasks.push(c);
   }
 
-  // Fire all Graph fetches in parallel — no awaits inside the event loop.
+  // Fire all Graph fetches in parallel - no awaits inside the event loop.
   const fetchedProfiles = await Promise.all(
     fetchTasks.map(async (c) => {
       const { profile, tokenDead } = await fetchProfile(
@@ -1206,7 +1206,7 @@ async function processMessage(request: Request): Promise<Response> {
       const organization_id = orgAddressRow.organization_id;
       const timestamp = new Date(event.timestamp).toISOString();
 
-      // ---- Top-level referral (messaging_referral) — no message attached.
+      // ---- Top-level referral (messaging_referral) - no message attached.
       if (event.referral && !event.message) {
         const refContent: IncomingMessage = {
           version: "1",
@@ -1282,7 +1282,7 @@ async function processMessage(request: Request): Promise<Response> {
         continue;
       }
 
-      // ---- Read receipt — merge onto the original outgoing row.
+      // ---- Read receipt - merge onto the original outgoing row.
       if (event.read) {
         statuses.push({
           organization_id,
@@ -1296,7 +1296,7 @@ async function processMessage(request: Request): Promise<Response> {
         continue;
       }
 
-      // ---- Edit — a row keyed by its message's id: it merges the new `text`
+      // ---- Edit - a row keyed by its message's id: it merges the new `text`
       // into the message, or holds it until the message arrives (keep_edits),
       // and the `edited` status records when it changed. Prior versions are
       // not kept. `num_edit` is dropped: it has no home on a TextPart and
@@ -1325,7 +1325,7 @@ async function processMessage(request: Request): Promise<Response> {
       if (event.message) {
         const msg = event.message;
 
-        // Deletion — a `deleted` status on its message's row, as an edit.
+        // Deletion - a `deleted` status on its message's row, as an edit.
         if (msg.is_deleted) {
           statuses.push(
             isEcho && !isSelf
@@ -1466,7 +1466,7 @@ async function processMessage(request: Request): Promise<Response> {
   const patchedMessages = await downloadMediaPromise;
 
   // A status row (content `{}`) and a message row can carry the same
-  // external_id within a single webhook — e.g. an echo plus a read/delete of an
+  // external_id within a single webhook - e.g. an echo plus a read/delete of an
   // earlier message. We upsert statuses and messages in two separate statements
   // rather than deduping: Postgres' ON CONFLICT cannot affect the same row twice
   // in one statement, and a last-wins dedup would drop the complementary half

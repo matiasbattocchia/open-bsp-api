@@ -12,11 +12,11 @@ schemas = ["public", "storage", "billing"]
 [auth]
 site_url = "http://localhost:5173"
 
-# Native OAuth 2.1 server (Supabase Auth as the authorization server) — lets
+# Native OAuth 2.1 server (Supabase Auth as the authorization server) - lets
 # MCP clients (Claude Code/Desktop, ChatGPT) authenticate against the `mcp`
 # edge function via OAuth with dynamic client registration. The consent UI
 # lives in open-bsp-ui at site_url + authorization_url_path. NOTE: CI deploys
-# functions but not this config — enable the OAuth server in PROD via the
+# functions but not this config - enable the OAuth server in PROD via the
 # dashboard (Authentication > OAuth Server) or a one-time `supabase config
 # push`.
 [auth.oauth_server]

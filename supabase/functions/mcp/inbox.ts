@@ -1,5 +1,5 @@
 // The inbox and replies through the remote server: the plugin's reading
-// (_shared/inbox.ts), in UTC — the server doesn't know the reader's zone. A
+// (_shared/inbox.ts), in UTC - the server doesn't know the reader's zone. A
 // person's inbox picks up where it left off, kept on their membership; an API
 // key keeps no place, so it passes `since` itself.
 import {

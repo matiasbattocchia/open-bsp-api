@@ -8,7 +8,7 @@ import * as log from "./logger.ts";
 //
 // A marker only counts as formatting when it would actually render: it must
 // hug non-space text on the inside, be bounded by non-alphanumerics on the
-// outside, and open/close on the same line — WhatsApp's own rendering
+// outside, and open/close on the same line - WhatsApp's own rendering
 // rules, and close enough to CommonMark's for the intersection we convert.
 // Anything else is literal text (filenames like a_b.pdf, arithmetic like
 // 2*3 or 2 * 3) and must survive untouched: these conversions are lossy and
@@ -56,7 +56,7 @@ function convertMarker(
 
   // The leading boundary is consumed by the match, which would make the
   // scanner skip an immediately following marker ("*a* *b*"); run until
-  // fixpoint (bounded — each pass strictly consumes markers).
+  // fixpoint (bounded - each pass strictly consumes markers).
   let previous;
   do {
     previous = text;
@@ -132,7 +132,7 @@ export function whatsappToMarkdown(text: string): string {
 export function markdownToSlack(text: string): string {
   try {
     // Escape mrkdwn's control characters first, before the link pass
-    // introduces its own < >. A line-leading "> " survives as a quote —
+    // introduces its own < >. A line-leading "> " survives as a quote -
     // mrkdwn uses the same blockquote syntax.
     let processed = text
       .replaceAll("&", "&amp;")
@@ -179,8 +179,8 @@ export function slackToMarkdown(text: string): string {
 
       // Channel references: <#C123|name> -> #name. Special mentions
       // (<!here>) become their plain form; user mentions (<@U123>) are the
-      // slack-webhook's job — it has the directory to name them and records
-      // content.mentions — so any that reach here pass verbatim.
+      // slack-webhook's job - it has the directory to name them and records
+      // content.mentions - so any that reach here pass verbatim.
       p = p.replace(/<#[A-Z0-9]+\|([^>]+)>/g, "#$1");
       p = p.replace(/<!(here|channel|everyone)>/g, "@$1");
 
@@ -192,7 +192,7 @@ export function slackToMarkdown(text: string): string {
     });
 
     // Slack entity-escapes the whole payload, code spans included, so the
-    // unescape runs on everything — and last, so freshly produced entities
+    // unescape runs on everything - and last, so freshly produced entities
     // above can't be double-decoded.
     return processed
       .replaceAll("&lt;", "<")

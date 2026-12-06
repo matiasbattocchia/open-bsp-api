@@ -7,7 +7,7 @@
 --   conversation_address  the peer the conversation is with
 --   content.internal      record-only rows, the ONE marker
 --
--- The v0 rows that direction used to classify are not migrated — v0 is out of
+-- The v0 rows that direction used to classify are not migrated - v0 is out of
 -- support; readers filter on content.version.
 
 drop trigger if exists "preserve_direction" on "public"."messages";
@@ -38,7 +38,7 @@ begin
   new.sender_address := coalesce(old.sender_address, new.sender_address);
   new.conversation_address := old.conversation_address;
 
-  -- Internal rows can never be armed — not even by a later merged update.
+  -- Internal rows can never be armed - not even by a later merged update.
   -- This runs BEFORE set_status (trigger order is alphabetical), so the
   -- merge never sees a pending key.
   if old.content->>'internal' = 'true' and new.status is not null then
@@ -70,14 +70,14 @@ begin
   --                     order) and this canonicalises to sorted agent ids.
   --                     That canonical form IS the identity, so the unique
   --                     index answers "does this conversation already exist
-  --                     between these people" with a conflict — for two
+  --                     between these people" with a conflict - for two
   --                     participants and for eight alike. direct and multiple
   --                     differ only in how many ids there are, so neither is
   --                     a special case of the other.
   --
   -- The author is always in the room they open, so it is added rather than
   -- demanded: you cannot start a conversation you are not in, and omitting the
-  -- address entirely is then just a roster of one — a note to self, which is
+  -- address entirely is then just a roster of one - a note to self, which is
   -- what the UI's "new conversation" has always produced. One of those per
   -- member, for the same reason there is one DM per pair.
   if new.service = 'local'
@@ -136,14 +136,14 @@ begin
 
   -- A named container is identified by ITSELF, so its address is not the
   -- client's to choose. A supplied address could name the canonical roster of
-  -- two other people — a `group` addressed 'B:C' would occupy the identity
+  -- two other people - a `group` addressed 'B:C' would occupy the identity
   -- index and make the DM between B and C impossible forever, while neither
   -- could see or delete the row holding it.
   if new.service = 'local' and new.type in ('group', 'channel') then
     new.conversation_address := new.id::text;
   end if;
 
-  -- A conversation minted without a stated shape is 1:1 — that is what an
+  -- A conversation minted without a stated shape is 1:1 - that is what an
   -- inbound message from an unknown peer means, and it is the only shape
   -- WhatsApp Cloud and Instagram have. Connectors that know better state it
   -- before the message lands (generic-webhook, for whatsapp-web group JIDs and
@@ -187,17 +187,17 @@ begin
   -- The addressing, in two columns (direction and contact_address are gone):
   --
   -- sender_address is a contact reference or null: the peer who authored the
-  -- message (a phone/BSUID, a Slack workspace member — ties to
+  -- message (a phone/BSUID, a Slack workspace member - ties to
   -- contacts_addresses), or null when the account itself spoke. Deliverable
   -- vs record-only is decided by content kind + status.pending, not by
   -- authorship (see the dispatch trigger's kind whitelist).
   -- conversation_address is the peer the conversation is with.
 
   -- Internal rows (tool traces, notes, agent errors) are record-only and
-  -- never need the pending arm bit — strip it so no automation (dispatch,
+  -- never need the pending arm bit - strip it so no automation (dispatch,
   -- retry sweeps, media preprocessing) can ever pick them up. This also IS
   -- the deprecation of dispatching agent errors. content.internal is the one
-  -- marker — a tool trace says it too, because its writer says it.
+  -- marker - a tool trace says it too, because its writer says it.
   if new.content->>'internal' = 'true' then
     new.status := new.status - 'pending';
   end if;
@@ -208,13 +208,13 @@ begin
   end if;
 
   -- Look up conversation_id. A conversation IS a channel, so this is an exact
-  -- hit on conversations_identity_idx — no `status` predicate (the session
+  -- hit on conversations_identity_idx - no `status` predicate (the session
   -- dimension is gone) and no most-recent tiebreak (the key is unique).
   --
   -- organization_id is in the predicate so the scan can start from the index's
   -- leading column. Plain equality throughout: conversation_address is never
-  -- null, so the old `is not distinct from` — which is not indexable and
-  -- degraded it to a filter over every conversation on the account — is gone.
+  -- null, so the old `is not distinct from` - which is not indexable and
+  -- degraded it to a filter over every conversation on the account - is gone.
   --
   -- A peerless (local) message with neither conversation_id nor
   -- conversation_address matches nothing and falls through to the insert
@@ -258,7 +258,7 @@ begin
   -- Only if we became unlinked (contact_id IS NULL)
   if new.contact_id is null and old.contact_id is not null then
     -- If no conversations, delete the address. conversation_address equals
-    -- the contact's address exactly on direct chats — the only shape that
+    -- the contact's address exactly on direct chats - the only shape that
     -- links a contact in the first place.
     if not exists (
       select 1 from public.conversations c

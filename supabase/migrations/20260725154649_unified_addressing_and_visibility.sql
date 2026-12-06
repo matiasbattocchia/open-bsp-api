@@ -86,7 +86,7 @@ CREATE OR REPLACE FUNCTION public.is_conversation_visible(conv_id uuid, conv_org
 AS $function$
   select
     -- 1. Org-wide shared inbox: the conversation hangs off an ownerless
-    --    account on a customer-facing service. No auth.uid() involved — the
+    --    account on a customer-facing service. No auth.uid() involved - the
     --    "is the caller in this org" half lives in the RLS policy
     --    (get_authorized_orgs). The service guard keeps the ownerless Slack
     --    workspace anchor out of this branch. This is also the only branch
@@ -102,8 +102,8 @@ AS $function$
     )
     -- 2. Account owner: the conversation hangs off a PERSONAL account whose
     --    owner is the caller (e.g. a future personal WhatsApp/mailbox).
-    --    Slack conversations don't use this branch — they anchor to the
-    --    workspace, not to the member's T…:U… row — they rely on 3.
+    --    Slack conversations don't use this branch - they anchor to the
+    --    workspace, not to the member's T…:U… row - they rely on 3.
     or exists (
       select 1
       from public.organizations_addresses oa
@@ -208,7 +208,7 @@ begin
   end if;
 
   -- Look up conversation_id from conversation table. Conversations are keyed
-  -- by conversation_address (the peer — individual or group/channel; the
+  -- by conversation_address (the peer - individual or group/channel; the
   -- per-message author lives on messages.sender_address). Local-service
   -- messages have no peer, hence `is not distinct from`.
   select id into new.conversation_id
@@ -344,7 +344,7 @@ CREATE TRIGGER pause_conversation_on_human_message AFTER INSERT ON public.messag
 
 -- ============================================================================
 -- Hand-written tail (db diff emits DDL only, and in its own order):
--- 1. backfill the new addressing columns — needs group_address as a source,
+-- 1. backfill the new addressing columns - needs group_address as a source,
 --    so its drop is moved below the backfill;
 -- 2. drop the never-productive group_address columns;
 -- 3. explicit grants for the new table (default privileges for
@@ -355,7 +355,7 @@ CREATE TRIGGER pause_conversation_on_human_message AFTER INSERT ON public.messag
 -- Backfill. Derivation on existing rows:
 --   conversation_address = coalesce(group_address, contact_address)
 --   sender_address       = contact_address for incoming, null otherwise
---                          (a contact reference or null — see the later
+--                          (a contact reference or null - see the later
 --                          sender_address_rethink migration for the rationale)
 --   status               = pending stripped from internal rows
 -- Single pass, final semantics: messages is ~450k rows / 360 MB with six
@@ -366,15 +366,15 @@ CREATE TRIGGER pause_conversation_on_human_message AFTER INSERT ON public.messag
 -- z_notify_webhook_* would enqueue one pg_net HTTP post per historic row and
 -- set_updated_at would rewrite updated_at (breaking sync ordering). ALTER
 -- TABLE takes an access-exclusive lock, so concurrent writes queue until the
--- migration transaction commits — no row sneaks past the disabled triggers.
+-- migration transaction commits - no row sneaks past the disabled triggers.
 
 alter table public.conversations disable trigger user;
 alter table public.messages disable trigger user;
 
 -- messages_content_schema is NOT VALID: ~46k legacy rows predate the v1
 -- content shape and were grandfathered in when it was added. A CHECK is
--- re-evaluated for every row an UPDATE touches — even when the update does
--- not touch `content` — so the backfill below fails on every one of them
+-- re-evaluated for every row an UPDATE touches - even when the update does
+-- not touch `content` - so the backfill below fails on every one of them
 -- (SQLSTATE 23514). Drop it for the duration and re-add it NOT VALID, which
 -- restores exactly the prior state: legacy rows stay grandfathered, new and
 -- updated rows are still checked. Same transaction as the backfill and under
@@ -413,7 +413,7 @@ alter table public.conversations enable trigger user;
 alter table public.messages enable trigger user;
 
 -- group_address is in real use (WhatsApp group keying, added by
--- 20260715042918) — the backfill above copied it into conversation_address,
+-- 20260715042918) - the backfill above copied it into conversation_address,
 -- which is what makes dropping it safe. Verify that backfill ran before this
 -- point; there is no way back once the column is gone.
 alter table "public"."conversations" drop column "group_address";
@@ -422,7 +422,7 @@ alter table "public"."messages" drop column "group_address";
 
 -- Grants for the new table. service_role writes memberships (webhook/
 -- management functions); members only read (RLS narrows rows to their own
--- visible conversations; no anon — API keys never see membership-gated
+-- visible conversations; no anon - API keys never see membership-gated
 -- content).
 grant select, insert, update, delete on table public.conversations_agents to service_role;
 grant select on table public.conversations_agents to authenticated;

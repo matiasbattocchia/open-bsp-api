@@ -1,5 +1,5 @@
 -- `multiple` was write-only: derived from roster size on local, mapped from
--- Slack's mpim, and read by nobody — every branch listed it alongside
+-- Slack's mpim, and read by nobody - every branch listed it alongside
 -- `direct`. The cut that matters is identity, not arity: a direct IS its
 -- member set at any size, so mpim is a multi-party direct. Where the address
 -- cannot show the arity (mirror services), it rides as extra.is_multiple.
@@ -46,14 +46,14 @@ begin
 
   -- Revive a former member rather than mint a second agent: the agent id is
   -- named by message authorship and by the ADDRESS of every local direct
-  -- they were in, so a new id would strand both — the old DM would
+  -- they were in, so a new id would strand both - the old DM would
   -- have no live participant and a new one would appear beside it. This is
   -- also why the unique index on (organization_id, user_id) is total rather
   -- than partial on deleted_at: it has to see the marked row to conflict with
   -- it.
   --
   -- SECURITY DEFINER carries this past preserve_agent_deletion, which pins
-  -- deleted_at for every role but the owner's — clearing it is exactly the
+  -- deleted_at for every role but the owner's - clearing it is exactly the
   -- privilege being exercised here, and only here.
   insert into public.agents (organization_id, user_id, name, role)
   values (
@@ -137,12 +137,12 @@ begin
   --                     order) and this canonicalises to sorted agent ids.
   --                     That canonical form IS the identity, so the unique
   --                     index answers "does this conversation already exist
-  --                     between these people" with a conflict — a pair and a
+  --                     between these people" with a conflict - a pair and a
   --                     party of eight are the same shape: `direct`.
   --
   -- The author is always in the room they open, so it is added rather than
   -- demanded: you cannot start a conversation you are not in, and omitting the
-  -- address entirely is then just a roster of one — a note to self, which is
+  -- address entirely is then just a roster of one - a note to self, which is
   -- what the UI's "new conversation" has always produced. One of those per
   -- member, for the same reason there is one DM per pair.
   if new.service = 'local'
@@ -195,14 +195,14 @@ begin
 
   -- A named container is identified by ITSELF, so its address is not the
   -- client's to choose. A supplied address could name the canonical roster of
-  -- two other people — a `group` addressed 'B:C' would occupy the identity
+  -- two other people - a `group` addressed 'B:C' would occupy the identity
   -- index and make the DM between B and C impossible forever, while neither
   -- could see or delete the row holding it.
   if new.service = 'local' and new.type in ('group', 'channel') then
     new.address := new.id::text;
   end if;
 
-  -- A conversation minted without a stated shape is 1:1 — that is what an
+  -- A conversation minted without a stated shape is 1:1 - that is what an
   -- inbound message from an unknown peer means, and it is the only shape
   -- WhatsApp Cloud and Instagram have. Connectors that know better state it
   -- before the message lands (generic-webhook, for whatsapp-web group JIDs and

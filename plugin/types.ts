@@ -41,7 +41,7 @@ export type FilePart = {
   artifacts?: Part[];
 };
 
-// kind: location, contacts, reaction, share, poll, template, … — `data`
+// kind: location, contacts, reaction, share, poll, template, … - `data`
 // depends on it.
 export type DataPart = {
   type: "data";

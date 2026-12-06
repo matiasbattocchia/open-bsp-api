@@ -77,9 +77,9 @@ export interface ResponseContext {
 
 /**
  * The tool name as the model meant it, not as the provider spelled it.
- * gpt-oss (harmony) leaks its own framing into the name it emits — a
+ * gpt-oss (harmony) leaks its own framing into the name it emits - a
  * `functions.` namespace prefix, or a trailing `<|channel|>commentary`
- * marker — and matching those literally drops the call on the floor: the
+ * marker - and matching those literally drops the call on the floor: the
  * answer the model wrote is recorded as a call to a tool nobody has, and the
  * user gets silence.
  *

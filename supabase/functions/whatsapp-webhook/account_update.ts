@@ -52,8 +52,8 @@ const flagged = (account: Account) => META_FLAGS.includes(reasonOf(account)!);
  * leaves it connected, limited until the restriction expires. A violation or
  * a ban takes every account of the WABA, connected or not, and holds it: the
  * account can't be connected again, here or in another organization, until
- * Meta reinstates it. A violation alone is acted on as if it were final —
- * a free tier is not worth our standing with Meta — and reversing a mistake
+ * Meta reinstates it. A violation alone is acted on as if it were final -
+ * a free tier is not worth our standing with Meta - and reversing a mistake
  * is a reinstatement, or us connecting the account again by hand.
  */
 function changeFor(

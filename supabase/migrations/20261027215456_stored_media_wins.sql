@@ -22,7 +22,7 @@ CREATE TRIGGER keep_stored_media BEFORE UPDATE ON public.messages FOR EACH ROW W
 
 
 -- DML (hand-written): bring existing rows to the one shape for media without
--- bytes — a media_placeholder with the reason in status.errors — and give
+-- bytes - a media_placeholder with the reason in status.errors - and give
 -- back the files the reverse-order merge hid behind a placeholder. Guarded on
 -- the v1 shape: messages_content_schema is NOT VALID but still checked on
 -- UPDATE.

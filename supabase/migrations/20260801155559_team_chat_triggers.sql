@@ -3,7 +3,7 @@
 -- Two triggers stop firing for it. The agent trigger, because agent-client
 -- refuses those services anyway and a mirrored workspace would burn an
 -- invocation per message to hear it. The mark-as-read trigger, because
--- reading a colleague's message is not a receipt owed to anyone outside — and
+-- reading a colleague's message is not a receipt owed to anyone outside - and
 -- on Slack there is no user-token API to deliver one with. Both matter now
 -- that Slack rows carry status.pending like every other inbound message.
 

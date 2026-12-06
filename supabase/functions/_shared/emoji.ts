@@ -1,5 +1,5 @@
 // Slack-style emoji shortcodes <-> Unicode, generated from iamcal/emoji-data
-// (the dataset Slack itself uses; 1972 names). Base emoji only — skin-tone
+// (the dataset Slack itself uses; 1972 names). Base emoji only - skin-tone
 // suffixes (`name::skin-tone-N`) are stripped by the lookup helpers.
 // Primary short_names come before aliases, so the reverse map (first write
 // wins) returns the primary name.
@@ -2022,7 +2022,7 @@ for (const [name, char] of Object.entries(EMOJI_BY_SHORTCODE)) {
 
 /** ":thumbsup:", "thumbsup" or "thumbsup::skin-tone-3" → "👍" */
 export function emojiFromShortcode(name: string): string | undefined {
-  // Split the skin-tone suffix off before stripping wrapper colons — the
+  // Split the skin-tone suffix off before stripping wrapper colons - the
   // other way round would mangle "thumbsup::skin-tone-3".
   const base = name.split("::")[0].replaceAll(":", "");
   return EMOJI_BY_SHORTCODE[base];

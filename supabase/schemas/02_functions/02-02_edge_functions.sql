@@ -134,16 +134,16 @@ $$;
 
 -- The internal mirror of edge_function('/agent-client', 'post'), for the
 -- AI-DM flow (see handle_local_message_to_agent on messages). The trigger's
--- WHEN prefilters — local, a member author, armed — and the one fact a WHEN
+-- WHEN prefilters - local, a member author, armed - and the one fact a WHEN
 -- cannot express lives here: is the other roster slot an AI agent?
 --
 -- A local direct's address IS its roster (agent ids, sorted, ':'-joined),
--- and RLS only allows roster edits on `group` — so "the AI answers where its
+-- and RLS only allows roster edits on `group` - so "the AI answers where its
 -- own id is in the address" is safe by construction: a member cannot pull
 -- the AI into a real team conversation, and DMing the AI is not a mode, it
 -- is just a conversation. Excluding the author (`a.id <> new.agent_id`) also
 -- makes the AI's own replies a no-op here, with no special case. Everything
--- that enters and is not an AI DM — a group message, a human-human DM —
+-- that enters and is not an AI DM - a group message, a human-human DM -
 -- costs one indexed exists and exits.
 create function public.local_message_to_agent() returns trigger
 language plpgsql

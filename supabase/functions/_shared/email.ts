@@ -97,7 +97,7 @@ ${paragraphs}${button}
 /**
  * Sends each email on its own (recipients never see each other) in one Resend
  * batch call. The idempotency key makes a retried batch a no-op on Resend's
- * side. Without RESEND_API_KEY — local development — the emails are logged
+ * side. Without RESEND_API_KEY - local development - the emails are logged
  * instead of sent.
  */
 export async function sendEmails(emails: Email[], idempotencyKey: string) {

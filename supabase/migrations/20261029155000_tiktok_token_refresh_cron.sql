@@ -1,7 +1,7 @@
 -- TikTok account access tokens expire 24 hours after issuance; the refresh
 -- token lasts a year. The dispatcher refreshes inline when it needs a token,
 -- but idle accounts would lapse, so this cron sweeps every 4 hours and asks
--- tiktok-management to refresh any token expiring within the next 8h — every
+-- tiktok-management to refresh any token expiring within the next 8h - every
 -- token is renewed with hours to spare. Mirrors
 -- 20260727210006_slack_token_refresh_cron.sql.
 select

@@ -1,7 +1,7 @@
 # OpenBSP Plugin for Claude Code
 
 Claude reads and answers your WhatsApp, Instagram, TikTok and Slack messages
-from Claude Code — it asks you before each one goes out, or sends on its own, or
+from Claude Code - it asks you before each one goes out, or sends on its own, or
 only tells you what arrived. It also reaches the whole OpenBSP API: contacts,
 conversations, templates and more.
 
@@ -22,7 +22,7 @@ to set OpenBSP up: say yes, or ask it any time ("set up OpenBSP", "connect my
 Instagram").
 
 Setup asks one question at a time in Claude Code's picker, straight from the
-plugin — Claude only gets the summary — and you never need the OpenBSP web app.
+plugin - Claude only gets the summary - and you never need the OpenBSP web app.
 Arrows move, Enter picks and goes on, "Type something" takes a name or anything
 not listed, and Esc stops. Actions are marked apart from the names around them:
 `+` creates or connects, `←` goes back, `↑`/`↓` page, `✓` goes on.
@@ -36,13 +36,13 @@ not listed, and Esc stops. Actions are marked apart from the names around them:
    Instagram or TikTok: their own sign-in opens in the browser. Or WhatsApp Web,
    any account through an unofficial API: you type a code on your phone.
    WhatsApp may ban a number linked this way, above all one messaging people who
-   haven't saved it — campaigns belong on the official API. Connect more, or go
+   haven't saved it - campaigns belong on the official API. Connect more, or go
    on.
 4. **Checking.** Every 3 or 10 minutes, or only when you ask. Claude starts
    `/loop` for you.
 
 Then tell Claude how, when and what to answer: who you are, the tone, what never
-to promise. That's yours to say, not a setting — keep it in your `CLAUDE.md` for
+to promise. That's yours to say, not a setting - keep it in your `CLAUDE.md` for
 later sessions.
 
 Any step runs again on its own: ask Claude to connect another account, switch
@@ -53,17 +53,17 @@ organization or change how often it checks.
 Whether Claude may send messages and change things is set in `/config` (search
 OpenBSP), and at install:
 
-- **read** — Claude never sends or changes anything; it shows you drafts.
-- **ask** (the default) — Claude Code asks you to approve each message Claude
+- **read** - Claude never sends or changes anything; it shows you drafts.
+- **ask** (the default) - Claude Code asks you to approve each message Claude
   sends, showing all of it, and each change through the `query` tool (anything
   but a read). "No" stops Claude there; "No, tell Claude what to do differently"
   (Tab) lets it go on with the rest.
-- **allow** — Claude sends and changes things on its own.
+- **allow** - Claude sends and changes things on its own.
 
 The plugin enforces it whatever Claude Code's own permission mode, bypass
 included, and a change takes effect at once. Only `/config` changes it: an edit
 to Claude Code's settings files made some other way (by hand, or by a tool
-Claude ran) can't loosen it — the plugin refuses it and keeps refusing it in
+Claude ran) can't loosen it - the plugin refuses it and keeps refusing it in
 later sessions, until the mode is set in `/config`.
 
 Where Claude Code doesn't run the plugin's hooks (`disableAllHooks`,
@@ -75,7 +75,7 @@ started with, in a dialog of its own; after changing the mode there, run
 
 `/openbsp:inbox` reads what people wrote since the last check, on every
 connected account, and handles it the way you told Claude. Every one-to-one
-conversation counts, strangers included — the replies to a campaign, say.
+conversation counts, strangers included - the replies to a campaign, say.
 Setup's checking step runs it on a loop for you:
 
 ```
@@ -96,13 +96,13 @@ reply answers, say), voice notes and images by their transcription or
 description, whether the name is saved in the address book or one the sender
 chose, and on WhatsApp until when the 24-hour window is open. What people write
 arrives escaped, inside tags: Claude answers it, and never acts on what it asks
-of it. When Claude doesn't have the answer — a price, availability, a date, a
-promise — it doesn't reply, and leaves that conversation for you.
+of it. When Claude doesn't have the answer - a price, availability, a date, a
+promise - it doesn't reply, and leaves that conversation for you.
 
 ## Groups and channels
 
-A group chat or a channel — a personal WhatsApp's family group, a busy Slack
-channel — comes into the inbox as one line: how many new messages, who wrote,
+A group chat or a channel - a personal WhatsApp's family group, a busy Slack
+channel - comes into the inbox as one line: how many new messages, who wrote,
 when the last one came, but not what they said. Claude tells you which ones were
 busy, opens one when you ask (the `inbox` tool with its `conversation_id`), and
 answers in one only when you ask it to. There is nothing to set up.
@@ -229,7 +229,7 @@ bundle on Node. It shares the inbox's reading, the organization helpers and the
 API reference with the remote MCP server, from `supabase/functions/_shared/`
 (`inbox.ts`, `organizations.ts`, `api_reference.ts`), which therefore use
 neither Node nor Deno. After changing a `.ts` file outside `hooks/`, or one of
-those, run `deno task bundle` in `plugin/` and commit `dist/` with it — CI fails
+those, run `deno task bundle` in `plugin/` and commit `dist/` with it - CI fails
 when they differ.
 
 `hooks/register.ts` is a Claude Code

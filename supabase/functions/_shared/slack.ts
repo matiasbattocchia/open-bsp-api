@@ -2,7 +2,7 @@
 // (the official WebClient is a heavy runtime dependency for an edge function),
 // but every response shape is the OFFICIAL one: the `@slack/web-api` types are
 // generated from Slack's API and imported `import type`, which TypeScript
-// erases entirely — the deployed bundle pulls in no Slack code at all
+// erases entirely - the deployed bundle pulls in no Slack code at all
 // (verified: a type-only import runs under `deno run` with zero permissions).
 //
 // The payoff is SLACK_METHODS below: `slackApi("chat.postMessage", …)` infers
@@ -35,12 +35,12 @@ const CLIENT_SECRET = Deno.env.get("SLACK_CLIENT_SECRET") ?? "";
 
 /**
  * What an install grants. Slack's authorize endpoint takes `user_scope` and
- * `scope` (bot) independently, so one flow can request either or both —
+ * `scope` (bot) independently, so one flow can request either or both -
  * see buildAuthorizeUrl.
  *
  * They are not two flavours of the same thing. A user connection is personal
  * and repeatable (each member connects their own account); a bot install is
- * workspace-wide and singular — one bot per app per workspace, reachable by
+ * workspace-wide and singular - one bot per app per workspace, reachable by
  * every member, usually behind admin approval.
  */
 export type ConnectMode = "user" | "bot" | "both";
@@ -48,7 +48,7 @@ export type ConnectMode = "user" | "bot" | "both";
 /**
  * User scopes requested on install. The app acts as the member (xoxp token):
  * their DMs, group DMs and channels. Keep this list in sync with the app
- * manifest — Slack rejects tokens whose grant is narrower than what an API
+ * manifest - Slack rejects tokens whose grant is narrower than what an API
  * call needs, and marketplace review audits every entry.
  */
 export const USER_SCOPES = [
@@ -72,8 +72,8 @@ export const USER_SCOPES = [
 
 /**
  * Bot scopes, for a workspace-wide install. In OAuth v2 the scope NAMES are
- * shared between bot and user grants — what differs is the parameter they go
- * in — so this mirrors USER_SCOPES today. Kept as its own list because the
+ * shared between bot and user grants - what differs is the parameter they go
+ * in - so this mirrors USER_SCOPES today. Kept as its own list because the
  * app manifest declares them separately and they will diverge (a bot may
  * want channels:join; a bot never needs the member's own DM history).
  *
@@ -112,7 +112,7 @@ export class SlackError extends Error {
  * ungrounded method is a compile error rather than a runtime `ok: false`.
  *
  * `oauth.v2.access` covers both grants (authorization_code on install,
- * refresh_token on rotation) — Slack returns the same envelope for each.
+ * refresh_token on rotation) - Slack returns the same envelope for each.
  */
 export type SlackMethods = {
   "apps.event.authorizations.list": AppsEventAuthorizationsListResponse;
@@ -133,7 +133,7 @@ export type SlackMethods = {
  * OAuth envelope. Aliased to the official response so the bot-token fields
  * (top-level `access_token`/`bot_user_id`, populated only when the authorize
  * URL requests `scope` as well as `user_scope`) are visible if we ever add a
- * bot — today we read `authed_user` only.
+ * bot - today we read `authed_user` only.
  */
 export type OauthAccess = OauthV2AccessResponse;
 
@@ -253,7 +253,7 @@ export async function oauthRefresh(
 
 /**
  * Composes the install URL. `mode` selects which grant is requested:
- * "user" sets user_scope only, "bot" sets scope only, "both" sets each — a
+ * "user" sets user_scope only, "bot" sets scope only, "both" sets each - a
  * single flow can carry both, and oauth.v2.access then returns the bot token
  * at the top level and the user token under authed_user.
  */
@@ -288,7 +288,7 @@ export async function usersInfo(
 /**
  * Full list of installations an event applies to. The event payload itself
  * carries at most one authorization; this API (app-level xapp token) returns
- * them all. SLACK_APP_TOKEN is expected configuration — without it callers
+ * them all. SLACK_APP_TOKEN is expected configuration - without it callers
  * degrade to the payload's partial list, which under-grants visibility on
  * first contact with a channel when several members are connected.
  */
@@ -322,7 +322,7 @@ export async function eventAuthorizations(
 /**
  * Slack error codes meaning the token/grant is dead and only a reconnect can
  * fix it (as opposed to transient failures worth retrying).
- * invalid_refresh_token: refresh tokens are single-use — a revoked grant or a
+ * invalid_refresh_token: refresh tokens are single-use - a revoked grant or a
  * race that spent the same refresh token twice leaves the stored one dead.
  */
 export const DEAD_TOKEN_ERRORS = new Set([
@@ -346,7 +346,7 @@ export type SlackConnection = {
 /**
  * Flips a connection (a member's, or the workspace anchor) to disconnected
  * and clears its secrets so the UI prompts a reconnect, its issue saying the
- * token died — same semantics as the tokens_revoked webhook. Only a connected
+ * token died - same semantics as the tokens_revoked webhook. Only a connected
  * row: one a member disconnected is theirs.
  */
 export async function disconnectConnection(
@@ -373,7 +373,7 @@ export async function disconnectConnection(
  * it first when it expires within `thresholdMs`. Rotation-off tokens carry no
  * expires_at/refresh_token and pass straight through. A dead refresh token
  * (DEAD_TOKEN_ERRORS) disconnects the connection before rethrowing, so every
- * caller — dispatcher, webhook reads, cron sweep — converges on the same
+ * caller - dispatcher, webhook reads, cron sweep - converges on the same
  * reconnect-prompt semantics.
  */
 export async function ensureFreshToken(
@@ -386,7 +386,7 @@ export async function ensureFreshToken(
   const { expires_at } = connection.extra;
 
   // No refresh_token = rotation off, the token never expires. With one, an
-  // absent expires_at is anomalous — treat it as expiring (refresh now).
+  // absent expires_at is anomalous - treat it as expiring (refresh now).
   const expiringSoon = !expires_at ||
     new Date(expires_at).getTime() - Date.now() < thresholdMs;
 

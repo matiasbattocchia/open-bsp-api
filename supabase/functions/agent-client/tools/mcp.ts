@@ -34,8 +34,8 @@ export type MCPServer = {
 };
 
 /**
- * A server that only speaks the deprecated HTTP+SSE transport — Baserow's
- * `/mcp/<token>/sse` is one — serves no POST route at the connection URL, so
+ * A server that only speaks the deprecated HTTP+SSE transport - Baserow's
+ * `/mcp/<token>/sse` is one - serves no POST route at the connection URL, so
  * the Streamable HTTP handshake dies on a 404/405 before a word of MCP is
  * spoken. That is the spec's signal to retry the connection as SSE.
  *

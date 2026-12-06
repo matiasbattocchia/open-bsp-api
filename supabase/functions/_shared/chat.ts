@@ -2,7 +2,7 @@
  * A contact's chat, as every reader rebuilds it. A conversation never mixes:
  * a comment is filed in its post's publication, and an answer under it with
  * it. A direct conversation's chat is its own rows plus what the contact said
- * in public — their comments on the account's posts — and the account's
+ * in public - their comments on the account's posts - and the account's
  * public answers under those comments, so it holds everything said with them.
  * Others' comments stay out of it, even under the contact's: Bob's reply under
  * Ana's comment is Bob's, quoting Ana's.

@@ -3,10 +3,10 @@
 -- has to follow 06-30_functions.sql.
 --
 -- Postgres grants EXECUTE on a new function to PUBLIC, the role every other
--- role inherits from — including `anon` and `authenticated`. The billing schema
+-- role inherits from - including `anon` and `authenticated`. The billing schema
 -- is exposed to PostgREST (the UI reads products, usage, subscriptions,
 -- tiers_products and plans_products from it), so that default puts every
--- function behind /rest/v1/rpc/<name> for any signed-in user — update_usage,
+-- function behind /rest/v1/rpc/<name> for any signed-in user - update_usage,
 -- for one, takes a negative quantity.
 --
 -- Nothing legitimate uses it. A trigger checks EXECUTE when it is created, not

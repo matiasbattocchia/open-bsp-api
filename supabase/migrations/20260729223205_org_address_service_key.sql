@@ -49,7 +49,7 @@ drop index if exists "public"."organizations_addresses_pkey";
 -- Hand-split from the generated `add column ... not null`, which assumes the
 -- table is empty. It is empty on a fresh deploy, but DEV has already been
 -- carrying rows for a while, and a membership's service is recoverable from
--- its conversation — so backfill rather than depend on the environment. This
+-- its conversation - so backfill rather than depend on the environment. This
 -- is the same derivation set_conversation_agent_service applies from here on.
 alter table "public"."conversations_agents" add column "service" public.service;
 
@@ -80,7 +80,7 @@ alter table "public"."logs" validate constraint "logs_organization_address_needs
 
 -- Hand-written DML (db diff emits schema only). The constraint below is the
 -- first thing that can reject a conversation whose service disagrees with its
--- account, and production holds three such rows — so they have to go first or
+-- account, and production holds three such rows - so they have to go first or
 -- the validation aborts the deploy.
 --
 -- All three are API sends that named 'whatsapp' against 237688481029, a
@@ -191,12 +191,12 @@ AS $function$
   -- auth.uid() in the ownerless test itself, so this is the only rule an API
   -- key can satisfy.
   --
-  -- The org filter is redundant with every policy that calls this — each one
+  -- The org filter is redundant with every policy that calls this - each one
   -- already ANDs `organization_id in get_authorized_orgs(…)`. It is here
   -- because policies are not the only caller: this is a public, SECURITY
   -- DEFINER function, so PostgREST publishes it at /rpc/get_visible_addresses,
   -- where nothing wraps it and RLS does not apply. Without the filter that
-  -- call answers with every shared inbox in the DATABASE — other tenants' org
+  -- call answers with every shared inbox in the DATABASE - other tenants' org
   -- ids and account addresses, WhatsApp business numbers among them.
   select oa.organization_id, oa.service, oa.address
   from public.organizations_addresses oa

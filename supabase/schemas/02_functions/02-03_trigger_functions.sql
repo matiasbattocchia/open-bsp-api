@@ -65,7 +65,7 @@ $$;
 -- conversation hangs off. Nothing legitimate needs it to: an ingestor upserts
 -- on the identity index, and `local` mints the address at creation. Anything
 -- that could move the address could also point a room it owns at two
--- colleagues' canonical roster, and make the DM between them impossible — the
+-- colleagues' canonical roster, and make the DM between them impossible - the
 -- identity index would already be taken. Freezing the account columns is also
 -- what makes messages' insert-time addressing validation a permanent truth:
 -- the parent can never drift out from under its rows.
@@ -153,7 +153,7 @@ end;
 $$;
 
 -- The other end of the same rule. agents_user_id_fkey is `on delete set null`,
--- so erasing an auth user leaves their agent rows standing but unclaimed —
+-- so erasing an auth user leaves their agent rows standing but unclaimed -
 -- and an unclaimed row stops counting as an owner, which can quietly leave an
 -- organization with none. Guarding the agents table cannot catch it: nothing
 -- is deleted there, a column is merely nulled.
@@ -161,7 +161,7 @@ $$;
 -- So the refusal belongs here. An owner has to hand the organization over,
 -- leave it, or delete it before their account can go. There is no account
 -- deletion flow in the product today; this exists so that whichever one gets
--- built — including a click in the Supabase dashboard — cannot take an
+-- built - including a click in the Supabase dashboard - cannot take an
 -- organization down with it.
 create function public.prevent_owner_user_deletion() returns trigger
 language plpgsql
@@ -186,12 +186,12 @@ begin
 end;
 $$;
 
--- Deleting an agent marks the row instead of removing it, for every agent —
+-- Deleting an agent marks the row instead of removing it, for every agent -
 -- hence its own trigger rather than a branch in the owner guard above, whose
 -- WHEN clause narrows it to human owners.
 --
 -- An agent is referenced by things that outlive their membership: message
--- authorship, and — since local conversations are identified by their roster —
+-- authorship, and - since local conversations are identified by their roster -
 -- the very ADDRESS of every direct they are in. Removing the row
 -- cascades away their participation while the address goes on naming them,
 -- leaving a conversation that can never be repaired and a roster slot occupied
@@ -199,11 +199,11 @@ $$;
 --
 -- SECURITY DEFINER for two reasons: the caller has no UPDATE on someone else's
 -- agent row, and preserve_agent_deletion would restore the old deleted_at for
--- any non-privileged role — including the member deleting themselves.
+-- any non-privileged role - including the member deleting themselves.
 --
 -- The same organizations probe as above: during an organization cascade the
 -- parent row is locked, SKIP LOCKED finds nothing, and the delete is allowed
--- through — otherwise a suppressed cascade would leave the FK unsatisfiable
+-- through - otherwise a suppressed cascade would leave the FK unsatisfiable
 -- and the organization undeletable.
 create function public.mark_agent_deleted() returns trigger
 language plpgsql
@@ -247,7 +247,7 @@ $$;
 -- created for a mirror service: 05-03 grants INSERT on conversations to API
 -- roles for `local` alone, so a member starting a WhatsApp chat does it by
 -- inserting the first message and letting this trigger mint the row. The
--- elevation cannot be used to reach a conversation the caller may not see —
+-- elevation cannot be used to reach a conversation the caller may not see -
 -- the messages WITH CHECK policy runs after BEFORE triggers, so it re-tests
 -- visibility against the conversation_id this function just resolved.
 create function public.before_insert_on_messages() returns trigger
@@ -264,14 +264,14 @@ begin
   -- The addressing, in two columns:
   --
   -- sender_address is a contact reference or null: the peer who authored the
-  -- message (a phone/BSUID, a Slack workspace member — ties to
+  -- message (a phone/BSUID, a Slack workspace member - ties to
   -- contacts_addresses), or null when the account itself spoke. Deliverable
   -- vs record-only is decided by status.pending + content.internal, not by
   -- authorship (see the dispatch trigger).
   -- conversation_address is the peer the conversation is with.
 
   -- Internal rows (tool traces, agent errors) are record-only and are born
-  -- unarmed by their writer: agent-client — the one client that writes them —
+  -- unarmed by their writer: agent-client - the one client that writes them -
   -- inserts them with status {}. pending is the declared arm bit, and not
   -- carrying it is also how history-synced rows pass through without waking
   -- any automation.
@@ -290,9 +290,9 @@ begin
 
   -- If conversation_id is stated, the conversation is the authority on the
   -- denormalized addressing: fill what the writer omitted, refuse what they
-  -- misstated. These columns are load-bearing at dispatch time — the peer
+  -- misstated. These columns are load-bearing at dispatch time - the peer
   -- address is the recipient, organization_address picks the account and its
-  -- token, service picks the dispatcher — so drift here is a message to the
+  -- token, service picks the dispatcher - so drift here is a message to the
   -- wrong place. Together with the update-time freezes (both preserve_*
   -- triggers) this gives the composite-FK guarantee for one PK lookup,
   -- without widening the messages indexes to a four-column text key.
@@ -357,7 +357,7 @@ begin
   end if;
 
   -- Look up conversation_id. A conversation IS a channel, so this is an exact
-  -- hit on conversations_identity_idx — the key is unique, no most-recent
+  -- hit on conversations_identity_idx - the key is unique, no most-recent
   -- tiebreak.
   --
   -- organization_id is in the predicate so the scan can start from the index's
@@ -377,8 +377,8 @@ begin
   end if;
 
   -- Create conversation if it doesn't exist. Two messages for a peer nobody
-  -- has spoken to yet can arrive at once — a webhook batch, or two batches in
-  -- flight — and both find nothing above, so the insert has to survive losing
+  -- has spoken to yet can arrive at once - a webhook batch, or two batches in
+  -- flight - and both find nothing above, so the insert has to survive losing
   -- that race rather than raise on conversations_identity_idx. `do nothing`
   -- returns no row when the other writer won; read its id back instead.
   --
@@ -414,11 +414,11 @@ begin
 end;
 $$;
 
--- BEFORE UPDATE: a message's addressing is set at insert — where
--- before_insert_on_messages validates it against the conversation — and never
+-- BEFORE UPDATE: a message's addressing is set at insert - where
+-- before_insert_on_messages validates it against the conversation - and never
 -- changes: not the conversation reference, not the denormalized account and
 -- peer columns it was validated with. sender_address may be FILLED (null →
--- the actual author) but never flipped — the Slack echo of a send from
+-- the actual author) but never flipped - the Slack echo of a send from
 -- OpenBSP updates the dispatched row (sender null) with the member who sent
 -- it, while an Instagram self-message echo landing on an already-attributed
 -- row cannot rewrite it. Updates otherwise only merge content/status.
@@ -487,7 +487,7 @@ end;
 $$;
 
 -- BEFORE UPDATE, ahead of the content merge: a medium and its placeholder can
--- land on the same row in either order — the Cloud API's history sync replays
+-- land on the same row in either order - the Cloud API's history sync replays
 -- a media message as a media_placeholder and sends the asset on its own, and
 -- whichever arrives second patches the first. A stored file always wins. A
 -- placeholder landing on a row that holds a file leaves the content as it is
@@ -511,9 +511,9 @@ end;
 $$;
 
 -- AFTER trigger: a synced REMOVE dropped the entry from the service's address
--- book — delete the row too, unless a conversation still references the
+-- book - delete the row too, unless a conversation still references the
 -- address. The conversation's address equals the contact's exactly on direct
--- chats — the only shape a contact entry describes.
+-- chats - the only shape a contact entry describes.
 create function public.cleanup_removed_address_if_empty() returns trigger
 language plpgsql
 set search_path = ''
@@ -549,7 +549,7 @@ $$;
 -- split as the address (before_insert_on_conversations):
 --
 --   direct          The roster IS the identity, so it is read straight back
---                   out of the canonical address — which is why a direct is
+--                   out of the canonical address - which is why a direct is
 --                   always roster-addressed, including a note to self. Fixed
 --                   here, for good: 05-12 grants no member insert or delete
 --                   for it, because changing who is in one would make it a
@@ -560,7 +560,7 @@ $$;
 -- SECURITY DEFINER: conversations_agents is service-managed for the shapes
 -- that matter (05-12), so the caller has no INSERT of their own here. A
 -- service-role or API-key insert has no auth.uid() and so no creator to
--- record — for group/channel that yields a conversation nobody is in (see
+-- record - for group/channel that yields a conversation nobody is in (see
 -- TODO).
 create function public.after_insert_on_local_conversation() returns trigger
 language plpgsql
@@ -631,12 +631,12 @@ begin
   --                     order) and this canonicalises to sorted agent ids.
   --                     That canonical form IS the identity, so the unique
   --                     index answers "does this conversation already exist
-  --                     between these people" with a conflict — a pair and a
+  --                     between these people" with a conflict - a pair and a
   --                     party of eight are the same shape: `direct`.
   --
   -- The author is always in the room they open, so it is added rather than
   -- demanded: you cannot start a conversation you are not in, and omitting the
-  -- address entirely is then just a roster of one — a note to self, which is
+  -- address entirely is then just a roster of one - a note to self, which is
   -- what the UI's "new conversation" has always produced. One of those per
   -- member, for the same reason there is one DM per pair.
   if new.service = 'local'
@@ -689,7 +689,7 @@ begin
 
   -- A named container is identified by ITSELF, so its address is not the
   -- client's to choose. A supplied address could name the canonical roster of
-  -- two other people — a `group` addressed 'B:C' would occupy the identity
+  -- two other people - a `group` addressed 'B:C' would occupy the identity
   -- index and make the DM between B and C impossible forever, while neither
   -- could see or delete the row holding it.
   if new.service = 'local' and new.type in ('group', 'channel') then
@@ -709,7 +709,7 @@ begin
     end if;
   end if;
 
-  -- A conversation minted without a stated shape is 1:1 — that is what an
+  -- A conversation minted without a stated shape is 1:1 - that is what an
   -- inbound message from an unknown peer means, and it is the only shape
   -- WhatsApp Cloud and Instagram have. Connectors that know better state it
   -- before the message lands (generic-webhook, for whatsapp-web group JIDs and
@@ -744,14 +744,14 @@ $$;
 
 -- The invitee is the one row shape in the schema that reads a table it has no
 -- access to: 05-13 hands them their own pending invitations and nothing else,
--- while organizations (05-00) and agents (05-04) are member-only — they are
+-- while organizations (05-00) and agents (05-04) are member-only - they are
 -- not a member yet, that being the point. So the banner can name an email and
 -- a role, and cannot say WHICH organization or WHO asked.
 --
 -- These three columns answer that without opening either table. They are a
 -- snapshot of what the offer says, and the writer has no say in them: any
 -- stated value is discarded and replaced with the authority's. Insert AND
--- update, because the invitee has no way to check the text — a writer-stated
+-- update, because the invitee has no way to check the text - a writer-stated
 -- name would be a phishing field ("join Acme Payroll") rather than a
 -- denormal, and re-deriving on every write is what makes restating one
 -- pointless. It also carries a rename through to offers still open.
@@ -770,7 +770,7 @@ begin
   -- Scoped to the invitation's own organization: invitations_invited_by_fkey
   -- points at agents(id) alone, so nothing stops an owner from naming an
   -- agent in someone else's tenant, and copying that name here would be the
-  -- one place it becomes readable. A mismatch leaves both columns null —
+  -- one place it becomes readable. A mismatch leaves both columns null -
   -- `select into` assigns null when no row is found.
   select a.name, u.email
   into new.invited_by_name, new.invited_by_email

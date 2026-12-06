@@ -1,7 +1,7 @@
 # Migrating from Twilio (WhatsApp) to OpenBSP
 
 This guide is for teams already running WhatsApp through Twilio's Programmable
-Messaging API who want to swap in OpenBSP — either the hosted instance at
+Messaging API who want to swap in OpenBSP - either the hosted instance at
 [web.openbsp.dev](https://web.openbsp.dev) or a self-host.
 
 Scope: WhatsApp only. Audience: developers comfortable with HTTP and JSON.
@@ -33,7 +33,7 @@ api-key: <OpenBSP API key>
 ```
 
 The `apikey` is public (embedded in the OpenBSP web bundle). The `api-key` is
-your secret — generated in the OpenBSP dashboard under **Settings > API Keys**
+your secret - generated in the OpenBSP dashboard under **Settings > API Keys**
 and scoped to a single organization.
 
 Both required, both sent on every request.
@@ -108,7 +108,7 @@ Body=Here's%20the%20receipt
 MediaUrl=https://example.com/receipt.pdf
 ```
 
-### OpenBSP — pass a public URL through
+### OpenBSP - pass a public URL through
 
 ```json
 {
@@ -131,9 +131,9 @@ MediaUrl=https://example.com/receipt.pdf
 }
 ```
 
-OpenBSP fetches the URL, uploads to Meta, and dispatches — same as Twilio.
+OpenBSP fetches the URL, uploads to Meta, and dispatches - same as Twilio.
 
-### OpenBSP — upload once, reference internally
+### OpenBSP - upload once, reference internally
 
 If the bytes are local, you can upload to OpenBSP's Storage first and skip the
 public-URL hop:
@@ -148,7 +148,7 @@ then set:
 "file": { "uri": "internal://media/organizations/<org_id>/attachments/<hash>", ... }
 ```
 
-Twilio has no equivalent — `MediaUrl` always means "fetch this URL." Both
+Twilio has no equivalent - `MediaUrl` always means "fetch this URL." Both
 options exist in OpenBSP, public URL is the literal port.
 
 ### Pick the right `kind`
@@ -156,11 +156,11 @@ options exist in OpenBSP, public URL is the literal port.
 Twilio infers the WhatsApp message type from the media MIME. OpenBSP is
 explicit. Valid values:
 
-- `image` — `image/jpeg`, `image/png`, `image/webp`
-- `video` — `video/mp4`, `video/3gpp`
-- `audio` — `audio/aac`, `audio/mp4`, `audio/mpeg`, `audio/amr`, `audio/ogg`
-- `document` — PDFs, Office files, etc.
-- `sticker` — `image/webp`
+- `image` - `image/jpeg`, `image/png`, `image/webp`
+- `video` - `video/mp4`, `video/3gpp`
+- `audio` - `audio/aac`, `audio/mp4`, `audio/mpeg`, `audio/amr`, `audio/ogg`
+- `document` - PDFs, Office files, etc.
+- `sticker` - `image/webp`
 
 ## Send a template message
 
@@ -201,7 +201,7 @@ ContentVariables=%7B%221%22%3A%22Acme%22%2C%222%22%3A%22%2450%22%7D
 > [!IMPORTANT]
 > Twilio templates are registered with Twilio (and proxied to Meta under
 > Twilio's WABA). OpenBSP templates are registered directly with Meta under your
-> own WABA. **You cannot port `ContentSid` values** — re-create each template
+> own WABA. **You cannot port `ContentSid` values** - re-create each template
 > against your Meta account, get new names, and update your code. This is
 > unavoidable when moving off Twilio to any direct-Meta BSP.
 
@@ -301,10 +301,10 @@ Payload is JSON, not form-urlencoded:
 Two things to know:
 
 - **`messages` mixes both directions.** Filter on `data.sender_address` being
-  set — the contact authored it; it is null on outgoing — if you only want
+  set - the contact authored it; it is null on outgoing - if you only want
   inbound (the webhook fires for outgoing inserts too).
 - **No TwiML.** OpenBSP doesn't have a synchronous-reply mechanism. To reply,
-  POST a new outgoing message to `/rest/v1/messages` from your handler — same
+  POST a new outgoing message to `/rest/v1/messages` from your handler - same
   shape as any other send.
 
 ## Errors and retries
@@ -319,10 +319,10 @@ permission).
 
 Errors land in two places.
 
-**Synchronous** — HTTP 4xx on the `POST /rest/v1/messages` if the request shape
+**Synchronous** - HTTP 4xx on the `POST /rest/v1/messages` if the request shape
 is invalid (bad content kind, missing required fields, RLS rejects the org).
 
-**Async** — Meta's errors land on the `messages` row's `status`:
+**Async** - Meta's errors land on the `messages` row's `status`:
 
 ```json
 "status": {
@@ -353,7 +353,7 @@ Send-side code doesn't change once the number is connected.
 ## What this guide does not cover
 
 - **Programmatic template registration.** OpenBSP exposes Meta's Content
-  Management API at `/functions/v1/whatsapp-management/templates` — see the
+  Management API at `/functions/v1/whatsapp-management/templates` - see the
   OpenAPI spec. The dashboard handles this in the UI for most teams.
 - **OpenBSP-specific features without a Twilio equivalent**: AI agents,
   conversation pause, internal messages, multi-tenant org isolation,

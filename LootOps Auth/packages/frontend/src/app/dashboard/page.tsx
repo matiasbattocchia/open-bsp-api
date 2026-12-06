@@ -123,7 +123,7 @@ export default function DashboardOverviewPage() {
                 {card.name}
               </p>
               <p className="mt-1 text-3xl font-semibold tabular-nums tracking-tight text-[#0c163e]">
-                {card.value ?? <><span aria-hidden="true">—</span><span className="sr-only">Unavailable</span></>}
+                {card.value ?? <><span aria-hidden="true">-</span><span className="sr-only">Unavailable</span></>}
               </p>
             </div>
             <div className={`shrink-0 rounded-xl bg-[#f1f6f6] p-2.5 ${card.color}`}>

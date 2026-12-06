@@ -2,7 +2,7 @@
 -- The dispatcher refreshes inline when it needs a token, but idle connections
 -- would silently expire, so this cron sweeps every 4 hours and asks
 -- slack-management to refresh any token expiring within the next 12h
--- (connections without a refresh_token — rotation not enabled on the app —
+-- (connections without a refresh_token - rotation not enabled on the app -
 -- are skipped, making this a no-op until rotation is turned on). Mirrors
 -- 20260611114049_instagram_token_refresh_cron.sql: net.http_post to the edge
 -- function with the edge_functions_token (validated against the service-role

@@ -949,7 +949,7 @@ export default function DiscordWebhooksPage() {
                       <td className="px-4 py-3 text-zinc-500">
                         {l.application?.name || "Dashboard Composer"}
                       </td>
-                      <td className="px-4 py-3">{l.discordWebhook?.name || "—"}</td>
+                      <td className="px-4 py-3">{l.discordWebhook?.name || "-"}</td>
                       <td className="px-4 py-3">
                         <Badge
                           variant={
@@ -964,10 +964,10 @@ export default function DiscordWebhooksPage() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-zinc-500">
-                        {l.durationMs ? `${l.durationMs}ms` : "—"}
+                        {l.durationMs ? `${l.durationMs}ms` : "-"}
                       </td>
                       <td className="px-4 py-3 text-red-500 truncate max-w-[200px]">
-                        {l.errorMessage || "—"}
+                        {l.errorMessage || "-"}
                       </td>
                       <td className="px-4 py-3 text-zinc-500 whitespace-nowrap">
                         {new Date(l.createdAt).toLocaleString()}

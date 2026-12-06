@@ -4,17 +4,17 @@ alter table public.conversations_agents enable row level security;
 --
 --   PARTICIPATION  On a mirror service it reflects membership of the external
 --                  container (a Slack channel's members), and it GRANTS
---                  VISIBILITY — it is the only way into a restricted
+--                  VISIBILITY - it is the only way into a restricted
 --                  conversation. Service-managed, therefore: a member who
 --                  could insert here at will could read any private DM in the
 --                  workspace by naming its id.
 --
 --   MEMBER STATE   A row also carries the caller's own state for the
---                  conversation (extra) — read receipts, mute.
+--                  conversation (extra) - read receipts, mute.
 --
 -- One row does both, so a write for the second reaches the first: UPDATE
 -- MOVES rows, and a row that lands on another conversation is a participation
--- its owner just granted themselves — the grant INSERT refuses, arriving by a
+-- its owner just granted themselves - the grant INSERT refuses, arriving by a
 -- different verb. So all three write commands take the same line, drawn the
 -- way 05-03 draws it on conversations: every write is `local`, where
 -- participation is a thing members legitimately manage, and a mirror service
@@ -23,7 +23,7 @@ alter table public.conversations_agents enable row level security;
 --
 -- UI preferences (archived, pinned, drafts) are not member state and do not
 -- belong here. A preference has to be settable on any conversation you can
--- SEE — which is every service, and this table is writable on one.
+-- SEE - which is every service, and this table is writable on one.
 --
 -- No recursion: the conversations subqueries below run with the caller's
 -- rights and are scoped by conversations RLS, which decides membership
@@ -31,9 +31,9 @@ alter table public.conversations_agents enable row level security;
 -- its policies.
 
 -- Anyone who can see a conversation can see who else is in it (the
--- participant list — same information Slack itself shows).
+-- participant list - same information Slack itself shows).
 --
--- `to authenticated` only — no anon, unlike the other policies: anon is the
+-- `to authenticated` only - no anon, unlike the other policies: anon is the
 -- API-key path, and membership can never matter to an API key (the only
 -- visibility branch that reads this table requires auth.uid(); API keys see
 -- org-wide content only). Membership is a user concept. The table grants
@@ -51,11 +51,11 @@ using (
 
 -- Your own row, on a local conversation you can see: editing `extra`, the
 -- one column here that is nobody else's business. The visibility test is the
--- plain one — no group/channel split like the two policies below — because
+-- plain one - no group/channel split like the two policies below - because
 -- this command adds nobody: whichever way you got the row, changing your own
 -- state on it changes nothing about who is in the room.
 --
--- WITH CHECK re-tests every half, so the row cannot be re-pointed — not at
+-- WITH CHECK re-tests every half, so the row cannot be re-pointed - not at
 -- another agent, not at a conversation you cannot see, and not off `local`.
 -- (The participation branch of that test reads this table's pre-statement
 -- snapshot, so a row cannot bootstrap its own visibility by moving.)
@@ -80,7 +80,7 @@ with check (
   )
 );
 
--- Adding someone to a group, and joining a channel — the two acts the delete
+-- Adding someone to a group, and joining a channel - the two acts the delete
 -- policy below undoes, so this is its mirror image: one policy, the same two
 -- branches.
 --
@@ -116,7 +116,7 @@ with check (
       and c.service = 'local'::public.service
       and (
         -- Adding: a group you are in. There are no roles yet, so this is
-        -- deliberately flat. "You can only add people to rooms you are in" —
+        -- deliberately flat. "You can only add people to rooms you are in" -
         -- stated, not implied: a clause describing only the SHAPE of the
         -- target would let any authenticated user add anyone to any local
         -- group in the database, other tenants' included.
@@ -150,7 +150,7 @@ using (
     where c.id = conversation_id
       and c.service = 'local'::public.service
       and (
-        -- Kicking: same rule as adding, and for the same reason — shape alone
+        -- Kicking: same rule as adding, and for the same reason - shape alone
         -- would let anyone empty any group in the database.
         (
           c.type = 'group'

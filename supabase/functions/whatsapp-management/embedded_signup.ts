@@ -233,7 +233,7 @@ async function postInitDataSync(
 
 export type SignupPayload = {
   /**
-   * Optional: connects the number as this member's PERSONAL channel — the
+   * Optional: connects the number as this member's PERSONAL channel - the
    * address row carries it, scoping its conversations to that member alone.
    * Absent is the org's shared inbox.
    */
@@ -503,7 +503,7 @@ export async function performEmbeddedSignup(
   // App data sync (historical contacts + message-history import) is a
   // coexistence-only, best-effort step: Meta only allows it within 24h of the
   // WABA's onboarding (error 135000 otherwise). A sync failure must NOT fail the
-  // signup — the number is already connected and persisted above — so log and
+  // signup - the number is already connected and persisted above - so log and
   // continue. The two syncs are independent, so one failing must not skip the
   // other.
   if (payload.flow_type === "existing_phone_number") {
@@ -634,7 +634,7 @@ export async function deleteSignup(
  * What Embedded Signup's popup posts to the page when it closes without a
  * finish the page knows: the step the user left at, Meta's own error, or an
  * event name the page does not handle. Nothing of it reaches the signup
- * route, so it is the only record of an attempt that Meta stopped — a
+ * route, so it is the only record of an attempt that Meta stopped - a
  * coexistence option Meta did not offer, a number it refused.
  */
 export type SignupPopupEvent = {

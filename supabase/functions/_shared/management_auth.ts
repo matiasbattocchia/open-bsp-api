@@ -1,7 +1,7 @@
 // Authorization shared by the management functions (whatsapp, instagram,
 // whatsapp-web, ...): who may touch an org's connections. The rule, in one
 // place: admins manage every account; a member additionally manages a
-// USER-SCOPED one — an address whose agent_id names their own agent.
+// USER-SCOPED one - an address whose agent_id names their own agent.
 import type { Context } from "@hono/hono";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import type { User } from "@supabase/supabase-js";
@@ -81,7 +81,7 @@ export const authenticate: Middleware = async (c, next) => {
 /**
  * The organization the request is about: the query string when present
  * (GET/DELETE), the JSON body otherwise. Read through `c.req.json()`, which
- * memoizes the parse, because these gates run on both sides of the handler —
+ * memoizes the parse, because these gates run on both sides of the handler -
  * `requireScope` re-enters the admin gate after the handler has already read
  * the body, and the underlying stream is only readable once.
  */
@@ -98,7 +98,7 @@ async function getOrganizationId(c: Context<ManagementEnv>): Promise<string> {
 }
 
 /**
- * Requires one of the given roles in the organization — the caller's agent
+ * Requires one of the given roles in the organization - the caller's agent
  * row on the JWT path, the key's own role on the API-key path.
  */
 export function requireRoles(roles: Role[]): Middleware {
@@ -172,11 +172,11 @@ export async function getOwnAgentId(
 }
 
 /**
- * Authorizes CREATING a connection with an optional agent_id — the argument
+ * Authorizes CREATING a connection with an optional agent_id - the argument
  * that makes any service user-scoped. Absent connects the ORG'S account
  * (shared inbox): `adminGate` alone decides. Set connects a PERSONAL one:
  * any member may name their own agent; naming someone else's takes the gate,
- * plus proof the id is a live agent in the org — an address must never carry
+ * plus proof the id is a live agent in the org - an address must never carry
  * an agent_id that names nobody.
  */
 export async function requireScope(
@@ -210,7 +210,7 @@ export async function requireScope(
 
 /**
  * Whether the address is USER-SCOPED to the caller: its agent_id names their
- * own agent. For handlers whose target address arrives in the body — the
+ * own agent. For handlers whose target address arrives in the body - the
  * read/delete side of the scope rule, wherever the middleware below cannot
  * see it.
  */

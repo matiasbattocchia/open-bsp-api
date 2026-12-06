@@ -16,14 +16,14 @@ begin
   -- The addressing, in two columns:
   --
   -- sender_address is a contact reference or null: the peer who authored the
-  -- message (a phone/BSUID, a Slack workspace member — ties to
+  -- message (a phone/BSUID, a Slack workspace member - ties to
   -- contacts_addresses), or null when the account itself spoke. Deliverable
   -- vs record-only is decided by content kind + status.pending, not by
   -- authorship (see the dispatch trigger's kind whitelist).
   -- conversation_address is the peer the conversation is with.
 
   -- Internal rows (tool traces, notes, agent errors) are record-only and
-  -- never need the pending arm bit — strip it so no automation (dispatch,
+  -- never need the pending arm bit - strip it so no automation (dispatch,
   -- retry sweeps, media preprocessing) can ever pick them up.
   -- content.internal is the one marker, declared by the writer.
   if new.content->>'internal' = 'true' then
@@ -36,7 +36,7 @@ begin
   end if;
 
   -- Look up conversation_id. A conversation IS a channel, so this is an exact
-  -- hit on conversations_identity_idx — the key is unique, no most-recent
+  -- hit on conversations_identity_idx - the key is unique, no most-recent
   -- tiebreak.
   --
   -- organization_id is in the predicate so the scan can start from the index's

@@ -192,7 +192,7 @@ export async function listConversations(params: ListConversationsParams) {
   }
 
   // Query 2: Fetch full conversation data for the selected IDs. The contact
-  // comes from its own query below — the conversation's address is a soft
+  // comes from its own query below - the conversation's address is a soft
   // reference, so there is no FK for PostgREST to embed through.
   const { data: conversations } = await params.supabase
     .from("conversations")
@@ -406,7 +406,7 @@ export async function searchContacts(params: SearchContactsParams) {
     .throwOnError();
 
   // A contact known through several of the org's numbers is one row per
-  // account — collapse to one result per phone.
+  // account - collapse to one result per phone.
   const byPhone = new Map(
     contacts.map((
       c,

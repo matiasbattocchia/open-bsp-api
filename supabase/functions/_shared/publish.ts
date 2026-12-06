@@ -98,7 +98,7 @@ export async function saveChildren(
 
 /**
  * Clears the run's mark: on an error (which the caller then records), or when
- * the platform is still processing the post at the end of the run — the
+ * the platform is still processing the post at the end of the run - the
  * sweep's next pass resumes it.
  */
 export async function releasePost(

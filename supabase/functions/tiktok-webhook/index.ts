@@ -424,7 +424,7 @@ function toRows(
 
 /**
  * Makes sure the conversation exists and knows TikTok's id for it before any
- * message lands — the dispatcher sends to that id, and an agent may answer
+ * message lands - the dispatcher sends to that id, and an agent may answer
  * the moment the message is in.
  */
 async function ensureConversation(client: Client, event: Event) {

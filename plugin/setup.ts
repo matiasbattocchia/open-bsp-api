@@ -239,7 +239,7 @@ async function nameQuestion(
   return {
     header: "Organization",
     question:
-      "Name your new organization — it holds your accounts, conversations and team. Pick a name or type one.",
+      "Name your new organization - it holds your accounts, conversations and team. Pick a name or type one.",
     options,
     typed: {
       hint: "the organization's name",
@@ -253,10 +253,10 @@ async function nameQuestion(
 type Connectable = "whatsapp" | "whatsapp-web" | "instagram" | "tiktok";
 
 const SERVICES: Record<Connectable, string> = {
-  whatsapp: "WhatsApp — business account, official API",
-  "whatsapp-web": "WhatsApp Web — any account, unofficial API",
-  instagram: "Instagram — professional account",
-  tiktok: "TikTok — business account",
+  whatsapp: "WhatsApp - business account, official API",
+  "whatsapp-web": "WhatsApp Web - any account, unofficial API",
+  instagram: "Instagram - professional account",
+  tiktok: "TikTok - business account",
 };
 
 const SERVICE_NAMES: Record<Connectable, string> = {
@@ -462,7 +462,7 @@ async function accountsStep(
     option("whatsapp"),
     option("whatsapp-web"),
     {
-      label: add("Instagram or TikTok — business account"),
+      label: add("Instagram or TikTok - business account"),
       then: () =>
         Promise.resolve<Question>({
           header: "Accounts",
@@ -539,7 +539,7 @@ const RUNNERS: Record<Step, Runner> = {
 
 const ANSWERING = [
   "Permission mode: whether Claude may send and change things (read only, ask first, allow) is in /config: search OpenBSP. Tell the user so.",
-  "Next: the user tells Claude how, when and what to answer — who they are, the tone, what never to promise. Tell them so, and offer to keep it in CLAUDE.md for later sessions.",
+  "Next: the user tells Claude how, when and what to answer - who they are, the tone, what never to promise. Tell them so, and offer to keep it in CLAUDE.md for later sessions.",
 ].join("\n");
 
 /** What the setup tool returns: the next question, or the summary. */

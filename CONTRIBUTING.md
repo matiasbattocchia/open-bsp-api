@@ -50,8 +50,8 @@ cd plugin && deno lint && deno check . && cd ..
 ```
 
 `deno fmt` formats in place; CI only verifies (`deno fmt --check`), so a commit
-with unformatted files — including Markdown such as `README.md` or the docs in
-the repo root — will fail the check. Run `deno fmt --check` to preview what
+with unformatted files - including Markdown such as `README.md` or the docs in
+the repo root - will fail the check. Run `deno fmt --check` to preview what
 would fail without changing any files.
 
 ## Submitting Changes

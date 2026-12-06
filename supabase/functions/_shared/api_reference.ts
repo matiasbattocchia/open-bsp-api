@@ -24,20 +24,20 @@ All \`/rest/v1/\` endpoints use [PostgREST](https://postgrest.org) syntax.
 
 ### Selecting columns
 
-\`?select=name,address\` — only return these columns.
+\`?select=name,address\` - only return these columns.
 
 ### Embedding relations (joins)
 
-\`?select=*,messages(id,content,sender_address)\` — embed related table via FK, with column selection.
+\`?select=*,messages(id,content,sender_address)\` - embed related table via FK, with column selection.
 
 ### Ordering
 
-\`?order=created_at.desc\` — sort descending.
-\`?order=name.asc,created_at.desc\` — multi-column sort.
+\`?order=created_at.desc\` - sort descending.
+\`?order=name.asc,created_at.desc\` - multi-column sort.
 
 ### Pagination
 
-\`?limit=10&offset=20\` — limit and offset.
+\`?limit=10&offset=20\` - limit and offset.
 Or use the \`Range\` header: \`Range: 0-9\` (first 10 rows).
 
 ### Insert (POST)
@@ -143,14 +143,14 @@ Types: text, file, data. Kinds vary by type (text: text/caption; file: audio/ima
 
 **Edits and deletes:** an edit replaces a message's \`content.text\` and \`content.mentions\` and stamps \`status.edited\`; a delete stamps \`status.deleted\` and leaves the content. Either can arrive before its message: until the message does, its row holds the edit's text, or nothing (\`content\` \`{}\`) for a delete.
 
-**Comments (Instagram, TikTok):** a comment on one of the account's posts is filed in the post's publication (a conversation of type \`publication\`, its first message the post), with \`sender_address\` its author and, for a reply, \`content.re_message_id\` the comment it answers. A contact's chat is their direct conversation's messages plus their comments and the account's answers under them — three reads, merged by \`timestamp\`:
+**Comments (Instagram, TikTok):** a comment on one of the account's posts is filed in the post's publication (a conversation of type \`publication\`, its first message the post), with \`sender_address\` its author and, for a reply, \`content.re_message_id\` the comment it answers. A contact's chat is their direct conversation's messages plus their comments and the account's answers under them - three reads, merged by \`timestamp\`:
 1. \`GET /rest/v1/messages?conversation_id=eq.<direct id>\`
 2. \`GET /rest/v1/messages?organization_id=eq.<org>&organization_address=eq.<account>&sender_address=eq.<contact>&content->>kind=eq.comment\` (their comments)
 3. \`GET /rest/v1/messages?conversation_id=in.(<their comments' conversations>)&sender_address=is.null&content->>kind=eq.comment&content->>re_message_id=in.(<their comments' external_ids>)\` (the answers)
 To answer a comment in public, insert a message with \`{"type": "data", "kind": "comment", "data": {}, "text": "...", "re_message_id": "<the comment's external_id>"}\` in the comment's conversation; without \`re_message_id\`, in a publication, it is a comment on the post. On Instagram a comment also opens a window for one DM to its author (7 days): a plain text in their direct conversation, which the dispatcher addresses to their latest comment when their window is closed.
 \`content.internal: true\` marks a record-only row (AI tool traces, errors): never dispatched, not part of the conversation.
 
-**Text limits:** an outgoing text (or caption) longer than its service sends is refused at insert — whatsapp 4096 (caption 1024), instagram 1000, tiktok 6000, slack 40000, whatsapp-web 65536 characters; a post's caption 2200. \`POST /rest/v1/rpc/text_limit\` with \`{"service": "...", "type": "text"|"file"|"post"}\` returns it. Split longer texts into several messages.
+**Text limits:** an outgoing text (or caption) longer than its service sends is refused at insert - whatsapp 4096 (caption 1024), instagram 1000, tiktok 6000, slack 40000, whatsapp-web 65536 characters; a post's caption 2200. \`POST /rest/v1/rpc/text_limit\` with \`{"service": "...", "type": "text"|"file"|"post"}\` returns it. Split longer texts into several messages.
 
 **Read receipts and typing:** to show a contact their message was read, or that an answer is being typed, set it on their message: \`PATCH /rest/v1/messages?id=eq.<id>\` with \`{"status": {"read": "<now>", "typing": "<now>"}}\` (either or both; \`status\` merges into what is there). It goes out when set within the last 60 seconds: read and typing on WhatsApp (where typing also marks the message read), Instagram and WhatsApp-Web; read on TikTok; neither on Slack.
 
@@ -323,7 +323,7 @@ Connecting accounts runs through the MCP server's own tools (WhatsApp Business, 
 **List contacts (first 10):**
 \`GET /rest/v1/contacts_addresses?select=address,extra,status&limit=10&order=address.asc\`
 
-**Search contacts by name:** (name lives in extra — saved address-book name or push name)
+**Search contacts by name:** (name lives in extra - saved address-book name or push name)
 \`GET /rest/v1/contacts_addresses?or=(extra->synced->>name.ilike.*john*,extra->>name.ilike.*john*)&select=address,extra\`
 
 **Recent conversations:**
@@ -344,7 +344,7 @@ Connecting accounts runs through the MCP server's own tools (WhatsApp Business, 
 **Create a contact address:**
 \`POST /rest/v1/contacts_addresses\` with body \`{"organization_id": "<uuid>", "organization_address": "<org_phone_number_id>", "service": "whatsapp", "address": "<contact_phone>", "extra": {"name": "John Doe"}}\` and header \`Prefer: return=representation\`
 
-**Send a message (via insert):** the conversation's service, organization_address and address say where it goes — any service.
+**Send a message (via insert):** the conversation's service, organization_address and address say where it goes - any service.
 \`POST /rest/v1/messages\` with body:
 \`\`\`json
 {
@@ -367,7 +367,7 @@ A template with named variables (\`{{first_name}}\`) takes each value with its n
 At insert the template is checked against the account's templates (it must exist, be approved, get one value per variable and, if it is marketing, go to a contact who has not stopped the account's marketing messages; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`GET /rest/v1/whatsapp_templates\` lists the account's templates and their variables.
 Note: The \`reply\` tool is easier: it takes a conversation_id and fills in the rest.
 
-**Publish a post (Instagram, TikTok):** a post is a publication — a conversation of type \`publication\` — whose first message is the post; the dispatcher publishes it at the message's \`timestamp\` (now by default; a later one schedules it, published within about a minute of it). Create the publication, then its post:
+**Publish a post (Instagram, TikTok):** a post is a publication - a conversation of type \`publication\` - whose first message is the post; the dispatcher publishes it at the message's \`timestamp\` (now by default; a later one schedules it, published within about a minute of it). Create the publication, then its post:
 \`POST /rest/v1/conversations\` with body \`{"organization_id": "<uuid>", "service": "instagram", "organization_address": "<account address>", "address": "", "type": "publication"}\` and header \`Prefer: return=representation\` (its address becomes its own id), then
 \`\`\`json
 POST /rest/v1/messages
@@ -380,8 +380,8 @@ POST /rest/v1/messages
     "text": "The caption", "data": {}}
 }
 \`\`\`
-The kind is what it is published as: \`post\` (on Instagram a JPEG image, or a video, which Instagram makes a reel; on TikTok a video — MP4, MOV, WebM — or a JPEG or WebP photo), \`reel\` (Instagram, a video) or \`story\` (Instagram, either; it shows no caption). Several media — an Instagram carousel (images and videos) or a TikTok photo post (images) — make the post a bundle, its one caption at the root: \`{"version": "1", "type": "parts", "kind": "post", "text": "The caption", "data": {}, "parts": [{"type": "file", "kind": "image", "file": {...}, "text": "this image's alt text"}, ...]}\`. A post's media are described like any file's. \`data\` is its configuration, and its link once published (\`data.url\`).
-Options go in \`content.data.options\`, named as the service's API names them (one it doesn't take is refused): Instagram — \`collaborators\` (up to 3 usernames; not on stories), \`user_tags\` (\`[{"username", "x", "y"}]\`, x/y from 0 to 1 on images), \`alt_text\` (images), \`share_to_feed\` (reels), \`is_ai_generated\`, a reel's cover \`thumb_offset\` (ms) or \`cover_url\`, and \`comment_enabled: false\` (comments off, set right after publishing); TikTok — \`disable_comment\`, \`disable_duet\` and \`disable_stitch\` (videos), \`is_brand_organic\` ("Promotional content"), \`is_branded_content\` ("Paid partnership"), \`is_ai_generated\`, a video's cover \`thumbnail_offset\` (ms) or \`custom_thumbnail_url\`, and a photo post's \`title\` and \`photo_cover_index\`. Editing the medium (a frame, a trim, the sound) is not an option: publish it already edited.
+The kind is what it is published as: \`post\` (on Instagram a JPEG image, or a video, which Instagram makes a reel; on TikTok a video - MP4, MOV, WebM - or a JPEG or WebP photo), \`reel\` (Instagram, a video) or \`story\` (Instagram, either; it shows no caption). Several media - an Instagram carousel (images and videos) or a TikTok photo post (images) - make the post a bundle, its one caption at the root: \`{"version": "1", "type": "parts", "kind": "post", "text": "The caption", "data": {}, "parts": [{"type": "file", "kind": "image", "file": {...}, "text": "this image's alt text"}, ...]}\`. A post's media are described like any file's. \`data\` is its configuration, and its link once published (\`data.url\`).
+Options go in \`content.data.options\`, named as the service's API names them (one it doesn't take is refused): Instagram - \`collaborators\` (up to 3 usernames; not on stories), \`user_tags\` (\`[{"username", "x", "y"}]\`, x/y from 0 to 1 on images), \`alt_text\` (images), \`share_to_feed\` (reels), \`is_ai_generated\`, a reel's cover \`thumb_offset\` (ms) or \`cover_url\`, and \`comment_enabled: false\` (comments off, set right after publishing); TikTok - \`disable_comment\`, \`disable_duet\` and \`disable_stitch\` (videos), \`is_brand_organic\` ("Promotional content"), \`is_branded_content\` ("Paid partnership"), \`is_ai_generated\`, a video's cover \`thumbnail_offset\` (ms) or \`custom_thumbnail_url\`, and a photo post's \`title\` and \`photo_cover_index\`. Editing the medium (a frame, a trim, the sound) is not an option: publish it already edited.
 Cancel one not published yet by deleting its publication: \`DELETE /rest/v1/conversations?id=eq.<publication id>\` (a published one can't be deleted). To reschedule, cancel and create it again.
 List them: \`GET /rest/v1/conversations?type=eq.publication&select=id,service,organization_address,external_id,messages(timestamp,content,status)&order=created_at.desc\`
 The \`publish\` tool is easier: it takes the account, the medium and the caption.

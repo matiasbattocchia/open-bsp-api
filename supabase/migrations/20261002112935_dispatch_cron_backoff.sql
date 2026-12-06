@@ -1,6 +1,6 @@
 -- The retry sweep backs off exponentially: a pending row is re-dispatched when
 -- it is 1, 2, 4, 8 and 16 minutes old, then every 30 minutes until the 12-hour
--- window closes — 29 attempts, not 720. The schedule is read off the row's own
+-- window closes - 29 attempts, not 720. The schedule is read off the row's own
 -- age, so it holds no per-row state and serves every service's dispatcher
 -- alike. In the 30 days to 2026-10-02 every retried message that went out did
 -- so within 5 minutes, which the early attempts still cover; a provider outage

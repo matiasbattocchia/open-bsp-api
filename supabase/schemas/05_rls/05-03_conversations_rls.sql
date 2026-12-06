@@ -2,14 +2,14 @@ alter table public.conversations enable row level security;
 
 -- A conversation is a MIRROR of state that lives on someone else's server: a
 -- Slack channel, a WhatsApp chat. Renaming one here does not rename it there,
--- deleting one here does not leave the channel — it just drops our copy, and
+-- deleting one here does not leave the channel - it just drops our copy, and
 -- takes the messages with it (messages.conversation_id cascades). So members
 -- get SELECT and nothing else on every service but `local`.
 --
 -- It is also why `extra` needs no protection of its own. Facts the ingestor
 -- owns (is_bot_member, channel_archived, topic, purpose) sit in the same bag
 -- as cosmetic ones and stay safe, because no API role holds UPDATE here at
--- all — for the same reason `type` is safe.
+-- all - for the same reason `type` is safe.
 --
 -- Creation is not granted either. A member starts a conversation by inserting
 -- the first MESSAGE; before_insert_on_messages (SECURITY DEFINER) mints the
@@ -17,7 +17,7 @@ alter table public.conversations enable row level security;
 -- two, and means a member cannot pre-seed a row for, say, a Slack channel the
 -- bot has not joined. Services that cannot be initiated at all (Instagram,
 -- which only allows replies inside its window) fail in the dispatcher, where
--- the real rule lives — not here.
+-- the real rule lives - not here.
 --
 -- A publication is the exception, below: the account's own post, which this
 -- side creates and the platform mirrors, not the other way round.
@@ -111,7 +111,7 @@ using (
   )
 );
 
--- A publication is a post the account makes, so a member creates it — the one
+-- A publication is a post the account makes, so a member creates it - the one
 -- shape on a mirror service that starts here: the conversation first, then its
 -- post as the first message, which the dispatcher publishes. Its address is
 -- its own id and its external_id the platform's, both set by

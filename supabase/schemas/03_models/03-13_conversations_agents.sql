@@ -10,7 +10,7 @@
 --                    join and leave through RLS (05-12).
 --
 -- Where a conversation is visible org-wide anyway (a shared inbox), a row
--- here is not what grants that — it just carries the member's own state for
+-- here is not what grants that - it just carries the member's own state for
 -- the conversation in `extra`. Either way the split above is the one 05-12
 -- enforces: members write this table on `local`, and read it everywhere.
 create table public.conversations_agents (
@@ -21,8 +21,8 @@ create table public.conversations_agents (
   -- one there is. Cascade makes "disconnect = delete the address row" drop
   -- this connection's visibility, and nothing from other services.
   --
-  -- Always the conversation's own — a Slack membership stems from a Slack
-  -- identity — so it is redundant in principle and required in practice:
+  -- Always the conversation's own - a Slack membership stems from a Slack
+  -- identity - so it is redundant in principle and required in practice:
   -- organizations_addresses is keyed on it, and the reference below cannot pin
   -- the account without it. Writer-stated, like every other column: a wrong
   -- value fails the account FK, because the services that populate this table
@@ -60,8 +60,8 @@ on delete cascade;
 -- Both references carry organization_id, so the tenant cannot disagree with
 -- itself. Members write this table (05-12), and organization_id is theirs to
 -- state; single-column references would leave it free to name ANOTHER
--- organization while conversation_id names ours — the pair FK above only
--- checks its two columns against each other — and would let a local group
+-- organization while conversation_id names ours - the pair FK above only
+-- checks its two columns against each other - and would let a local group
 -- accept an agent from another organization. Cross-tenant writes, and the
 -- first would invert the cascade: a stranger's address row could then delete
 -- our membership.

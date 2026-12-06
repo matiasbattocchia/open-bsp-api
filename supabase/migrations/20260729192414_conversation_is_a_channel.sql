@@ -248,14 +248,14 @@ begin
   --                     order) and this canonicalises to sorted agent ids.
   --                     That canonical form IS the identity, so the unique
   --                     index answers "does this conversation already exist
-  --                     between these people" with a conflict — for two
+  --                     between these people" with a conflict - for two
   --                     participants and for eight alike. direct and multiple
   --                     differ only in how many ids there are, so neither is
   --                     a special case of the other.
   --
   -- The author is always in the room they open, so it is added rather than
   -- demanded: you cannot start a conversation you are not in, and omitting the
-  -- address entirely is then just a roster of one — a note to self, which is
+  -- address entirely is then just a roster of one - a note to self, which is
   -- what the UI's "new conversation" has always produced. One of those per
   -- member, for the same reason there is one DM per pair.
   if new.service = 'local'
@@ -314,14 +314,14 @@ begin
 
   -- A named container is identified by ITSELF, so its address is not the
   -- client's to choose. A supplied address could name the canonical roster of
-  -- two other people — a `group` addressed 'B:C' would occupy the identity
+  -- two other people - a `group` addressed 'B:C' would occupy the identity
   -- index and make the DM between B and C impossible forever, while neither
   -- could see or delete the row holding it.
   if new.service = 'local' and new.type in ('group', 'channel') then
     new.conversation_address := new.id::text;
   end if;
 
-  -- A conversation minted without a stated shape is 1:1 — that is what an
+  -- A conversation minted without a stated shape is 1:1 - that is what an
   -- inbound message from an unknown peer means, and it is the only shape
   -- WhatsApp Cloud and Instagram have. Connectors that know better state it
   -- before the message lands (generic-webhook, for whatsapp-web group JIDs and
@@ -393,7 +393,7 @@ begin
   -- direction and contact_address are dropped.
   --
   -- sender_address is a contact reference or null: the peer who authored the
-  -- message (a phone/BSUID, a Slack workspace member — ties to
+  -- message (a phone/BSUID, a Slack workspace member - ties to
   -- contacts_addresses), or null when the account itself spoke. Deliverable
   -- vs record-only is decided by content kind + status.pending, not by
   -- authorship (see the dispatch trigger's kind whitelist).
@@ -412,7 +412,7 @@ begin
   end if;
 
   -- Internal rows (tool traces, notes, agent errors) are record-only and
-  -- never need the pending arm bit — strip it so no automation (dispatch,
+  -- never need the pending arm bit - strip it so no automation (dispatch,
   -- retry sweeps, media preprocessing) can ever pick them up. This also IS
   -- the deprecation of dispatching agent errors.
   if new.direction = 'internal'::public.direction then
@@ -425,13 +425,13 @@ begin
   end if;
 
   -- Look up conversation_id. A conversation IS a channel, so this is an exact
-  -- hit on conversations_identity_idx — no `status` predicate (the session
+  -- hit on conversations_identity_idx - no `status` predicate (the session
   -- dimension is gone) and no most-recent tiebreak (the key is unique).
   --
   -- organization_id is in the predicate so the scan can start from the index's
   -- leading column. Plain equality throughout: conversation_address is never
-  -- null, so the old `is not distinct from` — which is not indexable and
-  -- degraded it to a filter over every conversation on the account — is gone.
+  -- null, so the old `is not distinct from` - which is not indexable and
+  -- degraded it to a filter over every conversation on the account - is gone.
   --
   -- A peerless (local) message with neither conversation_id nor
   -- conversation_address matches nothing and falls through to the insert
@@ -579,12 +579,12 @@ AS $function$
   -- auth.uid() in the ownerless test itself, so this is the only rule an API
   -- key can satisfy.
   --
-  -- The org filter is redundant with every policy that calls this — each one
+  -- The org filter is redundant with every policy that calls this - each one
   -- already ANDs `organization_id in get_authorized_orgs(…)`. It is here
   -- because policies are not the only caller: this is a public, SECURITY
   -- DEFINER function, so PostgREST publishes it at /rpc/get_visible_addresses,
   -- where nothing wraps it and RLS does not apply. Without the filter that
-  -- call answers with every shared inbox in the DATABASE — other tenants' org
+  -- call answers with every shared inbox in the DATABASE - other tenants' org
   -- ids and account addresses, WhatsApp business numbers among them.
   select oa.organization_id, oa.address
   from public.organizations_addresses oa
@@ -787,7 +787,7 @@ alter table public.conversations_agents disable trigger user;
 --    was Slack's own vocabulary; `type` is the cross-service one, and a
 --    private channel is the same shape as a WhatsApp group. `private` meant
 --    "the account rule does not apply here"; the fact underneath it is the
---    bot's presence, which is what we actually observe — so it inverts.
+--    bot's presence, which is what we actually observe - so it inverts.
 update public.conversations c
 set type = case cs.channel_type
              when 'im' then 'direct'
@@ -803,7 +803,7 @@ where cs.conversation_id = c.id;
 
 -- 2. Every other service has one shape, except whatsapp-web, where the bridge
 --    distinguishes them by address: a bare phone number for a direct chat, a
---    full JID otherwise whose domain names the kind — the same test its
+--    full JID otherwise whose domain names the kind - the same test its
 --    dispatcher applies in reverse. Production carries 365 …@g.us groups and
 --    one …@broadcast. Slack is excluded: a row with no conversations_system
 --    entry was never classified, and null is what makes its ingestor
@@ -818,8 +818,8 @@ set type = case
 where type is null
   and service <> 'slack'::public.service;
 
--- 3. status was the session dimension. Its one real meaning — a Slack channel
---    was archived — is channel state, so it moves into extra, named
+-- 3. status was the session dimension. Its one real meaning - a Slack channel
+--    was archived - is channel state, so it moves into extra, named
 --    channel_archived to stay clear of the `archived` UI preference.
 update public.conversations
 set extra = coalesce(extra, '{}'::jsonb)
@@ -833,7 +833,7 @@ where conversation_address is null;
 
 -- 5. Merge duplicate channels: production accumulated 136 duplicated keys over
 --    529 rows under lookup-then-insert. Identity is invariant now, so the
---    oldest row IS the channel — repoint everything at it and drop the rest.
+--    oldest row IS the channel - repoint everything at it and drop the rest.
 create temporary table _conv_merge on commit drop as
 select id,
        first_value(id) over (

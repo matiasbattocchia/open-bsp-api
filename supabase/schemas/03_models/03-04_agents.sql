@@ -8,13 +8,13 @@ create table public.agents (
   -- metalúrgico", "Recopiladora de datos") are not roles; they stay in
   -- `extra`, where they belong next to the prompt.
   role public.role default 'member'::public.role not null,
-  -- An agent with no `user_id` is nobody's membership — an AI agent: that is
+  -- An agent with no `user_id` is nobody's membership - an AI agent: that is
   -- what agent-client runs, and what every access helper skips.
   --
   -- The one row shape that could lie is a person whose auth user was erased:
   -- user_id goes null, the agent survives, and it starts looking like an AI
   -- agent. Harmless in practice (agent-client needs a model and instructions
-  -- to do anything), and the cure is upstream — an owner cannot erase their
+  -- to do anything), and the cure is upstream - an owner cannot erase their
   -- user at all (prevent_owner_user_deletion), and a member who leaves is
   -- marked deleted_at, which is the other half of the test.
   extra jsonb,
@@ -22,7 +22,7 @@ create table public.agents (
   -- row instead: an agent outlives their membership, because messages name
   -- them as author and local rosters name them in the conversation ADDRESS
   -- itself. Every access helper (04-01, 04-02) skips a marked agent, so this
-  -- revokes exactly what a delete would. Members cannot clear it —
+  -- revokes exactly what a delete would. Members cannot clear it -
   -- preserve_agent_deletion.
   deleted_at timestamp with time zone,
   created_at timestamp with time zone default now() not null,
@@ -31,7 +31,7 @@ create table public.agents (
 
 -- TOTAL, not partial on deleted_at: one row per person per organization,
 -- forever. A former member keeps their user_id, so re-adding them has to find
--- that row and revive it — which is what accept_invitation's ON CONFLICT does,
+-- that row and revive it - which is what accept_invitation's ON CONFLICT does,
 -- and it can only conflict against an index that still contains the marked
 -- row. Minting a second agent instead would strand their message authorship
 -- and every local DM keyed on the old id.
@@ -71,7 +71,7 @@ on delete set null;
 
 -- Declared here (not in 03-01) because agents is created after
 -- organizations_addresses. `restrict`: deleting a connected account is an
--- API-side operation (revoke tokens etc.), not just a row delete — so an
+-- API-side operation (revoke tokens etc.), not just a row delete - so an
 -- agent cannot be removed while it still owns addresses. Offboarding deletes
 -- the address first (cascading its data: if the account's owner goes away,
 -- its messages do too), then the agent.
@@ -115,7 +115,7 @@ for each row
 execute function public.moddatetime('updated_at');
 
 -- `user_id is not null`: an owner is a person, and having an auth identity
--- is what makes one — it holds even for an AI agent that somehow carries the
+-- is what makes one - it holds even for an AI agent that somehow carries the
 -- owner role.
 --
 -- `old.deleted_at is null` on the update guard: a marked agent is already not

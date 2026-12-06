@@ -38,7 +38,7 @@ import { inspect } from "node:util";
 dayjs.extend(utc);
 
 // Whether this agent answers by calling `respond` (several messages per
-// turn) or in plain text (one). Opt out per agent — see AIAgentExtra.
+// turn) or in plain text (one). Opt out per agent - see AIAgentExtra.
 const multiMessageResponse = (agent: AgentRowWithExtra): boolean =>
   agent.extra.multi_message_response ?? true;
 
@@ -358,7 +358,7 @@ export class ChatCompletionsHandler
     }
 
     // Another agent's tool rows would otherwise render as THIS agent's own
-    // tool_calls — toChatCompletion maps any local tool trace to the
+    // tool_calls - toChatCompletion maps any local tool trace to the
     // assistant role regardless of author.
     messages = this.removeOtherAgentsToolMessages(messages);
     // TODO: remove tool messages of missing tool definitions (this.tools)?
@@ -758,7 +758,7 @@ export class ChatCompletionsHandler
         return { messages };
       }
 
-      // Regular tool calls — existing logic
+      // Regular tool calls - existing logic
       const taskId = crypto.randomUUID();
 
       const messages = message.tool_calls.map((toolCall): MessageInsert => {

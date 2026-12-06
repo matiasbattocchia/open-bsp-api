@@ -55,7 +55,7 @@ to authenticated, anon
 using ((organization_id IN ( SELECT public.get_authorized_orgs('owner'::public.role) AS get_authorized_orgs)));
 
 -- notify_webhook triggers are named with a z_ prefix so they fire LAST among
--- each table's AFTER-row triggers (Postgres fires them in alphabetical order) —
+-- each table's AFTER-row triggers (Postgres fires them in alphabetical order) -
 -- the webhook is the final signal, after billing/dispatch/cleanup side effects.
 CREATE TRIGGER z_notify_webhook_contacts AFTER INSERT OR UPDATE ON public.contacts FOR EACH ROW EXECUTE FUNCTION public.notify_webhook();
 
@@ -69,7 +69,7 @@ CREATE TRIGGER z_notify_webhook_messages AFTER INSERT OR UPDATE ON public.messag
 
 CREATE TRIGGER z_notify_webhook_organizations_addresses AFTER INSERT OR UPDATE ON public.organizations_addresses FOR EACH ROW EXECUTE FUNCTION public.notify_webhook();
 
--- Data backfill — db diff emits only schema, so this DML is hand-written (and
+-- Data backfill - db diff emits only schema, so this DML is hand-written (and
 -- you explicitly asked for it): set service on existing log rows from their
 -- category, then rename the instagram_login category to the service-scoped
 -- 'login'.

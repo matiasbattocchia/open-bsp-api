@@ -4,7 +4,7 @@
 -- second run would publish the post twice. The run marks the row when it
 -- starts (`status.publishing`, its time) and clears it when it ends; the
 -- sweep skips a row marked in the last 10 minutes, past an edge function's
--- life, so it only re-dispatches a post whose run died — which resumes from
+-- life, so it only re-dispatches a post whose run died - which resumes from
 -- the upload that run saved (_shared/publish.ts).
 --
 -- Hand-written: pg_cron schedules are imperative, db diff cannot model them.

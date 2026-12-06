@@ -115,8 +115,8 @@ async function callBridge(
 // (and/or a phone pairing code) for the UI to render.
 //
 // agent_id decides the scope: absent pairs the ORG'S number (shared inbox,
-// admin+); set pairs a personal one — the address row will carry it, making
-// its conversations visible to that member alone — and any member may pair
+// admin+); set pairs a personal one - the address row will carry it, making
+// its conversations visible to that member alone - and any member may pair
 // their own (see requireScope).
 app.post(
   "/whatsapp-web-management/sessions",
@@ -201,7 +201,7 @@ app.get(
 );
 
 // Logout: the bridge logs the device out and deletes it from its session
-// store; the organizations_addresses row is marked disconnected here — first,
+// store; the organizations_addresses row is marked disconnected here - first,
 // so the logged_out the bridge may post while logging out finds the row no
 // longer connected and takes it for what it is, a member's own disconnect.
 app.delete(
@@ -281,14 +281,14 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
       /** The session's own number (canonical bare digits) */
       address: string;
       /**
-       * Echoed from pairing. Set makes the address USER-SCOPED — its
+       * Echoed from pairing. Set makes the address USER-SCOPED - its
        * conversations visible to that member alone; absent is the org's
        * shared inbox.
        */
       agent_id?: string;
       /**
        * connected: { device_jid } on a pairing, nothing on a reconnect;
-       * logged_out: { reason }; temporary_ban: { code, expire } — expire in
+       * logged_out: { reason }; temporary_ban: { code, expire } - expire in
        * seconds, when WhatsApp says; profile: { profile }, every field of it.
        */
       extra?: Record<string, Json>;
@@ -298,7 +298,7 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
 
   if (event === "connected" && !extra?.device_jid) {
     // A paired session's socket back after a drop. It lifts what only a
-    // reconnect mends — the session taken over, the client outdated — and
+    // reconnect mends - the session taken over, the client outdated - and
     // nothing else: a row a member disconnected, or one moved to another
     // organization, stays as it is, and so does this one while another
     // organization has the number connected.
@@ -334,7 +334,7 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
         // For whatsapp-web the address IS the bare phone number (unlike the
         // Cloud API, where address is an opaque phone_number_id). Mirror it into
         // extra.phone_number so consumers that key off that field work across
-        // both services — notably the MCP `Allowed-Accounts` filter, which
+        // both services - notably the MCP `Allowed-Accounts` filter, which
         // matches on extra->>phone_number and would otherwise never match a
         // whatsapp-web account.
         extra: { ...extra, phone_number: address },
@@ -347,7 +347,7 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
       // its start (another account connected meanwhile), or a session the
       // bridge brings back for an account disconnected here. Nobody is
       // watching, so the refusal is recorded for the organization, and the
-      // session is logged out — kept, it would relay messages for an account
+      // session is logged out - kept, it would relay messages for an account
       // that is not connected.
       await recordRefusedConnection(
         client,

@@ -91,7 +91,7 @@ type AnthropicToolInfo = {
 };
 
 /**
- * A mention — who the text calls out. Dual-keyed the way authorship is:
+ * A mention - who the text calls out. Dual-keyed the way authorship is:
  * `address` in contact space (a WhatsApp participant's digits, a Slack user
  * id), `agent_id` in member space; either or both may be set. `name` is the
  * display text as it appears in `text` ("@Ana" ⇒ name "Ana"), which is also
@@ -141,7 +141,7 @@ export const MediaTypes = [
 /**
  * The media type of a file, by its kind, for what reads it as one (the media
  * preprocessor's prompts): a sticker is an image, and the kinds that are an
- * image or a video — the account's posts, Instagram's stories — are what
+ * image or a video - the account's posts, Instagram's stories - are what
  * their mime type says.
  */
 export function mediaTypeOf(
@@ -171,7 +171,7 @@ export type FilePart = {
   file: {
     mime_type: string;
     // internal://media/organizations/${organization_id}/attachments/${hash},
-    // or an external http(s) URL — those are never downloaded on our side;
+    // or an external http(s) URL - those are never downloaded on our side;
     // dispatchers pass them as links for the service to fetch itself.
     uri: string;
     name?: string;
@@ -266,12 +266,12 @@ type TemplatePart = DataPart<"template", Template> & {
 /**
  * A medium that arrived without its bytes: the Cloud API sends this when it
  * cannot hand the media over, and every service writes it for media it did
- * not store — a history import, a failed download, an oversized file, a full
+ * not store - a history import, a failed download, an oversized file, a full
  * storage quota (see withoutMedia), the reason in `status.errors`. A FilePart,
  * by contrast, always holds stored bytes or an external URL.
  *
  * `data` stays empty, as the Cloud API leaves it. Whatever IS known about the
- * medium goes in `file` — the field a reader already consults for a FilePart,
+ * medium goes in `file` - the field a reader already consults for a FilePart,
  * minus the `uri` that is the entire thing missing here.
  */
 type MediaPlaceholderPart =
@@ -308,24 +308,24 @@ type ReferralPart = DataPart<"referral", InstagramReferral>;
 // `:name:` for e.g. Slack custom emoji). `name`/`unicode` are optional only
 // because Meta removal events don't say which emoji is being removed
 // (unambiguous there: one reaction per user per message). Legacy rows exist
-// as TextPart kind 'reaction' — read-side only.
+// as TextPart kind 'reaction' - read-side only.
 export type ReactionPart = DataPart<"reaction", {
   action: "added" | "removed";
   /** Service-native emoji id, e.g. Slack "thumbsup", Discord custom-emoji
    * id; for Meta the Unicode emoji itself. */
   name?: string;
-  /** Unicode rendering, e.g. "👍" — absent only for emoji with no Unicode
+  /** Unicode rendering, e.g. "👍" - absent only for emoji with no Unicode
    * form (custom workspace emoji) and Meta removals. */
   unicode?: string;
 }>;
 
 // Shared Instagram post/reel (attachment types ig_post, ig_reel, reel) or
 // TikTok post. Unlike real media, the url is a public permalink (an HTML page,
-// not a downloadable CDN file), so these are modeled as data — a link card —
+// not a downloadable CDN file), so these are modeled as data - a link card -
 // and skipped by media download. `data.type` keeps the original attachment
 // type so consumers can label it (post vs reel); `url` is the permalink and
 // `title` the shared item's caption when provided. A TikTok post carries its
-// `item_id`, which is what sending one takes — and TikTok only sends the
+// `item_id`, which is what sending one takes - and TikTok only sends the
 // account's own posts.
 export type SharePart = DataPart<"share", {
   type: "ig_post" | "ig_reel" | "reel" | "tiktok_post";
@@ -365,7 +365,7 @@ export type CommentPart =
  * CarouselPostPart. Scheduling is the row's `timestamp`, as for any message.
  *
  * A post the account made elsewhere (the Instagram or TikTok app) gets its row
- * when something first names it — a comment, a story reply, a share — with its
+ * when something first names it - a comment, a story reply, a share - with its
  * cover as the file (`data.cover`: a frame of a video's, not the medium), or
  * as a PostPart when there is no cover.
  *
@@ -410,22 +410,22 @@ export type PostData = {
 
 /**
  * How the service publishes a post, in its API's own words: OpenBSP offers
- * what the API takes, nothing more (editing the medium — a frame, a trim, the
- * sound — is the client's). The publication's service decides which apply; one
+ * what the API takes, nothing more (editing the medium - a frame, a trim, the
+ * sound - is the client's). The publication's service decides which apply; one
  * it doesn't take is refused (POST_OPTIONS). Values go out as given, and the
  * service judges them.
  *
  * Instagram (POST /{ig-user-id}/media): `collaborators` (up to 3 usernames; not
  * on stories), `user_tags` (usernames, at x/y on an image), `alt_text`
- * (images), `share_to_feed` (reels), `is_ai_generated`, a reel's cover —
- * `thumb_offset` (a frame, in ms) or `cover_url` (an image) — and
+ * (images), `share_to_feed` (reels), `is_ai_generated`, a reel's cover -
+ * `thumb_offset` (a frame, in ms) or `cover_url` (an image) - and
  * `comment_enabled: false`, set right after publishing.
  *
  * TikTok (/business/video/publish/, /business/photo/publish/):
  * `disable_comment`, `disable_duet`, `disable_stitch` (within what the account
  * allows), `is_brand_organic` ("Promotional content"), `is_branded_content`
- * ("Paid partnership"), `is_ai_generated`, the cover — `thumbnail_offset` (ms)
- * or `custom_thumbnail_url` — and a photo post's `title` and
+ * ("Paid partnership"), `is_ai_generated`, the cover - `thumbnail_offset` (ms)
+ * or `custom_thumbnail_url` - and a photo post's `title` and
  * `photo_cover_index` (which of its images is the cover).
  */
 export type PostOptions = {
@@ -560,7 +560,7 @@ export type InternalMessage =
      * Record-only: this row is never dispatched, to anyone. Declared here so
      * the marker travels with the content instead of living in a column
      * readers must know to consult. Writers set it themselves AND insert the
-     * row unarmed (status {}, no pending) — agent-client does both on tool
+     * row unarmed (status {}, no pending) - agent-client does both on tool
      * traces and errors; the database reads the marker (dispatch and agent
      * triggers refuse it) but never stamps or strips anything.
      */
@@ -592,7 +592,7 @@ export type OutgoingMessage =
   );
 
 /**
- * A tool trace — a record-only row carrying a tool call/result.
+ * A tool trace - a record-only row carrying a tool call/result.
  *
  * Written as a type guard because the content union is only narrowable by a
  * predicate: it includes the open `Json` shape, so `"tool" in content`
@@ -607,7 +607,7 @@ export function isToolTrace<T extends { content: unknown }>(
 }
 
 /**
- * Any record-only row — tool traces, agent errors, internal notes.
+ * Any record-only row - tool traces, agent errors, internal notes.
  * `content.internal` is the one marker; a tool trace carries it too, because
  * its writer declares it.
  */

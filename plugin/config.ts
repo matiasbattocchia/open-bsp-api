@@ -1,7 +1,7 @@
 /**
  * Unified configuration for the OpenBSP plugin.
  *
- * The backend is production's, baked in — public values already embedded in
+ * The backend is production's, baked in - public values already embedded in
  * the UI bundle, so hosted users configure nothing; env vars point it
  * elsewhere (self-hosting, a local stack). config.json holds setup's answers.
  */
@@ -65,7 +65,7 @@ export function moveOldState(): void {
   } catch { /* not empty: not ours to remove */ }
 }
 
-// Production defaults — same as VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
+// Production defaults - same as VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY
 // in open-bsp-ui. These are public (embedded in the SPA bundle).
 const DEFAULT_SUPABASE_URL = "https://nheelwshzbgenpavwhcy.supabase.co";
 const DEFAULT_SUPABASE_ANON_KEY =

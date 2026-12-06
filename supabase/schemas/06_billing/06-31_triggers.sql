@@ -8,7 +8,7 @@ execute function billing.initialize_subscription();
 -- Check billing limit before message insert
 -- Named to sort before "handle_new_message" (alphabetical trigger execution)
 --
--- Only sendable rows are capped — the same three facts that arm
+-- Only sendable rows are capped - the same three facts that arm
 -- handle_outgoing_message_to_dispatcher (account-authored, pending, not
 -- record-only). Inbound is what the org's CONTACTS sent: blocking it loses
 -- data and 500s the shared Meta webhook, so it never trips the cap (usage

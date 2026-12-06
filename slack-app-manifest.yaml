@@ -12,7 +12,7 @@
 # NOTE: this file has not been run through Slack's manifest validator
 # (apps.manifest.validate needs an app configuration token). Two details were
 # not resolvable from the published reference and follow the configuration the
-# README documents as working today — see the comments on user_events.
+# README documents as working today - see the comments on user_events.
 _metadata:
   major_version: 2
   minor_version: 1
@@ -21,8 +21,8 @@ display_information:
   name: OpenBSP
   description: Mirror your Slack conversations into OpenBSP.
   long_description: |
-    OpenBSP mirrors each member's own Slack conversations — their DMs, group
-    DMs and channels — into a shared workspace, preserving privacy: a Slack
+    OpenBSP mirrors each member's own Slack conversations - their DMs, group
+    DMs and channels - into a shared workspace, preserving privacy: a Slack
     conversation is visible only to the members who are in it on Slack. The
     app acts as the member, so messages sent from OpenBSP post genuinely as
     them, and edits, deletions, reactions, threads and files all flow through.
@@ -88,7 +88,7 @@ settings:
   event_subscriptions:
     request_url: https://<project-ref>.supabase.co/functions/v1/slack-webhook
 
-    # Delivered against each connected member's user token — the per-member
+    # Delivered against each connected member's user token - the per-member
     # mirror, which is the whole product today.
     #
     # tokens_revoked and app_uninstalled are app-level rather than per-surface;
@@ -116,7 +116,7 @@ settings:
     # shared-inbox connection, so containers it is in are org-wide: the
     # webhook clears conversations_system.private when the bot is among an
     # event's authorizations or joins a channel, and restores it when the bot
-    # leaves. Harmless in a user-only workspace — no bot, no bot events.
+    # leaves. Harmless in a user-only workspace - no bot, no bot events.
     bot_events:
       - message.channels
       - message.groups
@@ -139,7 +139,7 @@ settings:
   org_deploy_enabled: false
   socket_mode_enabled: false
 
-  # No slash commands, shortcuts or Block Kit actions — OpenBSP reads and
+  # No slash commands, shortcuts or Block Kit actions - OpenBSP reads and
   # writes through the Web API, it does not present UI inside Slack.
   interactivity:
     is_enabled: false

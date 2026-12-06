@@ -1,6 +1,6 @@
 // Slack Events API payloads, grounded in the official `@slack/types`
 // definitions. `import type` is erased at compile time, so none of this
-// reaches the deployed bundle — it exists so the COMPILER decides which
+// reaches the deployed bundle - it exists so the COMPILER decides which
 // fields each event has, instead of a human reading docs from memory.
 //
 // A discriminated union, not one flat type with every field optional: the
@@ -24,7 +24,7 @@ import type {
 import type { ConversationType } from "./types/conversation_types.ts";
 
 /**
- * Message events — the ONE payload here not taken from `@slack/types`, on
+ * Message events - the ONE payload here not taken from `@slack/types`, on
  * purpose. Everything else in this file is the official type; this is a flat
  * view whose fields and optionality mirror the official `GenericMessageEvent`
  * / `MessageChangedEvent` / `MessageDeletedEvent` / `FileShareMessageEvent`.
@@ -32,13 +32,13 @@ import type { ConversationType } from "./types/conversation_types.ts";
  * Why not the official `MessageEvent`: it is an 18-member union keyed on
  * `subtype` (4 shapes we handle, 14 system subtypes we skip), and adopting it
  * would restructure onMessage rather than just retype it.
- *   - The fields onMessage reads live on different members — `user` only on
+ *   - The fields onMessage reads live on different members - `user` only on
  *     the generic shape, `deleted_ts`/`previous_message` only on deleted,
  *     `message` only on changed. It reads channel/user BEFORE branching on
  *     subtype, so the control flow would have to invert to branch-then-read.
  *   - The skip test is negative ("any subtype that isn't file_share or
  *     thread_broadcast"). TS narrows unions on positive discriminant
- *     comparisons only, so `Array.includes` narrows nothing — it would become
+ *     comparisons only, so `Array.includes` narrows nothing - it would become
  *     a switch hand-enumerating every subtype.
  *   - `GenericMessageEvent` declares `subtype: undefined` as a REQUIRED
  *     property of literal type undefined, so normalizing (`subtype ?? "…"`)
@@ -49,7 +49,7 @@ import type { ConversationType } from "./types/conversation_types.ts";
  * official types cost nothing. If revisited, narrow just MessageDeletedEvent
  * and MessageChangedEvent and leave the generic path flat.
  *
- * `channel_type` here is the MESSAGE vocabulary — Slack splits message
+ * `channel_type` here is the MESSAGE vocabulary - Slack splits message
  * delivery into four subscriptions (message.channels/.groups/.im/.mpim) and
  * reports which one delivered this event. Other events use a different
  * vocabulary or omit it; they resolve via conversations.info instead.
@@ -86,7 +86,7 @@ export type SlackFile = {
 
 /**
  * The events this app subscribes to. Anything outside this union is ignored
- * by handleEvent, so adding a subscription means adding it here first — the
+ * by handleEvent, so adding a subscription means adding it here first - the
  * compiler then demands a handler.
  */
 export type SubscribedEvent =
@@ -119,8 +119,8 @@ export type SlackEnvelope = {
 };
 
 /**
- * A channel's shape in our vocabulary. An mpim is a multi-party `direct` —
- * identity is the roster either way — and `is_multiple` carries the arity,
+ * A channel's shape in our vocabulary. An mpim is a multi-party `direct` -
+ * identity is the roster either way - and `is_multiple` carries the arity,
  * which on a mirror service the address (an opaque channel id) cannot show.
  * Present only when true; it lands in conversations.extra.
  */
@@ -129,7 +129,7 @@ export type ChannelShape = { type: ConversationType; is_multiple?: true };
 /**
  * Authoritative classification, from a channel object (conversations.info,
  * users.conversations). The only source that always distinguishes public
- * from private — shared by the webhook and the management sync so the two
+ * from private - shared by the webhook and the management sync so the two
  * ingestion paths can never disagree.
  */
 export function channelTypeFromChannel(channel: {
@@ -149,7 +149,7 @@ export function channelTypeFromChannel(channel: {
 /**
  * MESSAGE-event vocabulary → ours. Message events always carry channel_type,
  * so this is the one path that needs no extra API call. Returns undefined for
- * anything unrecognized rather than guessing — everything else (reactions,
+ * anything unrecognized rather than guessing - everything else (reactions,
  * member_joined/left) skips this and asks conversations.info directly, since
  * their channel_type is either absent or ambiguous (`C` covers public AND
  * private channels created after March 2021).

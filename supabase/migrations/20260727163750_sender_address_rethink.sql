@@ -22,7 +22,7 @@ begin
   -- direction and contact_address are dropped.
   --
   -- sender_address is a contact reference or null: the peer who authored the
-  -- message (a phone/BSUID, a Slack workspace member — ties to
+  -- message (a phone/BSUID, a Slack workspace member - ties to
   -- contacts_addresses), or null when the account itself spoke. Deliverable
   -- vs record-only is decided by content kind + status.pending, not by
   -- authorship (see the dispatch trigger's kind whitelist).
@@ -41,7 +41,7 @@ begin
   end if;
 
   -- Internal rows (tool traces, notes, agent errors) are record-only and
-  -- never need the pending arm bit — strip it so no automation (dispatch,
+  -- never need the pending arm bit - strip it so no automation (dispatch,
   -- retry sweeps, media preprocessing) can ever pick them up. This also IS
   -- the deprecation of dispatching agent errors.
   if new.direction = 'internal'::public.direction then
@@ -54,7 +54,7 @@ begin
   end if;
 
   -- Look up conversation_id from conversation table. Conversations are keyed
-  -- by conversation_address (the peer — individual or group/channel; the
+  -- by conversation_address (the peer - individual or group/channel; the
   -- per-message author lives on messages.sender_address). Local-service
   -- messages have no peer, hence `is not distinct from`.
   select id into new.conversation_id

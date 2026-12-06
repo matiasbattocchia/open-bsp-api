@@ -48,7 +48,7 @@ type FunctionCallItem = OpenAI.Responses.ResponseFunctionToolCall;
 type ResponsesResponse = OpenAI.Responses.Response;
 
 // Whether this agent answers by calling `respond` (several messages per
-// turn) or in plain text (one). Opt out per agent — see AIAgentExtra.
+// turn) or in plain text (one). Opt out per agent - see AIAgentExtra.
 const multiMessageResponse = (agent: AgentRowWithExtra): boolean =>
   agent.extra.multi_message_response ?? true;
 
@@ -296,7 +296,7 @@ export class ResponsesHandler
     }
 
     // Another agent's tool rows would otherwise render as THIS agent's own
-    // function_call items — toResponseInput maps any local tool trace the
+    // function_call items - toResponseInput maps any local tool trace the
     // same way regardless of author.
     messages = this.removeOtherAgentsToolMessages(messages);
 
@@ -684,7 +684,7 @@ export class ResponsesHandler
       return { messages };
     }
 
-    // No tool calls — fall back to any plain text output items.
+    // No tool calls - fall back to any plain text output items.
     const text = response.output
       .filter((item): item is OpenAI.Responses.ResponseOutputMessage =>
         item.type === "message"

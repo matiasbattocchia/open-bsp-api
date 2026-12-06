@@ -6,11 +6,11 @@
 // connection: their xoxp user token (address row T…:U…) is what talks to
 // Slack, and chat.postMessage with a user token posts genuinely as them.
 // Otherwise it is the workspace BOT, whose token lives on the ownerless
-// anchor — the bot is the shared inbox, so rows without a member (API keys,
+// anchor - the bot is the shared inbox, so rows without a member (API keys,
 // automations, AI agents) go out as the app instead of failing.
 //
-// external_id is stamped as `${team}:${channel}:${ts}` — the same format the
-// webhook uses — so the echo Slack sends back merges into this row (or, if
+// external_id is stamped as `${team}:${channel}:${ts}` - the same format the
+// webhook uses - so the echo Slack sends back merges into this row (or, if
 // the echo lands first, commitDispatchedMessage folds the duplicate).
 import * as log from "../_shared/logger.ts";
 import {
@@ -54,11 +54,11 @@ class PermanentError extends Error {}
 
 /**
  * Which identity posts this message. A member's personal connection when the
- * row names an agent that has one — chat.postMessage with an xoxp token posts
+ * row names an agent that has one - chat.postMessage with an xoxp token posts
  * genuinely as that person. Otherwise the workspace bot, whose token lives on
  * the ownerless anchor: the bot is the shared inbox, so a row with no agent
  * (an API key, an automation, an AI agent) goes out as the app rather than
- * failing. Falling back is deliberate — "no member" is not an error when a
+ * failing. Falling back is deliberate - "no member" is not an error when a
  * shared-inbox connection exists.
  */
 async function getConnection(
@@ -112,7 +112,7 @@ async function getConnection(
 /**
  * Re-encodes user mentions for the wire: each content.mentions entry whose
  * `@Name` appears in the text becomes `<@U…>`. The Slack user id is the
- * mention's `address`, or — for a member named only by `agent_id` — the user
+ * mention's `address`, or - for a member named only by `agent_id` - the user
  * segment of their personal connection (T…:U…). Unresolvable mentions stay
  * plain @Name, which Slack renders as text.
  */
@@ -186,7 +186,7 @@ async function threadTs(
 
 /**
  * Sends the message; returns the Slack ts of the posted message when there is
- * one to track (text posts). Reactions and file uploads yield none — their
+ * one to track (text posts). Reactions and file uploads yield none - their
  * echoes arrive as webhook rows instead.
  */
 async function send(
@@ -346,7 +346,7 @@ Deno.serve(async (req) => {
 
   log.info(`Dispatching message ${message.id}`, message);
 
-  // Read receipts / typing indicators have no Slack Web API for user tokens —
+  // Read receipts / typing indicators have no Slack Web API for user tokens -
   // the mark-as-read trigger also excludes Slack by name, so this is belt
   // and suspenders.
   if (message.sender_address !== null) {
@@ -447,7 +447,7 @@ Deno.serve(async (req) => {
       .from("messages")
       .update({
         status: {
-          // Terminal, so the arm bit goes with it — same reason
+          // Terminal, so the arm bit goes with it - same reason
           // commitDispatchedMessage retracts on success.
           pending: null,
           failed: new Date().toISOString(),

@@ -90,30 +90,30 @@ class WhatsAppError extends Error {
  * Source: https://developers.facebook.com/docs/whatsapp/cloud-api/support/error-codes/
  *
  * Transient:
- *   1      API Unknown — "possible server error"
- *   2      API Service — downtime/overloaded (503)
- *   4      API Too Many Calls — app rate limit
- *   80007  Rate limit issues — WABA rate limit
- *   130429 Rate limit hit — throughput limit
- *   131000 Something went wrong — unknown error (500)
- *   131016 Service unavailable — temporary (500)
- *   131048 Spam rate limit hit — too many blocked
- *   131056 Pair rate limit hit — too many to same recipient
+ *   1      API Unknown - "possible server error"
+ *   2      API Service - downtime/overloaded (503)
+ *   4      API Too Many Calls - app rate limit
+ *   80007  Rate limit issues - WABA rate limit
+ *   130429 Rate limit hit - throughput limit
+ *   131000 Something went wrong - unknown error (500)
+ *   131016 Service unavailable - temporary (500)
+ *   131048 Spam rate limit hit - too many blocked
+ *   131056 Pair rate limit hit - too many to same recipient
  *   131057 Account in maintenance mode (500)
- *   131064 Template classification limit — auto-lifted
+ *   131064 Template classification limit - auto-lifted
  *   133004 Server Temporarily Unavailable (503)
  *
  * Permanent (everything else), including:
- *   0, 3, 10, 190, 200-299 — auth/permission
- *   33, 100, 131008, 131009 — invalid parameters
- *   131021, 131026, 131037, 131042, 131047 — undeliverable
- *   131049, 131050 — Meta chose not to deliver / user opted out
- *   131051, 131052, 131053 — media errors
- *   131062 — BSUID recipient not supported for this message (e.g. one-tap/
+ *   0, 3, 10, 190, 200-299 - auth/permission
+ *   33, 100, 131008, 131009 - invalid parameters
+ *   131021, 131026, 131037, 131042, 131047 - undeliverable
+ *   131049, 131050 - Meta chose not to deliver / user opted out
+ *   131051, 131052, 131053 - media errors
+ *   131062 - BSUID recipient not supported for this message (e.g. one-tap/
  *           zero-tap/copy-code auth templates require a phone number); never
- *           retry — a BSUID-only contact has no phone to fall back to
- *   132xxx — template errors
- *   368, 130497, 131031 — policy/integrity
+ *           retry - a BSUID-only contact has no phone to fall back to
+ *   132xxx - template errors
+ *   368, 130497, 131031 - policy/integrity
  */
 const RETRYABLE_META_CODES = new Set([
   1,
@@ -661,7 +661,7 @@ Deno.serve(async (req) => {
       //           verification PIN that doesn't match.
       //   100/33  its number doesn't exist: deleted, or, on the fallback
       //           token, no longer shared with us.
-      // The first two keep it connected — webhooks keep arriving, and it
+      // The first two keep it connected - webhooks keep arriving, and it
       // keeps its place under the connections cap.
       if (metaCode === 190 && account.access_token) {
         await updateAccount({ issue: { reason: "expired" } });
@@ -678,7 +678,7 @@ Deno.serve(async (req) => {
         .from("messages")
         .update({
           status: {
-            // Terminal, so the arm bit goes with it — same reason
+            // Terminal, so the arm bit goes with it - same reason
             // commitDispatchedMessage retracts on success.
             pending: null,
             failed: new Date().toISOString(),

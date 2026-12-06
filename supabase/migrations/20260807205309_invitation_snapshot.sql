@@ -20,7 +20,7 @@ begin
   -- Scoped to the invitation's own organization: invitations_invited_by_fkey
   -- points at agents(id) alone, so nothing stops an owner from naming an
   -- agent in someone else's tenant, and copying that name here would be the
-  -- one place it becomes readable. A mismatch leaves both columns null —
+  -- one place it becomes readable. A mismatch leaves both columns null -
   -- `select into` assigns null when no row is found.
   select a.name, u.email
   into new.invited_by_name, new.invited_by_email
@@ -38,7 +38,7 @@ CREATE TRIGGER handle_invitation_snapshot BEFORE INSERT OR UPDATE ON public.invi
 
 -- Backfill. Rows written before the columns existed carry three nulls, and a
 -- pending one is exactly the row the banner has to render. The trigger above
--- computes all three on any write, so TOUCHING each row is the backfill —
+-- computes all three on any write, so TOUCHING each row is the backfill -
 -- and is the version that cannot drift from the trigger, unlike a hand-copied
 -- query here. set_updated_at is disabled around it so a bookkeeping write
 -- does not make every open offer look freshly edited.

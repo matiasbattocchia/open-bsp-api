@@ -14,8 +14,8 @@
 --
 -- Arrays are opaque, exactly as in the RFC: {"tags":["a","b"]} patched with
 -- {"tags":["c"]} yields {"tags":["c"]}. Element-wise array merge is not
--- expressible in merge-patch at all — there is no way to say "leave element 1
--- alone" — which is the same reason null has to mean removal.
+-- expressible in merge-patch at all - there is no way to say "leave element 1
+-- alone" - which is the same reason null has to mean removal.
 create function public.merge_update_jsonb(target jsonb, path text[], object jsonb) returns jsonb
 language plpgsql
 immutable

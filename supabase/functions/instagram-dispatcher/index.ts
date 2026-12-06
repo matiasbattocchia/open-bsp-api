@@ -35,8 +35,8 @@ import { type PostToPublish, publishPost } from "./publish.ts";
  * Source: https://developers.facebook.com/docs/graph-api/guides/error-handling/
  *
  * Transient:
- *   1      API Unknown — possible server error
- *   2      API Service — temporary downtime/overload
+ *   1      API Unknown - possible server error
+ *   2      API Service - temporary downtime/overload
  *   4      Application request limit reached
  *   613    Calls to this API have exceeded the rate limit
  *   80007  Rate limit issues
@@ -107,7 +107,7 @@ async function recipientOf(
 
 /**
  * Speaks in public: under the comment `re_message_id` names, or without one,
- * on the post itself — the publication the row is filed in. Instagram threads
+ * on the post itself - the publication the row is filed in. Instagram threads
  * go one level deep, so an answer to a reply goes under the comment the reply
  * is in.
  */
@@ -205,7 +205,7 @@ function toInstagramAttachmentType(kind: string): IgAttachmentType {
  * Converts an outgoing message into the ordered list of payloads to POST.
  * Most messages produce a single payload; a media message that also carries a
  * caption produces two (the attachment, then the caption as a separate text
- * message — Instagram attachments have no caption field).
+ * message - Instagram attachments have no caption field).
  */
 async function outgoingMessageToPayloads({
   content,
@@ -324,7 +324,7 @@ Deno.serve(async (req) => {
 
   log.info(`Dispatching message ${message.id}`, message);
 
-  // The recipient is the conversation's peer — Instagram only has direct
+  // The recipient is the conversation's peer - Instagram only has direct
   // chats, so conversation_address is the contact.
   if (!message.conversation_address) {
     throw new Error(
@@ -460,7 +460,7 @@ Deno.serve(async (req) => {
       });
 
       // 190 = token expired/invalidated (password change, revocation). Flag
-      // the connection so the UI prompts a re-login — the refresh sweep only
+      // the connection so the UI prompts a re-login - the refresh sweep only
       // looks near expiry and would miss a mid-life revocation for weeks.
       if (metaCode === 190) {
         await flagExpiredToken(
@@ -474,7 +474,7 @@ Deno.serve(async (req) => {
         .from("messages")
         .update({
           status: {
-            // Terminal, so the arm bit goes with it — same reason
+            // Terminal, so the arm bit goes with it - same reason
             // commitDispatchedMessage retracts on success.
             pending: null,
             failed: new Date().toISOString(),

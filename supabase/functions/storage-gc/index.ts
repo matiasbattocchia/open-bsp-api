@@ -9,7 +9,7 @@ import * as log from "../_shared/logger.ts";
  * Organizations are deleted immediately; their relational rows cascade away, but
  * `storage.objects` has no FK to `organizations` (the org id only lives in the
  * path `organizations/<org_id>/attachments/<file_id>`), so the files are left
- * orphaned. This function — invoked hourly by pg_cron — discovers org folders in
+ * orphaned. This function - invoked hourly by pg_cron - discovers org folders in
  * the `media` bucket whose organization no longer exists and removes them.
  *
  * Self-healing: it reconciles against the current `organizations` table, so it

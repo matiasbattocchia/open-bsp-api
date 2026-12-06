@@ -1,7 +1,7 @@
 alter table public.invitations enable row level security;
 
 -- Everyone in the organization sees its invitations, because the members list
--- shows pending ones alongside members — which is how it worked when an
+-- shows pending ones alongside members - which is how it worked when an
 -- invitation WAS an agents row covered by "members can read their orgs
 -- agents".
 create policy "members can read their orgs invitations"
@@ -29,7 +29,7 @@ using (
   and lower(email) = lower((select auth.jwt()->>'email'))
 );
 
--- Sending, editing, revoking and deleting — owners only, matching who may
+-- Sending, editing, revoking and deleting - owners only, matching who may
 -- manage agents. Note that this deliberately does NOT let an owner mark an
 -- invitation accepted into existence: status is bookkeeping, and membership
 -- comes from an agents row, which only accept_invitation() writes.

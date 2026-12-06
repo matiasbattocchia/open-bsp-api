@@ -1,8 +1,8 @@
 # Migrating from whatsapp-web.js to OpenBSP
 
 This guide is for teams running on
-[`whatsapp-web.js`](https://github.com/wwebjs/whatsapp-web.js) — the Node.js
-library that drives a headless WhatsApp Web session via Puppeteer — and want to
+[`whatsapp-web.js`](https://github.com/wwebjs/whatsapp-web.js) - the Node.js
+library that drives a headless WhatsApp Web session via Puppeteer - and want to
 move to OpenBSP.
 
 Audience: developers comfortable with HTTP and JSON.
@@ -18,7 +18,7 @@ Migrating is two changes layered on top of each other:
    registered with Meta, on a business-owned phone number.
 2. **API change.** `whatsapp-web.js` is a long-running Node process emitting
    events. OpenBSP is an HTTP+webhook service. You're not just changing a
-   library call shape — you're changing the runtime model.
+   library call shape - you're changing the runtime model.
 
 The benefits: official Meta support, no ban risk, predictable behavior, server
 deployments without Puppeteer/Chrome dependencies, multi-tenant orgs out of the
@@ -26,7 +26,7 @@ box.
 
 The costs: features your code may rely on (group management, status messages,
 communities, polls, etc.) don't exist on the Cloud API and won't on OpenBSP
-either. You can't initiate conversations freely — outbound to a new contact
+either. You can't initiate conversations freely - outbound to a new contact
 requires a pre-approved template.
 
 If your bot needs to manage groups, post status updates, or message any number
@@ -147,7 +147,7 @@ await client.sendMessage("5491155551234@c.us", media, {
 });
 ```
 
-**OpenBSP** (public URL — closest port)
+**OpenBSP** (public URL - closest port)
 
 ```json
 {
@@ -307,7 +307,7 @@ OpenBSP POSTs you JSON when a new message lands:
 Two things to know:
 
 - **The webhook fires for both directions.** Filter `data.sender_address` being
-  set — the contact authored it; it is null on outgoing — if you only want
+  set - the contact authored it; it is null on outgoing - if you only want
   inbound.
 - **No long-running process.** Your handler runs per-request. You don't need to
   keep a Chrome instance alive, restart on crashes, or persist a session.
@@ -317,7 +317,7 @@ Two things to know:
 The single largest semantic difference between `whatsapp-web.js` and the Cloud
 API.
 
-**With `whatsapp-web.js`** you can send any text to any number at any time —
+**With `whatsapp-web.js`** you can send any text to any number at any time -
 you're behaving as a personal WhatsApp user, subject only to WhatsApp's
 anti-spam heuristics.
 
@@ -372,7 +372,7 @@ Templates bypass the 24h window. Register them via the OpenBSP dashboard.
 | Crash recovery     | Resume session from disk; sometimes requires re-QR | Nothing to recover; next request just works                                                      |
 | Multi-tenant       | One Node process per WhatsApp account              | One OpenBSP org per WABA; multi-tenant by default                                                |
 | Number portability | Tied to whichever phone scanned the QR             | Tied to your WABA; survives infra changes                                                        |
-| Ban risk           | Real and documented                                | None — you're an authorized Meta BSP user                                                        |
+| Ban risk           | Real and documented                                | None - you're an authorized Meta BSP user                                                        |
 | Per-message cost   | Free (no Meta involvement)                         | Meta's conversation pricing; nothing on top from self-hosted OpenBSP, demo-tier quotas on hosted |
 | Compliance         | Grey area (violates WhatsApp ToS)                  | Fully sanctioned                                                                                 |
 
@@ -394,7 +394,7 @@ Templates bypass the 24h window. Register them via the OpenBSP dashboard.
 - You're not willing to register a WhatsApp Business Account with Meta (some
   jurisdictions require KYC).
 
-For those cases, `whatsapp-web.js` remains the only practical option — at the
+For those cases, `whatsapp-web.js` remains the only practical option - at the
 cost of the risks it carries.
 
 ## What this guide does not cover
@@ -419,7 +419,7 @@ cost of the risks it carries.
 | `msg.react(emoji)`                       | `content.kind: "reaction"`, `data.emoji`, `re_message_id`              |
 | `client.on('message', fn)`               | one row in `webhooks` table with `operations: ["insert"]`              |
 | `client.getChats()` / `getContactById()` | `GET /rest/v1/conversations`, `/contacts_addresses` over PostgREST     |
-| Group create / add / remove              | **No equivalent** — Cloud API doesn't expose group management          |
-| Polls / Communities / Channels / Status  | **No equivalent** — Cloud API doesn't expose them                      |
+| Group create / add / remove              | **No equivalent** - Cloud API doesn't expose group management          |
+| Polls / Communities / Channels / Status  | **No equivalent** - Cloud API doesn't expose them                      |
 | First-touch message to any number        | Register and send a template instead                                   |
 | Re-pair after session loss               | Doesn't happen; sessions don't exist                                   |

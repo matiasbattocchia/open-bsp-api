@@ -61,7 +61,7 @@ export type AgentTool = {
 
 /**
  * Internal comms: the services where the peer is a colleague, not a contact.
- * `discord` and `teams` are in the service enum but have no ingestion yet —
+ * `discord` and `teams` are in the service enum but have no ingestion yet -
  * listed so they start on the right side of the rule when they arrive.
  *
  * One carve-out: a `local` DM whose roster names an AI agent (see AI DM
@@ -103,7 +103,7 @@ const MEDIA_PREPROCESSING_POLLING_INTERVAL = 5 * 1000; // 5 seconds
  * never spoken.
  *
  * These two are the CONTACT-space predicates. In a local DM the peer lives in
- * member space instead — see `fromPeer` in the handler, which picks the space
+ * member space instead - see `fromPeer` in the handler, which picks the space
  * by service.
  */
 const fromContact = (m: { sender_address: string | null }) =>
@@ -283,7 +283,7 @@ Deno.serve(async (req) => {
   // AI DM DETECTION (local only)
   //
   // A local direct's address IS its roster (two agent ids, sorted,
-  // ':'-joined), and direct rosters are immutable identity — so the address
+  // ':'-joined), and direct rosters are immutable identity - so the address
   // alone answers "is this a DM with an AI?". The rule: exactly ONE live AI
   // in the roster, and the author is the other slot. Requiring exactly one
   // also refuses an AI–AI room (a service-role insert can mint one), which
@@ -303,12 +303,12 @@ Deno.serve(async (req) => {
     ? rosterAIs[0] as AgentRowWithExtra
     : undefined;
 
-  // NO AI IN TEAM CHAT — except a DM with one.
+  // NO AI IN TEAM CHAT - except a DM with one.
   //
   // Team chat is where colleagues talk to each other, and `local` is only the
   // half we host: a mirrored Slack workspace is the same conversation with
   // someone else's servers in the middle. An AI agent answering a ROOM would
-  // need trigger rules this codebase does not have — who it answers, when,
+  // need trigger rules this codebase does not have - who it answers, when,
   // and without replying to every message. A DM with the AI has no such
   // question: both slots of the address are known, one is the AI, and every
   // peer message is addressed to it.
@@ -326,8 +326,8 @@ Deno.serve(async (req) => {
   // conversation's address IS the contact's address; a group address simply
   // matches no contacts_addresses row and the contact stays null.
   //
-  // A local roster would match nothing either — the peer is a colleague, not
-  // a contact — so the DM path skips the query and shapes the author's agent
+  // A local roster would match nothing either - the peer is a colleague, not
+  // a contact - so the DM path skips the query and shapes the author's agent
   // row like a contact instead: the protocol handlers only want a name.
 
   let contact: ContactInfo | undefined;
@@ -356,12 +356,12 @@ Deno.serve(async (req) => {
 
   // AGENT SELECTION
   //
-  // External: the oldest active AI agent in the organization — an AI agent
+  // External: the oldest active AI agent in the organization - an AI agent
   // being one that is nobody's membership (no user_id) and has not been
   // retired (deleted_at). There is no per-conversation override: nothing can
   // write one, since members hold no UPDATE on conversations outside `local`.
   //
-  // Local DM: there is nothing to select — the address names the agent.
+  // Local DM: there is nothing to select - the address names the agent.
   //
   // Selected before the delay because the delay is the agent's own.
 
@@ -377,7 +377,7 @@ Deno.serve(async (req) => {
 
   // Authorship is space-relative: outside, the peer is whoever carries a
   // sender_address; in a local DM the peer is any member row that is not the
-  // AI's own — and never an internal one (a note is addressed to nobody).
+  // AI's own - and never an internal one (a note is addressed to nobody).
   const fromPeer = (m: MessageRow) =>
     conv.service === "local"
       ? m.agent_id !== null && m.agent_id !== dmAI?.id && !isInternal(m)
@@ -420,8 +420,8 @@ Deno.serve(async (req) => {
   // CHECK IF THERE IS A NEWER MESSAGE
   const newestMessage = getNewestIncomingMessage(incoming, messages, fromPeer);
 
-  // The incoming message can fall outside the context window — a timestamp
-  // older than it, as a backfill's has, or crowded out by newer ones — and
+  // The incoming message can fall outside the context window - a timestamp
+  // older than it, as a backfill's has, or crowded out by newer ones - and
   // with no newer peer message there is nothing in view to answer.
   if (!newestMessage) {
     log.info(
@@ -440,11 +440,11 @@ Deno.serve(async (req) => {
     return new Response("ok", { headers: corsHeaders });
   }
 
-  // SESSION RESTART if /new is found — USEFUL FOR WHATSAPP TESTING
+  // SESSION RESTART if /new is found - USEFUL FOR WHATSAPP TESTING
 
   // content.text may be absent despite type === "text": legacy whatsapp-web
   // bridge builds emitted reactions as a TextPart with no text at all. One
-  // such row in the window crashed this scan — and with it every later
+  // such row in the window crashed this scan - and with it every later
   // inbound message of the conversation.
   const firstMessageIndex = messages.findLastIndex(
     (m) =>
@@ -548,7 +548,7 @@ Deno.serve(async (req) => {
 
   // WELCOME MESSAGE
   //
-  // The agent's, not the organization's — so it needs an agent; without
+  // The agent's, not the organization's - so it needs an agent; without
   // one, nobody greets. Still ahead of asking
   // the agent anything: it replaces the first answer rather than preceding it.
   //
@@ -810,7 +810,7 @@ Deno.serve(async (req) => {
           `Newer message ${new_message.id} for conversation ${conv.id} found while processing tool use messages and/or waiting for pending preprocessing. Skipping response.`,
         );
 
-        // The one exit that bypasses the clearInterval below — without this,
+        // The one exit that bypasses the clearInterval below - without this,
         // the keep-alive goes on stamping `typing` until the isolate dies.
         clearInterval(typingInterval);
 
@@ -944,7 +944,7 @@ Deno.serve(async (req) => {
 
       // TOOL USES AND RESULTS
 
-      // A tool trace is one carrying `content.tool` — the same thing the
+      // A tool trace is one carrying `content.tool` - the same thing the
       // database reads to call the row internal.
       const toolUses = response.messages.filter(
         (m) =>
@@ -1178,12 +1178,12 @@ Deno.serve(async (req) => {
           organization_address: conv.organization_address,
           conversation_address: conv.address,
           // Agent errors are record-only: OpenBSP is a communication layer,
-          // and internal rows never dispatch — errors are never spoken to
+          // and internal rows never dispatch - errors are never spoken to
           // the end user.
           agent_id: agent.id,
           content: {
             version: "1" as const,
-            // The declared record-only marker — this is the row that had no
+            // The declared record-only marker - this is the row that had no
             // other way to say it (an error carries no `tool`).
             internal: true as const,
             type: "text",
@@ -1252,7 +1252,7 @@ Deno.serve(async (req) => {
   }
   */
 
-  // The caller is pg_net, which discards the body — don't serialize the
+  // The caller is pg_net, which discards the body - don't serialize the
   // whole conversation into it.
   return new Response("ok", { headers: corsHeaders });
 });

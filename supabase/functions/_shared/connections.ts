@@ -7,7 +7,7 @@ type Service = Database["public"]["Enums"]["service"];
 
 const PRODUCT = "organizations_addresses";
 
-/** A billing-cap rejection. billing.check_limit raises SQLSTATE PT402 —
+/** A billing-cap rejection. billing.check_limit raises SQLSTATE PT402 -
  * PostgREST maps that to HTTP 402 by itself, so callers see the code
  * directly; the Storage API instead flattens the trigger raise into its
  * message ("database error, code: PT402"), hence the text checks. */
@@ -20,7 +20,7 @@ export function isQuotaError(error: unknown): boolean {
 
 /**
  * Whether the organization may connect this account. True when it is already
- * connected — nothing new is being connected, a refresh never fails — and
+ * connected - nothing new is being connected, a refresh never fails - and
  * otherwise the tier's connections cap decides, by billing.check_limit: the
  * same check the database runs when the row turns connected.
  *
@@ -94,8 +94,8 @@ export async function heldByMeta(
 
 /**
  * Records a refused connection where the organization will find it, for the
- * refusals nobody watches happen — a provider webhook reconnecting an account,
- * the bridge reporting a paired session — and the ones a person does see, so
+ * refusals nobody watches happen - a provider webhook reconnecting an account,
+ * the bridge reporting a paired session - and the ones a person does see, so
  * there is one trail: a warning in the organization's logs, and the
  * connections "capped" alert, which emails every member once (an alert
  * already on record stays quiet). Best-effort: a refusal is already the

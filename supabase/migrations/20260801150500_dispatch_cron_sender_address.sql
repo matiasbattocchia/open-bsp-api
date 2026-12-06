@@ -1,7 +1,7 @@
 -- The dispatch retry sweep still selected on `direction`, a column on its way
 -- out. The trigger it backstops (handle_outgoing_message_to_dispatcher) arms
--- on `sender_address is null` — nobody but the account itself authored the row
--- — so the sweep must ask the same question, or the two disagree the day
+-- on `sender_address is null` - nobody but the account itself authored the row
+-- - so the sweep must ask the same question, or the two disagree the day
 -- direction is dropped.
 --
 -- Hand-written: pg_cron schedules are imperative, db diff cannot model them.

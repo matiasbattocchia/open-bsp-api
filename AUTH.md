@@ -15,7 +15,7 @@ an **Edge Function**.
 ## REST API
 
 PostgREST determines the Postgres role from the `apikey` header. The
-`Authorization` header is **optional** — if present, PostgREST validates it as a
+`Authorization` header is **optional** - if present, PostgREST validates it as a
 JWT and rejects malformed tokens (PGRST301). If absent, it falls back to
 `apikey`.
 
@@ -25,7 +25,7 @@ curl '<SUPABASE_URL>/rest/v1/<table>?select=*' \
   -H "api-key: <OPENBSP_API_KEY>"
 ```
 
-> **⚠️ Do NOT set** `Authorization: Bearer <openbsp_key>` — PostgREST will
+> **⚠️ Do NOT set** `Authorization: Bearer <openbsp_key>` - PostgREST will
 > reject it since it's not a valid JWT.
 
 ### How RLS resolves the organization
@@ -33,9 +33,9 @@ curl '<SUPABASE_URL>/rest/v1/<table>?select=*' \
 The function `get_authorized_orgs()` in
 [`04-01_auth_helpers.sql`](supabase/schemas/04_functions_post_tables/04-01_auth_helpers.sql):
 
-1. Checks `auth.uid()` — if a user JWT is present, resolves org via the `agents`
+1. Checks `auth.uid()` - if a user JWT is present, resolves org via the `agents`
    table
-2. Falls back to `api-key` header — looks up the key in `api_keys` and returns
+2. Falls back to `api-key` header - looks up the key in `api_keys` and returns
    the org
 
 For API-key-only requests (no `Authorization` header), `auth.uid()` is null, so
@@ -71,7 +71,7 @@ The MCP server accepts three credential forms:
 | ----------------------------- | ------------------------------------------------------------------------ |
 | `api-key: <OPENBSP_API_KEY>`  | API-key path (preferred header for servers/bots)                         |
 | `Authorization: Bearer <key>` | API-key path (legacy; token is not JWT-shaped)                           |
-| `Authorization: Bearer <jwt>` | OAuth path — Supabase session JWT; the person's chosen org, via `agents` |
+| `Authorization: Bearer <jwt>` | OAuth path - Supabase session JWT; the person's chosen org, via `agents` |
 
 Humans get the JWT via MCP OAuth: a 401 response carries a `WWW-Authenticate`
 challenge pointing at `/mcp/.well-known/oauth-protected-resource`, which names
@@ -146,7 +146,7 @@ Tested against local Supabase with anon key in `apikey` and OpenBSP key
 | ---------------------- | ------ | -------------------------------------------- |
 | `Bearer <anon_jwt>`    | ✅ 200 | Standard flow                                |
 | _(omitted)_            | ✅ 200 | PostgREST uses `apikey` for role             |
-| `Bearer fake_garbage`  | ❌ 401 | PGRST301 — PostgREST rejects before SQL runs |
-| `Bearer <openbsp_key>` | ❌ 401 | PGRST301 — not a JWT                         |
+| `Bearer fake_garbage`  | ❌ 401 | PGRST301 - PostgREST rejects before SQL runs |
+| `Bearer <openbsp_key>` | ❌ 401 | PGRST301 - not a JWT                         |
 
 Publishable key (`sb_publishable_...`) also works as `apikey`.

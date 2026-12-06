@@ -128,8 +128,8 @@ async function race<T>(
 }
 
 /**
- * Keep a dialog open while the user does something elsewhere — signs in or
- * connects an account in the browser, types a code on their phone — and
+ * Keep a dialog open while the user does something elsewhere - signs in or
+ * connects an account in the browser, types a code on their phone - and
  * close it as soon as `done` lands. A `url` opens in the browser (unless
  * already `opened`), and the dialog shows it in case it didn't. Leaving the
  * dialog calls `cancel` and throws Back or Stopped.
@@ -173,7 +173,7 @@ export async function waitFor<T>(
   return await withTimeout(
     opts.done,
     60_000,
-    "Confirmed, but nothing arrived — try again",
+    "Confirmed, but nothing arrived - try again",
   );
 }
 

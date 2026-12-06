@@ -1,7 +1,7 @@
 -- Answering an invitation is the one operation that crosses the membership
 -- boundary: the caller is not in the organization, and the row it has to write
 -- is an agents row there. No policy can express that without also opening
--- agents to strangers, so it lives in a function instead — the invitee holds
+-- agents to strangers, so it lives in a function instead - the invitee holds
 -- SELECT on invitations and nothing else (05-13), and these two are the only
 -- doors.
 
@@ -39,14 +39,14 @@ begin
 
   -- Revive a former member rather than mint a second agent: the agent id is
   -- named by message authorship and by the ADDRESS of every local direct
-  -- they were in, so a new id would strand both — the old DM would
+  -- they were in, so a new id would strand both - the old DM would
   -- have no live participant and a new one would appear beside it. This is
   -- also why the unique index on (organization_id, user_id) is total rather
   -- than partial on deleted_at: it has to see the marked row to conflict with
   -- it.
   --
   -- SECURITY DEFINER carries this past preserve_agent_deletion, which pins
-  -- deleted_at for every role but the owner's — clearing it is exactly the
+  -- deleted_at for every role but the owner's - clearing it is exactly the
   -- privilege being exercised here, and only here.
   insert into public.agents (organization_id, user_id, name, role)
   values (

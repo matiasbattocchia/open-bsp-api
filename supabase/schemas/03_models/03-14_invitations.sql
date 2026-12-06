@@ -1,6 +1,6 @@
 -- An invitation is a pending offer of membership, not a member: an agents
 -- row means a member, unconditionally. Keeping the pending state in its own
--- table means no access helper needs an exclusion clause it could forget —
+-- table means no access helper needs an exclusion clause it could forget -
 -- and forgetting one anywhere would grant access to someone who never
 -- replied.
 --
@@ -24,7 +24,7 @@ create table public.invitations (
   invited_by uuid,
   -- What the offer says, for the one reader who cannot look any of it up: the
   -- invitee sees this table and nothing else. Nullable because the writer
-  -- omits them — before_insert_or_update_on_invitations fills all three, and
+  -- omits them - before_insert_or_update_on_invitations fills all three, and
   -- leaves the last two null when there is nobody to copy (invited_by null,
   -- or an agent from another organization). Note the email is the inviter's,
   -- and so is visible to every member through the policy below, which is the
@@ -58,7 +58,7 @@ foreign key (invited_by)
 references public.agents(id)
 on delete set null;
 
--- One open offer per address per organization — the constraint the old
+-- One open offer per address per organization - the constraint the old
 -- implementation faked with a trigger that ran a lookup and raised. Partial,
 -- so a rejected or revoked invitation does not block a later one; lowered,
 -- because auth.users normalises email and an invitation typed in mixed case
@@ -70,7 +70,7 @@ where status = 'pending';
 
 -- "My pending invitations", the signed-in user's cross-organization lookup
 -- behind the banner on the conversations page. No organization to scope it by
--- — that is the point of an invitation — so email is all there is to index.
+-- - that is the point of an invitation - so email is all there is to index.
 create index invitations_email_idx
 on public.invitations
 using btree (lower(email))

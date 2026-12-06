@@ -8,13 +8,13 @@
 -- That is exactly how a member could promote themselves before this file was
 -- rewritten. "owners can update their orgs agents" checked `using (owner)` but
 -- its with-check was the column pin alone, and the column pin said nothing
--- about role — so a member selected their own row through "members can update
+-- about role - so a member selected their own row through "members can update
 -- themselves", set role to owner, failed that policy's with-check, and passed
 -- the owner policy's. Fixed here; see the CHANGELOG.
 --
 -- The whole model, in one place: you see everyone in your organizations, you
 -- edit yourself, admins edit anyone and run the AI roster, owners do
--- anything, and you can leave. Only owners grant roles and remove people —
+-- anything, and you can leave. Only owners grant roles and remove people -
 -- control over PEOPLE is the owner's line, and `user_id is null` is how these
 -- policies draw it: an AI agent is staff, not membership.
 
@@ -30,7 +30,7 @@ using (
   )
 );
 
--- Name, picture, extra. Not your own role — that is the whole point of the
+-- Name, picture, extra. Not your own role - that is the whole point of the
 -- role check in the helper.
 create policy "members can update themselves"
 on public.agents
@@ -65,8 +65,8 @@ with check (
 -- `user_id is null` here is what makes invitations the only door for people.
 -- An admin may mint AI agents freely; conjuring a row that names a human
 -- would hand that person a membership they never accepted. The two paths that
--- legitimately insert a row with a user_id — organization creation and
--- accept_invitation — are SECURITY DEFINER and never see this policy.
+-- legitimately insert a row with a user_id - organization creation and
+-- accept_invitation - are SECURITY DEFINER and never see this policy.
 create policy "admins can create their orgs ai agents"
 on public.agents
 for insert
@@ -91,7 +91,7 @@ using (
   and user_id is null
 );
 
--- Owners additionally set roles. Identity still cannot move — even an owner
+-- Owners additionally set roles. Identity still cannot move - even an owner
 -- gets no tenant escape or impersonation.
 create policy "owners can update their orgs agents"
 on public.agents
@@ -120,7 +120,7 @@ using (
 );
 
 -- Leaving. The delete is turned into a mark by mark_agent_deleted, and refused
--- outright by prevent_last_owner_deletion if you are the last owner — hand the
+-- outright by prevent_last_owner_deletion if you are the last owner - hand the
 -- organization over first.
 create policy "members can delete themselves"
 on public.agents

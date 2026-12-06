@@ -70,8 +70,8 @@ CREATE OR REPLACE FUNCTION public.get_visible_addresses()
  STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  -- Shared inboxes: any ownerless account. No auth.uid() involved — "is the
-  -- caller in this org" lives in the policy — so this is the only rule an
+  -- Shared inboxes: any ownerless account. No auth.uid() involved - "is the
+  -- caller in this org" lives in the policy - so this is the only rule an
   -- API key can satisfy.
   select oa.organization_id, oa.address
   from public.organizations_addresses oa

@@ -18,7 +18,7 @@ interface Session {
 }
 
 function sessionDate(value?: string) {
-  return value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+  return value ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '-';
 }
 
 export default function SessionsPage() {

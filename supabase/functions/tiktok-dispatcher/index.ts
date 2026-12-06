@@ -157,7 +157,7 @@ async function postOf(
 
 /**
  * Speaks in public and returns the comment's id: under the comment
- * `re_message_id` names, or without one, on the post itself — the
+ * `re_message_id` names, or without one, on the post itself - the
  * publication the row is filed in. TikTok's threads are one level deep:
  * answering a reply posts under the comment that reply sits under.
  */
@@ -400,7 +400,7 @@ Deno.serve(async (req) => {
         throw error;
       }
 
-      // Permanent — including TikTok's message window and quota refusals,
+      // Permanent - including TikTok's message window and quota refusals,
       // which say why in errorDetail.
       log.error("Dispatch failed (permanent)", {
         message_id: message.id,
@@ -415,7 +415,7 @@ Deno.serve(async (req) => {
         .from("messages")
         .update({
           status: {
-            // Terminal, so the arm bit goes with it — same reason
+            // Terminal, so the arm bit goes with it - same reason
             // commitDispatchedMessage retracts on success.
             pending: null,
             failed: new Date().toISOString(),

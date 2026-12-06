@@ -1,6 +1,6 @@
 // Management for the 'slack' service. Unlike whatsapp/instagram this is a
 // PER-MEMBER connection: the app acts as the logged-in user (xoxp user token),
-// so any member may connect — but only for themselves, and only via a user
+// so any member may connect - but only for themselves, and only via a user
 // JWT (API keys are org-scoped and cannot own a personal connection).
 //
 // Address rows per workspace:
@@ -13,7 +13,7 @@
 // spoke) + agent_id = the sending member; the dispatcher resolves the
 // member's token via agent_id. The echo later fills sender_address with the
 // member's Slack user id (fill-once in preserve_message_direction), which is
-// when other members' UIs can attribute the message — clients should prefer
+// when other members' UIs can attribute the message - clients should prefer
 // not to render unechoed (sender null) rows in Slack conversations to avoid
 // mis-attributing them as their own.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -80,7 +80,7 @@ app.onError((err, c) => {
 });
 
 // Validate the user JWT (skipped for the public routes above). No API-key
-// branch on purpose — see the header comment.
+// branch on purpose - see the header comment.
 app.use("*", async (c, next) => {
   if (PUBLIC_SUFFIXES.some((suffix) => c.req.path.endsWith(suffix))) {
     await next();
@@ -112,11 +112,11 @@ app.use("*", async (c, next) => {
 
 /**
  * Resolves the caller's own (human) agent in the organization. Any role may
- * connect Slack — the connection is theirs, not the org's.
+ * connect Slack - the connection is theirs, not the org's.
  *
  * The general rule across managements: ORG-SCOPED connections (WhatsApp,
  * Instagram, whatsapp-web) are admin+, status checks included; a USER-SCOPED
- * connection — the token is the member's own — is managed by its member, and
+ * connection - the token is the member's own - is managed by its member, and
  * membership is the whole check.
  */
 async function getOwnAgent(
@@ -167,7 +167,7 @@ async function getOwnConnection(agent_id: string, organization_id: string) {
   return data;
 }
 
-// Authorize URL helper — centralizes client_id + scopes for the frontend.
+// Authorize URL helper - centralizes client_id + scopes for the frontend.
 app.get("/slack-management/authorize-url", (c) => {
   const redirect_uri = c.req.query("redirect_uri");
   const state = c.req.query("state");
@@ -250,7 +250,7 @@ app.post("/slack-management/connect", async (c) => {
     });
   }
 
-  // Workspace anchor (ownerless) — conversations reference it. Slack is an
+  // Workspace anchor (ownerless) - conversations reference it. Slack is an
   // intra-org service, so ownerless does NOT mean org-wide: visibility is
   // membership-based per is_conversation_visible. The bot token lives here
   // because a bot is workspace-wide and singular, unlike the per-member user
@@ -291,7 +291,7 @@ app.post("/slack-management/connect", async (c) => {
   // A bot install is the shared-inbox connection: enumerate what the bot is
   // already in and clear `private` on those, so channels it was added to
   // before this install are reachable immediately rather than waiting for the
-  // next member_joined_channel. Non-fatal — the webhook converges anyway.
+  // next member_joined_channel. Non-fatal - the webhook converges anyway.
   let bot_sync = null;
 
   if (bot_token) {
@@ -306,7 +306,7 @@ app.post("/slack-management/connect", async (c) => {
     }
   }
 
-  // The member's personal identity + token — only when user scopes were
+  // The member's personal identity + token - only when user scopes were
   // granted. A bot-only install has no member connection of its own.
   if (!user_token || !authed?.id) {
     log.info("Slack bot connected", { organization_id, team_id: team.id });
@@ -422,7 +422,7 @@ app.post("/slack-management/sync", async (c) => {
 });
 
 // Disconnect the calling member: revoke the token, mark their personal
-// address disconnected and clear the secrets. Everything else stays as is —
+// address disconnected and clear the secrets. Everything else stays as is -
 // visibility rows included, so the member keeps seeing their history (frozen
 // until reconnect). Actually DELETING the personal address row is the
 // stronger, separate operation (offboarding): the FK cascade then drops
@@ -439,7 +439,7 @@ app.delete("/slack-management/connect", async (c) => {
     try {
       await slackApi("auth.revoke", vault.access_token);
     } catch (error) {
-      // Already revoked/expired tokens are fine — proceed with local cleanup.
+      // Already revoked/expired tokens are fine - proceed with local cleanup.
       log.warn("Slack auth.revoke failed", error);
     }
   }

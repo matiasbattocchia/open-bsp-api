@@ -3,7 +3,7 @@
 -- tied them to conversation_id. Now, without widening any index to a
 -- composite text FK:
 --   insert  before_insert_on_messages treats a stated conversation_id as the
---           authority — fills omitted denormals, raises on misstated ones.
+--           authority - fills omitted denormals, raises on misstated ones.
 --   update  preserve_message_addressing freezes the whole set; and the parent
 --           side, preserve_conversation_identity -> preserve_conversation_
 --           addressing, now freezes organization_id/_address and service too.
@@ -44,23 +44,23 @@ begin
   -- The addressing, in two columns:
   --
   -- sender_address is a contact reference or null: the peer who authored the
-  -- message (a phone/BSUID, a Slack workspace member — ties to
+  -- message (a phone/BSUID, a Slack workspace member - ties to
   -- contacts_addresses), or null when the account itself spoke. Deliverable
   -- vs record-only is decided by status.pending + content.internal, not by
   -- authorship (see the dispatch trigger).
   -- conversation_address is the peer the conversation is with.
 
   -- Internal rows (tool traces, agent errors) are record-only and are born
-  -- unarmed by their writer: agent-client — the one client that writes them —
+  -- unarmed by their writer: agent-client - the one client that writes them -
   -- inserts them with status {}. pending is the declared arm bit, and not
   -- carrying it is also how history-synced rows pass through without waking
   -- any automation.
 
   -- If conversation_id is stated, the conversation is the authority on the
   -- denormalized addressing: fill what the writer omitted, refuse what they
-  -- misstated. These columns are load-bearing at dispatch time — the peer
+  -- misstated. These columns are load-bearing at dispatch time - the peer
   -- address is the recipient, organization_address picks the account and its
-  -- token, service picks the dispatcher — so drift here is a message to the
+  -- token, service picks the dispatcher - so drift here is a message to the
   -- wrong place. Together with the update-time freezes (both preserve_*
   -- triggers) this gives the composite-FK guarantee for one PK lookup,
   -- without widening the messages indexes to a four-column text key.
@@ -106,7 +106,7 @@ begin
   end if;
 
   -- Look up conversation_id. A conversation IS a channel, so this is an exact
-  -- hit on conversations_identity_idx — the key is unique, no most-recent
+  -- hit on conversations_identity_idx - the key is unique, no most-recent
   -- tiebreak.
   --
   -- organization_id is in the predicate so the scan can start from the index's

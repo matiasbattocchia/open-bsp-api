@@ -9,7 +9,7 @@
 //     workspace is the team-chat rule in agent-client, not the status.
 //   - Sends made through OpenBSP come back as message events too; the
 //     external_id upsert merges them into the dispatcher's row and FILLS its
-//     sender_address (null → the member who sent — fill-once in
+//     sender_address (null → the member who sent - fill-once in
 //     preserve_message_addressing). When the echo lands first,
 //     commitDispatchedMessage folds the duplicate.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -138,7 +138,7 @@ async function linkedAgent(
   return data?.agent_id ? { agent_id: data.agent_id, address } : null;
 }
 
-/** Any usable token for this workspace — for reads that need one (users.info,
+/** Any usable token for this workspace - for reads that need one (users.info,
  * conversations.info, file downloads); Slack scopes them per-identity but
  * directory and shared-file reads are equivalent across them.
  *
@@ -184,14 +184,14 @@ async function anyWorkspaceToken(ctx: Ctx): Promise<string | null> {
  * Records ingestor-owned facts on a conversation.
  *
  * `extra` is safe for these even though it is a public bag, because RLS grants
- * no API role UPDATE on conversations for any service but `local` — the
+ * no API role UPDATE on conversations for any service but `local` - the
  * policy is what keeps members out, so the facts visibility depends on can sit
  * beside cosmetic ones. Edge functions use the service role, which the policy
  * does not apply to.
  *
  * Omitting `is_bot_member` leaves whatever is stored; absent means false, and
  * false means not shared with the org. Set it true only where the bot is
- * actually present — its membership is what makes a Slack container org-wide,
+ * actually present - its membership is what makes a Slack container org-wide,
  * since the anchor these all hang off is ownerless.
  */
 async function setChannelFacts(
@@ -209,7 +209,7 @@ async function setChannelFacts(
 }
 
 /** The channel's shape: `type` in its own column, arity in extra (merged by
- * the set_extra trigger, and only ever written true — absent means 1:1). */
+ * the set_extra trigger, and only ever written true - absent means 1:1). */
 async function setConversationType(
   ctx: Ctx,
   conversation_id: string,
@@ -239,7 +239,7 @@ function botIsAuthorized(
 
 /**
  * Finds the conversation for a channel; creates it (plus its audience) on
- * first contact — e.g. a DM opened after the members' initial sync. The
+ * first contact - e.g. a DM opened after the members' initial sync. The
  * audience comes from apps.event.authorizations.list (all installs this
  * event applies to), falling back to the envelope's partial list.
  */
@@ -263,7 +263,7 @@ async function ensureConversation(
     // reaction or a member_joined arriving before any message). Without this
     // the gap is sticky: `type` stays null forever, because every later event
     // short-circuits on the existing row. This is the reason the column has no
-    // default for slack — a default would make "unknown" indistinguishable
+    // default for slack - a default would make "unknown" indistinguishable
     // from "direct" and the row would never self-heal.
     if (!existing.type) {
       const resolved = channel_type ?? await resolveChannelType(ctx, channel);
@@ -325,7 +325,7 @@ async function ensureConversation(
 }
 
 /**
- * Authoritative classification via conversations.info — the only source that
+ * Authoritative classification via conversations.info - the only source that
  * always separates public from private. Used when the event's own
  * channel_type is absent (reactions) or inconclusive (member_joined reports
  * `C`, which covers public channels AND private ones created after March
@@ -351,7 +351,7 @@ async function resolveChannelType(
 /** Makes sure an unlinked sender exists in the directory (joined after the
  * members' sync); fetches the profile lazily with any workspace token.
  * Apps (bot_id senders) are not workspace users, so users.info cannot name
- * them — the caller passes the name off the message payload instead. */
+ * them - the caller passes the name off the message payload instead. */
 async function ensureContact(
   ctx: Ctx,
   slackUser: string,
@@ -400,7 +400,7 @@ const SLACK_MENTION_RE = /<@([A-Z0-9]+)(?:\|([^>]+))?>/g;
 
 /**
  * Resolves `<@U…>` user mentions: each token becomes `@Name` in the stored
- * markdown, and the mentioned users land in `content.mentions` — `address`
+ * markdown, and the mentioned users land in `content.mentions` - `address`
  * in contact space (the Slack user id), `agent_id` when they are a linked
  * member. Names come from the token's own label, the directory
  * (contacts_addresses), the agents roster, or users.info, in that order; an
@@ -507,7 +507,7 @@ async function onMessage(
       .from("messages")
       .update({
         // `mentions: null` on a mention-less edit: the content merge is
-        // merge-patch, where null removes the key — otherwise mentions from
+        // merge-patch, where null removes the key - otherwise mentions from
         // the pre-edit text would survive it.
         content: { text, mentions: mentions ?? null },
         status: { edited: tsToIso(event.event_ts ?? event.message.ts) },
@@ -545,7 +545,7 @@ async function onMessage(
 
   // An app-authored message identifies its author with bot_id; `user` is only
   // sometimes present (required on a generic message, optional on a
-  // bot_message). Fall back so third-party apps — CI, alerts, GitHub — are
+  // bot_message). Fall back so third-party apps - CI, alerts, GitHub - are
   // mirrored rather than dropped, which matters now that the bot sits in the
   // channels those post to.
   const sender = event.user ?? event.bot_id;
@@ -555,12 +555,12 @@ async function onMessage(
   // external_id from the ts chat.postMessage returned. Re-ingesting would
   // fill sender_address with the bot's id, but a bot-sent row means "the
   // account spoke" and must keep sender null. Matched by user id, so only
-  // THIS workspace's bot is skipped — every other app comes through.
+  // THIS workspace's bot is skipped - every other app comes through.
   //
   // Unverified against a live workspace: this assumes our own posts arrive
   // with `user` set (true for a plain chat.postMessage with a bot token;
   // a bot_message with username/icon overrides carries no `user`, and we
-  // send none). If one ever slips past, the damage is bounded — the
+  // send none). If one ever slips past, the damage is bounded - the
   // external_id upsert merges it into the dispatched row rather than
   // duplicating, and only sender_address is wrong.
   if (ctx.bot_user_id && event.user === ctx.bot_user_id) return;
@@ -600,8 +600,8 @@ async function onMessage(
     //
     // `sent` is the receipt. On a colleague's message it says when Slack
     // stamped it; on the echo of a member send it lands on the row the
-    // dispatcher already stamped `accepted` — the upsert conflicts on
-    // external_id and merges — which is the closest thing to a delivery
+    // dispatcher already stamped `accepted` - the upsert conflicts on
+    // external_id and merges - which is the closest thing to a delivery
     // confirmation Slack offers.
     status: {
       pending: new Date().toISOString(),
@@ -728,7 +728,7 @@ function kindFromMime(mime: string): "image" | "audio" | "video" | "document" {
 }
 
 // Reactions are data parts (multi-user, add/remove) referencing the reacted
-// message via re_message_id — see ReactionPart in message_types.ts.
+// message via re_message_id - see ReactionPart in message_types.ts.
 async function onReaction(
   ctx: Ctx,
   event: ReactionAddedEvent | ReactionRemovedEvent,
@@ -739,7 +739,7 @@ async function onReaction(
 
   // Our own bot's reaction is the echo of a dispatch. Unlike a message it
   // carries no ts to stamp an external_id from, so re-ingesting it would add
-  // a duplicate row attributed to the bot — which is not a directory contact.
+  // a duplicate row attributed to the bot - which is not a directory contact.
   // Matched by user id, so other apps' reactions still come through.
   if (ctx.bot_user_id && event.user === ctx.bot_user_id) return;
 
@@ -758,7 +758,7 @@ async function onReaction(
       agent_id: linked?.agent_id,
       external_id: externalId(ctx.team, channel, event.event_ts ?? ts),
       timestamp: tsToIso(event.event_ts ?? ts),
-      // Same shape as an inbound message — see the comment there.
+      // Same shape as an inbound message - see the comment there.
       status: {
         pending: new Date().toISOString(),
         sent: tsToIso(event.event_ts ?? ts),
@@ -788,7 +788,7 @@ async function onMemberJoined(
   if (!event.user || !channel) return;
 
   // The bot joining is a visibility event, not a membership one: it makes the
-  // container reachable org-wide. It gets no conversations_agents row — that
+  // container reachable org-wide. It gets no conversations_agents row - that
   // table maps conversations to MEMBERS, and the bot is nobody's agent.
   if (event.user === ctx.bot_user_id) {
     const conversation_id = await ensureConversation(ctx, channel);
@@ -841,7 +841,7 @@ async function onMemberLeft(
   if (!conversation) return;
 
   // The bot leaving revokes org-wide reach. Existing messages stay, but from
-  // here the container is member-gated again — anyone who could only see it
+  // here the container is member-gated again - anyone who could only see it
   // through the bot loses it, which is the point.
   if (isBot) {
     await setChannelFacts(ctx, conversation.id, { is_bot_member: false });
@@ -923,7 +923,7 @@ async function onUserChange(
 }
 
 // A member revoked the app from the Slack side: flip their connection to
-// disconnected (same semantics as DELETE /connect — everything else stays),
+// disconnected (same semantics as DELETE /connect - everything else stays),
 // its issue saying our access was removed.
 async function onTokensRevoked(
   ctx: Ctx,

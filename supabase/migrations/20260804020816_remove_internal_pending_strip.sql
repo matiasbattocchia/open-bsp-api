@@ -1,7 +1,7 @@
 -- Remove the before-insert strip of status.pending on content.internal rows.
 -- Record-only rows are born unarmed by their writer (agent-client inserts
 -- them with status {}); pending is the declared arm bit. The WHEN clauses
--- that must not depend on writer discipline restate the internal guard —
+-- that must not depend on writer discipline restate the internal guard -
 -- which handle_local_message_to_agent now does too, mirroring the dispatch
 -- trigger.
 
@@ -19,14 +19,14 @@ begin
   -- The addressing, in two columns:
   --
   -- sender_address is a contact reference or null: the peer who authored the
-  -- message (a phone/BSUID, a Slack workspace member — ties to
+  -- message (a phone/BSUID, a Slack workspace member - ties to
   -- contacts_addresses), or null when the account itself spoke. Deliverable
   -- vs record-only is decided by content kind + status.pending, not by
   -- authorship (see the dispatch trigger's kind whitelist).
   -- conversation_address is the peer the conversation is with.
 
   -- Internal rows (tool traces, agent errors) are record-only and are born
-  -- unarmed by their writer: agent-client — the one client that writes them —
+  -- unarmed by their writer: agent-client - the one client that writes them -
   -- inserts them with status {}. There is no strip here; pending is the
   -- declared arm bit, and not carrying it is also how history-synced rows
   -- pass through without waking any automation.
@@ -37,7 +37,7 @@ begin
   end if;
 
   -- Look up conversation_id. A conversation IS a channel, so this is an exact
-  -- hit on conversations_identity_idx — the key is unique, no most-recent
+  -- hit on conversations_identity_idx - the key is unique, no most-recent
   -- tiebreak.
   --
   -- organization_id is in the predicate so the scan can start from the index's

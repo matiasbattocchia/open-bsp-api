@@ -3,7 +3,7 @@ create table public.conversations (
   id uuid default gen_random_uuid() not null,
   service public.service not null,
   organization_address text not null,
-  -- The peer this conversation is with — an individual or a group/channel
+  -- The peer this conversation is with - an individual or a group/channel
   -- address (e.g. WhatsApp phone/group JID, Slack channel id). Soft reference
   -- (no FK): peers span contacts and external containers.
   --
@@ -11,7 +11,7 @@ create table public.conversations (
   -- `local` has no external peer, so it addresses itself, in one of two ways
   -- (before_insert_on_conversations):
   --
-  --   roster   a direct is DEFINED by who is in it — at any arity — so the
+  --   roster   a direct is DEFINED by who is in it - at any arity - so the
   --            address IS the participant list: agent ids, sorted, joined by
   --            ':'. Canonical, so the unique index below is what answers "does
   --            this conversation already exist between these people", for two
@@ -46,19 +46,19 @@ create table public.conversations (
   --   broadcast    fan-out         WhatsApp broadcast list
   --   publication  one post        Instagram post/reel/story, TikTok post
   --
-  -- The cut is identity, not arity: a direct IS its member set — at any size
-  -- (a Slack mpim is a multi-party direct) — so it can be neither joined nor
+  -- The cut is identity, not arity: a direct IS its member set - at any size
+  -- (a Slack mpim is a multi-party direct) - so it can be neither joined nor
   -- left; adding a person names a different conversation. group and channel
   -- are named containers with a membership that changes. broadcast is not a
-  -- conversation anyone is in — it fans out to N individual chats on the
-  -- receiving side — and exists here because production already carries one
+  -- conversation anyone is in - it fans out to N individual chats on the
+  -- receiving side - and exists here because production already carries one
   -- (`…@broadcast`). A publication is one post of the account's: its first
   -- row is the post itself, outgoing, and the dispatcher publishes it rather
   -- than sending it to anyone.
   --
   -- `text` + a check, deliberately not an enum: this column is referenced by
   -- an RLS policy, and `db diff` cannot add a value to an enum in that
-  -- position (it attempts a recast and fails — see CLAUDE.md). More values
+  -- position (it attempts a recast and fails - see CLAUDE.md). More values
   -- are coming from whatsapp-web (newsletters/Channels), so the enum would
   -- cost a hand-written migration every time.
   --
@@ -73,7 +73,7 @@ create table public.conversations (
   -- distinguishable from "classified as direct". Slack needs that: a reaction
   -- or a member_joined can create the row before anything knows the channel's
   -- kind, and ensureConversation re-resolves precisely while it is null. Every
-  -- other path fills it — before_insert_on_conversations defaults it to
+  -- other path fills it - before_insert_on_conversations defaults it to
   -- `direct`, which is what a conversation minted from an incoming message is
   -- unless a connector said otherwise (generic-webhook states `group` for
   -- whatsapp-web group JIDs before the message lands).
@@ -97,7 +97,7 @@ alter table only public.conversations
 add constraint conversations_pkey
 primary key (id);
 
--- Not the identity — `id` alone is already unique — but the target a child
+-- Not the identity - `id` alone is already unique - but the target a child
 -- table needs to reference a conversation AND its tenant in one constraint,
 -- so the two can never drift apart. See conversations_agents.
 alter table only public.conversations
@@ -125,7 +125,7 @@ check (
 --       5.4 s against a sequential scan). Equality quals match the leading
 --       columns in any order, so the FK's own column order need not agree.
 --   (organization_id, organization_address)  "every conversation on this
---       account", the hottest lookup there is — 279k scans reading 539M tuples
+--       account", the hottest lookup there is - 279k scans reading 539M tuples
 --       through a single-column index, ~1.9k rows per probe on a shared number
 --       carrying 13k conversations.
 --   (organization_id)  the organization cascade.
@@ -141,7 +141,7 @@ using btree (organization_id, organization_address, service, address);
 -- conversations, and messages cascade via conversations_id in turn.
 --
 -- service is in the reference so a conversation cannot name an account that
--- exists under a DIFFERENT service — the account rule in 04-02 reads visibility
+-- exists under a DIFFERENT service - the account rule in 04-02 reads visibility
 -- off organizations_addresses.agent_id, so a mismatched anchor would decide who
 -- sees the conversation.
 alter table only public.conversations
@@ -203,7 +203,7 @@ when (
 execute function public.merge_update('extra');
 
 -- A `local` conversation is created by the member who starts it, through
--- PostgREST, so nothing else would record that they are in it — and under the
+-- PostgREST, so nothing else would record that they are in it - and under the
 -- local rule (05-03) a non-`channel` conversation is visible to participants
 -- only. Without this the creator would immediately lose sight of what they
 -- just made. Service-role and API-key inserts have no auth.uid() and are

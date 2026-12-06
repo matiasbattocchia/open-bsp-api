@@ -81,13 +81,13 @@ end;
 $$;
 
 -- WITH CHECK sees the proposed row and nothing else, so "this column may not
--- change" cannot be written as a policy expression — it needs the stored row
+-- change" cannot be written as a policy expression - it needs the stored row
 -- to compare against. That is all these two do: re-read the row by id under
 -- SECURITY DEFINER (also avoiding RLS recursion on agents) and confirm the
 -- columns the caller is not allowed to move still hold their old values.
 --
 -- Identity: which organization the row belongs to, and which person it names.
--- Neither is editable by anyone through the API — an agent that could change
+-- Neither is editable by anyone through the API - an agent that could change
 -- organization_id would be a tenant escape, and one that could change user_id
 -- would be an impersonation. (`user_id` doubles as the AI test, so pinning
 -- it also pins that.)
@@ -140,7 +140,7 @@ $$;
 -- this is "which agent am I here". Set-returning for the same reason as the
 -- visibility helpers: `agent_id in (select …)` is an InitPlan evaluated once.
 --
--- Empty for API keys — they authenticate without auth.uid() and are nobody in
+-- Empty for API keys - they authenticate without auth.uid() and are nobody in
 -- particular, so no policy branch that means "my own row" can ever match one.
 create function public.get_own_agents() returns setof uuid
 language sql

@@ -564,7 +564,7 @@ export default function SecuritySettingsPage() {
         {recoveryCodes && (
           <div className="rounded-xl border border-[#d5f1e7] bg-[#effbf6] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold text-[#076550]">Save these 10 codes now — they are only shown once:</p>
+              <p className="text-xs font-semibold text-[#076550]">Save these 10 codes now - they are only shown once:</p>
               <div className="flex items-center gap-3">
                 <button type="button" onClick={copyRecovery} className="inline-flex items-center gap-1 text-xs font-semibold text-[#076550] hover:underline">
                   {copiedRecovery ? <Check size={14} /> : <Copy size={14} />}

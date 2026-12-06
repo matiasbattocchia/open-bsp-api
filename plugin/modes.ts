@@ -21,10 +21,10 @@ export function looser(a: Permission, b: Permission): boolean {
 /** For the instructions: how the mode bears on replying. */
 export const PERMISSION_NOTES: Record<Permission, string> = {
   read:
-    "Permission mode: read only — the reply tool and every change are refused. Summarize, and draft answers in chat if the user wants them.",
+    "Permission mode: read only - the reply tool and every change are refused. Summarize, and draft answers in chat if the user wants them.",
   ask:
-    "Permission mode: ask — Claude Code asks the user to approve each reply and each change, showing what it sends. Don't also ask in chat.",
-  allow: "Permission mode: allow — a reply goes out as soon as you send it.",
+    "Permission mode: ask - Claude Code asks the user to approve each reply and each change, showing what it sends. Don't also ask in chat.",
+  allow: "Permission mode: allow - a reply goes out as soon as you send it.",
 };
 
 // Reads sent with another method: the template list takes a body.

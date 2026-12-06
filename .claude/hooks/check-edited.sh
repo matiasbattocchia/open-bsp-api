@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# PostToolUse (Edit|Write|MultiEdit) — format + check the edited file with THIS
+# PostToolUse (Edit|Write|MultiEdit) - format + check the edited file with THIS
 # repo's CI tools (deno; see .github/workflows/check.yml) so Claude gets
 # immediate feedback on its own edits.
 #
@@ -10,7 +10,7 @@
 #
 # Formatting is applied in place. lint/type failures are written to stderr with
 # exit 2, which Claude Code feeds back so the error can be fixed in-flow.
-# Only acts on files inside this repo ($CLAUDE_PROJECT_DIR) — no cross-repo work.
+# Only acts on files inside this repo ($CLAUDE_PROJECT_DIR) - no cross-repo work.
 #
 # The import map + deno config live in each package's deno.json (supabase/
 # functions, plugin); there is no root deno.json. `deno check` only resolves

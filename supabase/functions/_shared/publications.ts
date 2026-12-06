@@ -19,7 +19,7 @@ export type PostSeen = {
  * The publication of one of the account's posts, by the service's id for it,
  * and its conversation id. A post published from here has one already. One
  * the account made elsewhere (the Instagram or TikTok app) gets it when
- * something first names it — a comment, a story reply, a share — holding the
+ * something first names it - a comment, a story reply, a share - holding the
  * post as `describe` tells it, filed as already sent.
  *
  * Two webhooks meeting the same post at once make one: the publication's

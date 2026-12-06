@@ -684,7 +684,7 @@ export default function UsersPage() {
                       </td>
                       <td role="cell" className="self-center text-[#526170] md:whitespace-nowrap md:px-4 md:py-3">
                         <span aria-hidden="true" className="mb-1 block text-xs font-medium md:hidden">Created</span>
-                        {createdAt ? new Date(createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '—'}
+                        {createdAt ? new Date(createdAt).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '-'}
                       </td>
                       <td role="cell" className="self-center text-right md:px-5 md:py-3">
                         <div className="flex flex-wrap justify-end gap-1 md:inline-flex md:w-max md:flex-nowrap">

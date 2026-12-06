@@ -74,8 +74,8 @@ with check (((organization_id IN ( SELECT public.get_authorized_orgs('owner'::pu
 -- DML (hand-written; db diff emits schema only).
 --
 -- Settings that were always per-agent but lived on the organization. The
--- welcome message and media preprocessing stay where they are — both fire
--- without any AI agent involved — but the response delay is the agent's own
+-- welcome message and media preprocessing stay where they are - both fire
+-- without any AI agent involved - but the response delay is the agent's own
 -- debounce, and default_agent_id is gone: selection is "the oldest active AI
 -- agent in the organization", full stop.
 --

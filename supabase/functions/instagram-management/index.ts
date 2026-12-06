@@ -32,7 +32,7 @@ import {
 // Routes that do not use the user/API-key auth middleware. Each has its own
 // auth: an onboarding token, the service-role key, or a signed_request HMAC.
 // `authorize-url` only composes the public OAuth URL (client_id + scopes + the
-// caller-supplied redirect_uri/state), so it is safe to leave open — the public
+// caller-supplied redirect_uri/state), so it is safe to leave open - the public
 // onboarding-link page needs it without a session.
 const PUBLIC_SUFFIXES = [
   "/authorize-url",
@@ -128,7 +128,7 @@ app.use("*", async (c, next) => {
   await next();
 });
 
-// Authorize URL helper — centralizes client_id + scopes for the frontend.
+// Authorize URL helper - centralizes client_id + scopes for the frontend.
 app.get("/instagram-management/authorize-url", (c) => {
   const redirect_uri = c.req.query("redirect_uri");
   const state = c.req.query("state");
@@ -146,7 +146,7 @@ app.get("/instagram-management/authorize-url", (c) => {
 });
 
 // Connect an account (in-app flow). agent_id makes the connection
-// USER-SCOPED — the account becomes that member's personal channel instead
+// USER-SCOPED - the account becomes that member's personal channel instead
 // of the org's shared inbox, and any member may connect their own (see
 // requireScope). Absent connects the org's, admin+.
 app.post(
@@ -293,7 +293,7 @@ app.post("/instagram-management/onboard", async (c) => {
 
   const client = createUnsecureClient();
 
-  // Read the token once and validate it in code — don't consume it; the link is
+  // Read the token once and validate it in code - don't consume it; the link is
   // marked used only after the account connects (below). A single read also lets
   // us log exactly why a token was rejected when an onboard link "was used" but
   // nothing happened on our side.
@@ -343,12 +343,12 @@ app.post("/instagram-management/onboard", async (c) => {
   // Connect the account, then mark the link used on success. Same try/catch as
   // the authenticated /signup route: on failure record it (with the Meta cause)
   // to public.logs so the org's tech-provider can self-debug a bad
-  // callback/redirect — not just OpenBSP operators reading stdout. The token
+  // callback/redirect - not just OpenBSP operators reading stdout. The token
   // stays active on failure, so the customer can retry.
   try {
     const address = await performInstagramLogin(client, payload);
 
-    // Connected — mark the link used. This is the function's authoritative
+    // Connected - mark the link used. This is the function's authoritative
     // status write, derived from the actual onboarding outcome. The status guard
     // keeps it idempotent under a double submit.
     await client

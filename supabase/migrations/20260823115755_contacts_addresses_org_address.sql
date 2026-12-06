@@ -103,7 +103,7 @@ begin
   -- Only if we became unlinked (contact_id IS NULL)
   if new.contact_id is null and old.contact_id is not null then
     -- If no conversations, delete the address. The conversation's address
-    -- equals the contact's exactly on direct chats — the only shape that
+    -- equals the contact's exactly on direct chats - the only shape that
     -- links a contact in the first place.
     if not exists (
       select 1 from public.conversations c

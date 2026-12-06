@@ -38,13 +38,13 @@
 //
 // Of a room line OpenBSP keeps the conversation's name, and the account's mute
 // and archive of the chat when the line moves them (`view`); everything else a
-// line says — who joined, a call, a pin — is read nothing of. The bridge's
+// line says - who joined, a call, a pin - is read nothing of. The bridge's
 // CONTRACT.md lists, item by item, what a consumer does with what it posts.
 //
 // Names and chat state are DENORMALIZED per message (the connector's address
 // book is the directory OpenBSP cannot see): sender_name folds into the
 // sender's contacts_addresses.extra, conversation_name onto the conversation
-// row, muted/archived into conversations.extra — each reaching rows from that
+// row, muted/archived into conversations.extra - each reaching rows from that
 // message on, never retroactively. The connector omits muted/archived when
 // false, so on live messages absence means unmuted/unarchived.
 //
@@ -56,7 +56,7 @@
 //
 // Reactions: content passes through verbatim, so connectors should emit the
 // cross-service ReactionPart shape (type 'data', kind 'reaction', text =
-// Unicode emoji or "" on removal, data {action, name, unicode} — see
+// Unicode emoji or "" on removal, data {action, name, unicode} - see
 // _shared/types/message_types.ts). Legacy TextPart kind 'reaction' payloads
 // from older bridge builds are still stored as-is; readers accept both.
 import * as log from "../_shared/logger.ts";
@@ -94,8 +94,8 @@ function connectorToken(service: string): string | null {
   return null;
 }
 
-// Anything the handler throws — a malformed batch body, a .throwOnError()
-// on the contacts/conversations upserts, an edit/revoke update — used to
+// Anything the handler throws - a malformed batch body, a .throwOnError()
+// on the contacts/conversations upserts, an edit/revoke update - used to
 // bubble to the runtime, which answers 500 with nothing on stdout. Catch it
 // here so every 500 says why. Quota rejections are not faults: they answer
 // 402 so the connector knows not to retry and can degrade instead (e.g. send
@@ -312,14 +312,14 @@ async function handle(req: Request): Promise<Response> {
   // the Meta webhooks: the row exists (the dispatcher inserted it), so the
   // upsert only merges status. See whatsapp-webhook for the rationale on
   // upserting statuses and messages in two separate statements.
-  // One batch can carry several receipts for the same message — a bridge that
+  // One batch can carry several receipts for the same message - a bridge that
   // saw `sent` and `read` in the same poll sends both. Postgres refuses to let
   // one ON CONFLICT statement touch a row twice (SQLSTATE 21000), so they
   // cannot both be rows here.
   //
   // Collapsing to the last one would throw away the other receipt, which is
   // the opposite of what the status column is for. Instead fold them into a
-  // single patch — {sent} + {read} becomes {sent, read} — which is precisely
+  // single patch - {sent} + {read} becomes {sent, read} - which is precisely
   // what the merge trigger would have produced had they arrived in two
   // statements. Later keys win on collision, matching last-write-wins per key.
   const statusPatches = new Map<string, OutgoingStatus>();
@@ -383,14 +383,14 @@ async function handle(req: Request): Promise<Response> {
   );
 
   // Conversations are normally minted by before_insert_on_messages, which
-  // defaults `type` to direct — right for every 1:1 chat and wrong for anything
+  // defaults `type` to direct - right for every 1:1 chat and wrong for anything
   // else. Only the connector can tell the difference, and it tells it by the
   // address: the whatsmeow bridge sends a bare phone number for direct chats
   // and a full JID otherwise, whose domain names the kind (the same test its
   // dispatcher applies in reverse). So pre-create those rows before the
   // messages land.
   //
-  // ignoreDuplicates: an existing conversation is left exactly as it is — this
+  // ignoreDuplicates: an existing conversation is left exactly as it is - this
   // classifies new ones, it does not retype old ones.
   const containerType = (address: string): "group" | "broadcast" | undefined =>
     address.endsWith("@g.us")
@@ -449,7 +449,7 @@ async function handle(req: Request): Promise<Response> {
   await upsertBatch("statuses", statuses);
   // Live (status-less) rows go in their own statement: PostgREST normalizes
   // a batch to the union of its columns, so mixing them with stamped rows
-  // would send status: null — violating NOT NULL instead of applying the
+  // would send status: null - violating NOT NULL instead of applying the
   // column default ({pending: now()}).
   await upsertBatch("live messages", messages.filter((m) => !m.status));
   await upsertBatch("stamped messages", messages.filter((m) => m.status));
@@ -457,7 +457,7 @@ async function handle(req: Request): Promise<Response> {
   // Per-message conversation facts, applied after the upserts so rows the
   // batch itself minted exist: the denormalized name, and the chat's own
   // mute/archive state into extra (merge_update folds it in). State comes
-  // from LIVE messages only — history and echoes don't carry it — and
+  // from LIVE messages only - history and echoes don't carry it - and
   // absence on a live message means false (the connector omits false), so
   // an unmute reaches from the next message on. Last message per chat wins.
   type ConversationFacts = {
@@ -500,8 +500,8 @@ async function handle(req: Request): Promise<Response> {
   }
 
   // A room's name and the account's own mute and archive of it land on the
-  // conversation. Runs after the per-message facts so the feed — the
-  // authoritative word — wins within a batch; a line for a chat with no
+  // conversation. Runs after the per-message facts so the feed - the
+  // authoritative word - wins within a batch; a line for a chat with no
   // conversation yet matches no rows, which is fine.
   for (const room of batch.rooms ?? []) {
     const patch: Record<string, Json> = {};

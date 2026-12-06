@@ -6,16 +6,16 @@ import * as log from "./logger.ts";
 /**
  * Persists the result of dispatching an outgoing message: stamps the
  * service-assigned `external_id`, merges in the given status, and retracts the
- * arm bit — the service has the message now, so the row is no longer something
+ * arm bit - the service has the message now, so the row is no longer something
  * to send. `pending` is a merge-patch null (RFC 7396), which REMOVES the key.
  *
  * Retracting is the writer's job, not a trigger's: only the caller knows the
  * send actually happened. The retry sweep already skips rows carrying
- * `accepted`, so this changes no dispatch behaviour — it stops outgoing rows
+ * `accepted`, so this changes no dispatch behaviour - it stops outgoing rows
  * from reading as simultaneously queued and sent to everyone downstream (the
  * UI, `notify_webhook`, anything asking whether a message is still in flight).
  *
- * Only the success path. A transient failure keeps the arm bit deliberately —
+ * Only the success path. A transient failure keeps the arm bit deliberately -
  * that is what the sweep re-fires on.
  *
  * The id is stamped by `commit_dispatched_message`, in one transaction: a

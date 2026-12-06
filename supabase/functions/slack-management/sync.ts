@@ -2,7 +2,7 @@
 // contacts_addresses, the member's conversations → conversations (anchored to
 // the workspace address) + conversations_agents (their visibility rows).
 //
-// No history backfill here — the webhook fills messages forward from install
+// No history backfill here - the webhook fills messages forward from install
 // time. Other members' visibility comes from their own installs/syncs and
 // from membership events on the webhook, never from this member's token.
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -39,7 +39,7 @@ export async function syncConnection(
 
   // Workspace directory → contacts_addresses, marked extra.synced same as
   // the whatsapp-web bridge. Slack user ids are workspace-scoped;
-  // contacts/conversations use bare ids (U…/C…) — only organization address
+  // contacts/conversations use bare ids (U…/C…) - only organization address
   // rows are team-qualified (T…:U…).
   const usersById = await syncDirectory(client, {
     organization_id,
@@ -50,7 +50,7 @@ export async function syncConnection(
 
   // The member's conversations → conversation rows + visibility. Everything
   // the member is in gets mirrored (DMs, group DMs, private and public
-  // channels) — noise control is per-member state in conversations_agents,
+  // channels) - noise control is per-member state in conversations_agents,
   // not an ingestion gate.
   for await (
     const channels of slackPaginate(
@@ -100,7 +100,7 @@ export async function syncConnection(
 /**
  * Workspace directory → contacts_addresses, and the id→user map the
  * conversation pass uses to title DMs. Runs from whichever token is
- * available: a member's on a personal connect, the bot's on a bot install —
+ * available: a member's on a personal connect, the bot's on a bot install -
  * an org may install ONLY the bot, and then this is the sole path that ever
  * populates contacts.
  */
@@ -119,7 +119,7 @@ async function syncDirectory(
     const users of slackPaginate("users.list", token, "members")
   ) {
     const rows = users
-      // `id` is optional in Slack's schema, and it keys contacts_addresses —
+      // `id` is optional in Slack's schema, and it keys contacts_addresses -
       // narrow rather than assert, so an id-less member is skipped instead of
       // upserting an undefined address.
       .filter((u): u is SlackUser & { id: string } =>
@@ -162,7 +162,7 @@ async function syncDirectory(
 /**
  * Finds or creates the conversation for a Slack channel. Conversations are
  * anchored to the workspace address (team id) and keyed by address = channel
- * id — unique under conversations_identity_idx, so a webhook/sync race
+ * id - unique under conversations_identity_idx, so a webhook/sync race
  * cannot duplicate: the loser's insert conflicts and the webhook retries.
  */
 async function ensureConversation(
@@ -202,14 +202,14 @@ async function ensureConversation(
     topic: channel.topic?.value || undefined,
     purpose: channel.purpose?.value || undefined,
     user: channel.user,
-    // Only ever written true — absent means 1:1.
+    // Only ever written true - absent means 1:1.
     is_multiple,
   };
 
   if (existing) {
     // Keep name/metadata fresh (channel renames, topic changes). extra is
-    // merged by the set_extra trigger. `type` is authoritative here —
-    // users.conversations returns is_im/is_mpim/is_private — so it overwrites
+    // merged by the set_extra trigger. `type` is authoritative here -
+    // users.conversations returns is_im/is_mpim/is_private - so it overwrites
     // rather than backfills, unlike the webhook's null-only path.
     await client
       .from("conversations")
@@ -245,7 +245,7 @@ async function ensureConversation(
  * channels OpenBSP already knows about would stay invisible until someone
  * re-invited it (member_joined_channel is the only other signal).
  *
- * No conversations_agents rows are written — that table maps conversations to
+ * No conversations_agents rows are written - that table maps conversations to
  * members, and the bot is nobody's agent. Reach comes from is_bot_member.
  */
 export async function syncBotConnection(
@@ -287,7 +287,7 @@ export async function syncBotConnection(
       });
 
       // These are the BOT's own containers, so the bot is in every one of
-      // them by construction — which is exactly what makes them org-wide.
+      // them by construction - which is exactly what makes them org-wide.
       // ensureConversation already wrote name/type/extra; this adds the one
       // fact only the bot path knows. The member sync never writes it, so a
       // re-sync from a member cannot undo this.

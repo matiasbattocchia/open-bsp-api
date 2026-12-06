@@ -1,6 +1,6 @@
 -- FRONTEND NOTE: PostgreSQL checks INSERT policy BEFORE conflict detection.
 -- A member upsert whose payload carries synced.action='add' fails even if the
--- row exists — use .update() to touch a synced row.
+-- row exists - use .update() to touch a synced row.
 
 create table public.contacts_addresses (
   organization_id uuid not null,
@@ -20,7 +20,7 @@ create table public.contacts_addresses (
 --     'whatsapp' and 'whatsapp-web') is a separate row per service.
 --   * organization_address: opaque counterpart ids (BSUID, LID) are only
 --     meaningful relative to the account that observed them, and each
---     connection syncs its own contact list — the same person reachable
+--     connection syncs its own contact list - the same person reachable
 --     through two of the org's numbers is a row per number. Visibility
 --     follows the account too (a personal connection's contacts are the
 --     owner's, see 05-02).
@@ -82,7 +82,7 @@ for each statement
 execute function public.capture_webhook_deliveries();
 
 -- A synced REMOVE means the entry left the service's address book: drop the
--- row too, unless conversation history still references the address — then it
+-- row too, unless conversation history still references the address - then it
 -- stays (its extra keeps naming that history), flagged by synced.action.
 create trigger cleanup_removed_address_if_empty
 after update

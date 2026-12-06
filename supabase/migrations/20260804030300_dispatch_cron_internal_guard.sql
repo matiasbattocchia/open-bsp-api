@@ -1,7 +1,7 @@
 -- The retry sweep backstops handle_outgoing_message_to_dispatcher and must
 -- ask the trigger's questions: with the before-insert pending strip gone,
 -- pending-absence no longer proves a row is not record-only, so the sweep
--- states the internal guard itself — otherwise an armed internal row (a
+-- states the internal guard itself - otherwise an armed internal row (a
 -- text-kind tool trace from a writer less disciplined than agent-client)
 -- would be re-dispatched to a contact every minute for 12 hours.
 --

@@ -6,7 +6,7 @@ import type { OrganizationAddressIssue } from "./types/extra_types.ts";
 /**
  * Flags a connection whose token proved dead (Graph error 190) with the
  * `expired` issue, so the UI warns and asks for a re-login, and whoever can
- * reconnect it gets an email — the same flag the refresh sweep sets when a
+ * reconnect it gets an email - the same flag the refresh sweep sets when a
  * refresh is refused. Detection matters outside the sweep: the sweep only
  * attempts tokens within 10 days of expiry, so a token revoked mid-life
  * (password change, forced session invalidation) would otherwise fail

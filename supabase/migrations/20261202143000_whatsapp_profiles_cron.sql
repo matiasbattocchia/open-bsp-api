@@ -1,4 +1,4 @@
--- A Cloud API number's business profile — its about, description, picture —
+-- A Cloud API number's business profile - its about, description, picture -
 -- is read when it connects, and daily since by this cron: Meta has no webhook
 -- for a profile edited in WhatsApp Manager. whatsapp-management reads the ones
 -- last read over a day ago. Instagram's and TikTok's are read by their token

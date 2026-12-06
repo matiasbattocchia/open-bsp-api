@@ -53,10 +53,10 @@ Open [http://localhost:3000](http://localhost:3000) to access the dashboard.
 
 ## Scripts
 
-- `npm run dev` — Start the Next.js development server
-- `npm run build` — Build for production
-- `npm run start` — Start the production server
-- `npm run lint` — Run ESLint
+- `npm run dev` - Start the Next.js development server
+- `npm run build` - Build for production
+- `npm run start` - Start the production server
+- `npm run lint` - Run ESLint
 
 ## Quick API Examples
 

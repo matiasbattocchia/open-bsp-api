@@ -8,7 +8,7 @@
 //
 // Unlike WhatsApp, Instagram has no media upload step for messaging: media is
 // referenced by a public `url` (or a previously uploaded `attachment_id`).
-// There is also no caption field on attachments — a caption must be sent as a
+// There is also no caption field on attachments - a caption must be sent as a
 // separate text message.
 //===================================
 
@@ -34,7 +34,7 @@ export type IgOutgoingAttachment = {
   };
 };
 
-// Heart sticker — the only sticker the Send API supports.
+// Heart sticker - the only sticker the Send API supports.
 export type IgOutgoingLikeHeart = {
   attachment: {
     type: "like_heart";
@@ -60,7 +60,7 @@ export type IgReactionAction =
   };
 
 // Typing indicators and read receipts. These requests must include only the
-// `recipient` object and the `sender_action` — no message payload.
+// `recipient` object and the `sender_action` - no message payload.
 export type IgSenderAction = {
   recipient: IgRecipient;
   sender_action: "mark_seen" | "typing_on" | "typing_off";

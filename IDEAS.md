@@ -7,9 +7,9 @@ Allow users to export their organization data from the hosted instance
 
 ### Why it works
 
-- All data is cleanly partitioned by `organization_id` — no cross-org FK
+- All data is cleanly partitioned by `organization_id` - no cross-org FK
   references.
-- All primary keys are UUIDs — no sequence collisions on import.
+- All primary keys are UUIDs - no sequence collisions on import.
 - Both instances run the same schema.
 
 ### Export script (TypeScript + Supabase client)
@@ -30,8 +30,8 @@ Almost every table is readable through PostgREST + RLS:
 | webhooks                | Yes                         | owner       |
 | quick_replies           | Yes                         | member      |
 | storage.objects         | Yes (Storage API for files) | member      |
-| onboarding_tokens       | No (JWT only)               | —           |
-| logs                    | No (no RLS policies)        | —           |
+| onboarding_tokens       | No (JWT only)               | -           |
+| logs                    | No (no RLS policies)        | -           |
 
 The two inaccessible tables (onboarding_tokens, logs) are not important for
 migration. Storage files need the Storage API to download (not PostgREST).
@@ -52,17 +52,17 @@ The self-hosted owner has DB credentials. Procedure:
 
 ### Key decisions
 
-- **Skip billing data** — let the self-hosted instance initialize fresh
+- **Skip billing data** - let the self-hosted instance initialize fresh
   subscriptions; importing stale usage counters would be confusing.
-- **Skip auth.users** — Supabase Auth (GoTrue) manages these; can't INSERT
+- **Skip auth.users** - Supabase Auth (GoTrue) manages these; can't INSERT
   directly. Instead, agents arrive with `user_id = NULL` and pending
   invitations. When users sign up on the new instance, the
   `lookup_agents_by_email_after_insert_on_auth_users` trigger auto-links them by
   email.
-- **Triggers must be disabled during import** — otherwise message inserts fire
+- **Triggers must be disabled during import** - otherwise message inserts fire
   `agent-client` (LLM calls), `whatsapp-dispatcher` (sends to WhatsApp), billing
   checks, and webhook notifications.
-- **WhatsApp webhook URL must be updated** — after migration, each connected
+- **WhatsApp webhook URL must be updated** - after migration, each connected
   WhatsApp account's callback URL in the Meta App Dashboard still points to the
   hosted instance (`nheelwshzbgenpavwhcy.supabase.co`). It needs to be
   re-pointed to the new Supabase project's `whatsapp-webhook` endpoint. This
@@ -77,7 +77,7 @@ The self-hosted owner has DB credentials. Procedure:
 There's no fully agentic way for AI agents to create real platform users
 (`auth.users` rows) without human intervention. Today the only ways into
 `auth.users` are interactive OAuth, the email-magic-link flow, or an admin
-invitation — all of which need a human to click something or paste a code.
+invitation - all of which need a human to click something or paste a code.
 
 For agent-driven workflows (synthetic test users, agent-owned scratch accounts,
 multi-tenant automation creating accounts on behalf of an org) we need a path
@@ -159,7 +159,7 @@ produces users that look like every other user, with cleaner RLS semantics.
 
 ### Problem
 
-OpenBSP wants an email channel symmetric to the existing WhatsApp surface —
+OpenBSP wants an email channel symmetric to the existing WhatsApp surface -
 agents send/receive email for their org, messages land in the same `messages`
 table, the conversation model just works. The hard part is inbound: edge
 functions can't host an MX server (HTTP-only, request/response, hard timeouts),
@@ -225,7 +225,7 @@ into `messages` with `service='email'` and the sender's address as
 ### Multi-tenant Addressing
 
 Cloudflare Email Routing applies per-zone, not per-subdomain. Wildcard MX
-(`*.openbsp.dev`) would require each subdomain to be its own zone — tedious and
+(`*.openbsp.dev`) would require each subdomain to be its own zone - tedious and
 limited. Standard pattern: **bake the tenant ID into the local-part** instead.
 
 - `acme-support@openbsp.dev` rather than `support@acme.openbsp.dev`.
@@ -241,7 +241,7 @@ limited. Standard pattern: **bake the tenant ID into the local-part** instead.
 - **Free tier**: 200 inbound emails/day. Workers Paid is needed beyond that
   (~$5/mo + small per-email).
 - **Outbound**: this path is receive-only. Sending uses the separate Email
-  Service REST API or the `SEND_EMAIL` Workers binding — separate concern,
+  Service REST API or the `SEND_EMAIL` Workers binding - separate concern,
   separate provider decisions (deliverability, DKIM, bounce handling).
 - **Auth**: shared secret on the webhook + IP allowlist on the edge function
   closes the loop without a heavier signed-payload scheme.

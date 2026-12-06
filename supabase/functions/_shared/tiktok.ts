@@ -2,8 +2,8 @@
 // (tt_user), the account profile, the Business Messaging calls and the
 // comments on the account's posts.
 //
-// Every response comes in one envelope — `{ code, message, request_id, data }`
-// — and a refusal is a non-zero `code`, usually on an HTTP 200.
+// Every response comes in one envelope - `{ code, message, request_id, data }`
+// - and a refusal is a non-zero `code`, usually on an HTTP 200.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "./logger.ts";
 import { retrying } from "./media.ts";
@@ -66,7 +66,7 @@ export class TikTokError extends Error {
 const RATE_LIMIT_CODES = new Set([40016, 40100, 40132, 40133]);
 
 /**
- * Whether TikTok refused the access token as incorrect or revoked (40105) —
+ * Whether TikTok refused the access token as incorrect or revoked (40105) -
  * the owner took the authorization back, and only a re-login helps.
  */
 export function isDeadToken(error: unknown): boolean {
@@ -74,7 +74,7 @@ export function isDeadToken(error: unknown): boolean {
 }
 
 /**
- * Whether TikTok asked us to slow down — a reason to try again later, never a
+ * Whether TikTok asked us to slow down - a reason to try again later, never a
  * verdict on the token or the message.
  */
 export function isRateLimited(error: unknown): boolean {
@@ -316,8 +316,8 @@ export type TikTokAccount = {
 };
 
 /**
- * Flags a connected account whose authorization died — the refresh token
- * expired after a year, or the owner revoked it — so the account's members
+ * Flags a connected account whose authorization died - the refresh token
+ * expired after a year, or the owner revoked it - so the account's members
  * are told to connect it again. The row stays connected and keeps its place
  * under the connections cap for the re-login. Flagging it again is a no-op for
  * the email (see notify_address_issue).
@@ -716,7 +716,7 @@ export async function ensureWebhooks(): Promise<TikTokWebhookEventType[]> {
 /**
  * Verifies a webhook's `TikTok-Signature: t=<seconds>,s=<hex>`, the
  * HMAC-SHA256 of `${t}.${body}` under the app secret, and that it was signed
- * within `toleranceSec` — the timestamp is signed, so bounding its age is
+ * within `toleranceSec` - the timestamp is signed, so bounding its age is
  * what stops a replay.
  */
 export async function verifySignature(

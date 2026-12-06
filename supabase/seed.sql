@@ -110,7 +110,7 @@ insert into billing.costs (provider, product, quantity, unit, pricing) values
   ('whatsapp',  'utility/ar',            1, 'templates',       '{"price": 0.026}'),
   ('whatsapp',  'authentication/ar',     1, 'templates',       '{"price": 0.026}');
 
--- Google: Gemini 3.8 Flash has one rate for every modality, so no audio_* keys —
+-- Google: Gemini 3.8 Flash has one rate for every modality, so no audio_* keys -
 -- audio falls back to input/cache_read. Google doubles it on 2027-01-01.
 insert into billing.costs (provider, product, effective_at, quantity, unit, pricing) values
   ('google', 'gemini-3.8-flash', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.75, "output": 3.75, "cache_read": 0.075}'),
@@ -245,7 +245,7 @@ insert into public.onboarding_tokens (name, organization_id, expires_at, status,
   ('Witch Hut Supply', '3a182d8d-d6d8-44bd-b021-029915476b8c', now() + interval '30 days', 'used', now() - interval '2 days', 'whatsapp')
 ;
 
--- AI Agents (for Mountain Peaks) — an agent with no user_id
+-- AI Agents (for Mountain Peaks) - an agent with no user_id
 insert into public.agents (id, name, user_id, organization_id, extra) values
   ('a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d', 'Creeper', null, '3a182d8d-d6d8-44bd-b021-029915476b8c',
    '{"api_url": "groq", "protocol": "chat_completions", "instructions": "You are a Creeper. You hiss and threaten to explode if anyone gets too close.", "mode": "inactive"}'),

@@ -58,7 +58,7 @@ export async function resolveOrg(supabase: SupabaseClient): Promise<Org> {
 
   if (orgs.length === 0) {
     throw new Error(
-      "No organization yet — the setup tool creates one or joins an invitation",
+      "No organization yet - the setup tool creates one or joins an invitation",
     );
   }
 

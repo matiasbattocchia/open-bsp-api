@@ -385,7 +385,7 @@ export default function LogsPage() {
                       <td className="max-w-44 px-4 py-3.5">
                         <p className="truncate text-xs" title={l.application?.name}>{l.application?.name || "Dashboard Test"}</p>
                         <p className="mt-0.5 truncate text-xs text-zinc-500 dark:text-zinc-400" title={l.smtpAccount?.name}>
-                          {l.smtpAccount?.name || "—"}
+                          {l.smtpAccount?.name || "-"}
                         </p>
                       </td>
                       <td className="whitespace-nowrap px-4 py-3.5">{renderStatus(l)}</td>
@@ -584,7 +584,7 @@ export default function LogsPage() {
                         <td className="px-4 py-3 font-medium text-zinc-900 dark:text-zinc-100">
                           {b.email}
                         </td>
-                        <td className="px-4 py-3 text-zinc-500">{b.reason || "—"}</td>
+                        <td className="px-4 py-3 text-zinc-500">{b.reason || "-"}</td>
                         <td className="px-4 py-3 text-zinc-500 whitespace-nowrap">
                           {new Date(b.createdAt).toLocaleString()}
                         </td>
@@ -657,7 +657,7 @@ export default function LogsPage() {
               )}
               <div>
                 <span className="text-zinc-500">SMTP Account: </span>
-                <span>{emailDetail.smtpAccount?.name || "—"}</span>
+                <span>{emailDetail.smtpAccount?.name || "-"}</span>
               </div>
               <div>
                 <span className="text-zinc-500">Status: </span>
@@ -667,7 +667,7 @@ export default function LogsPage() {
               </div>
               <div>
                 <span className="text-zinc-500">Duration: </span>
-                <span>{emailDetail.durationMs ? `${emailDetail.durationMs}ms` : "—"}</span>
+                <span>{emailDetail.durationMs ? `${emailDetail.durationMs}ms` : "-"}</span>
               </div>
               {emailDetail.smtpMessageId && (
                 <div className="sm:col-span-2">

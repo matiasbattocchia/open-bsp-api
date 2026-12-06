@@ -9,10 +9,10 @@ create table public.messages (
   service public.service not null,
   organization_address text not null,
   -- Unified peer addressing:
-  -- conversation_address — the peer the conversation is with (individual or
+  -- conversation_address - the peer the conversation is with (individual or
   --   group/channel). Soft reference, like content.re_message_id.
-  -- sender_address — the CONTACT who authored the message (a WhatsApp
-  --   phone/BSUID, a Slack workspace member — ties to contacts_addresses,
+  -- sender_address - the CONTACT who authored the message (a WhatsApp
+  --   phone/BSUID, a Slack workspace member - ties to contacts_addresses,
   --   soft reference), or null when the account itself spoke (UI/AI sends,
   --   echoes, history, tool traces). Deliverability is NOT an authorship
   --   question: the dispatch trigger arms on status.pending plus not being
@@ -78,7 +78,7 @@ add constraint messages_content_schema check (
 
 -- Needed on its own even though the composite below mentions the column: that
 -- one leads with organization_id, so it cannot answer a conversation-only
--- probe — which is what the cascade from conversations runs.
+-- probe - which is what the cascade from conversations runs.
 create index messages_conversation_id_idx
 on public.messages
 using btree (conversation_id);
@@ -93,7 +93,7 @@ using btree (timestamp);
 
 -- Incremental polling by API clients: `where service = ? and created_at >= ?
 -- order by created_at desc`. Unindexed, that was the single most expensive
--- statement in production — 10,608 calls, 174 ms mean, ~86 GB read from disk —
+-- statement in production - 10,608 calls, 174 ms mean, ~86 GB read from disk -
 -- because nothing indexed created_at at all and every call sorted the table.
 create index messages_service_created_at_idx
 on public.messages
@@ -158,7 +158,7 @@ execute function public.before_insert_on_messages();
 -- it anyway: a mirrored workspace can be thousands of messages a day, and
 -- every one of them would spend an invocation to be told no. `local` cannot
 -- arm this trigger at all (a colleague is not a contact, so sender_address is
--- null), but it is named for the same reason discord and teams are not —
+-- null), but it is named for the same reason discord and teams are not -
 -- saying what the rule is beats relying on why it cannot happen.
 create trigger handle_incoming_message_to_agent
 after insert
@@ -174,7 +174,7 @@ execute function public.edge_function('/agent-client', 'post');
 -- The internal mirror of the trigger above: `agent_id` is authorship in
 -- member space the way `sender_address` is in contact space. Only `local`
 -- and only armed rows; whether the room actually IS an AI DM is the
--- function's question — a WHEN clause cannot look inside the address. The
+-- function's question - a WHEN clause cannot look inside the address. The
 -- internal clause mirrors the dispatch trigger's: writers insert record-only
 -- rows unarmed, but an AI waking up to a tool trace should not depend on
 -- writer discipline either.
@@ -193,7 +193,7 @@ execute function public.local_message_to_agent();
 -- Team chat is excluded, and `local` was never the whole of it: reading a
 -- colleague's message is not a receipt owed to anyone outside, and on Slack
 -- there is no user-token API to deliver one with. It also matters now that
--- Slack rows carry status.pending like every other inbound message — without
+-- Slack rows carry status.pending like every other inbound message - without
 -- this, every read would POST to slack-dispatcher for nothing.
 --
 -- Internal comms have a second, unanswered question anyway: a read is by ONE
@@ -218,7 +218,7 @@ when (
 execute function public.dispatcher_edge_function();
 
 -- Sendability is three facts: the account authored the row (sender null),
--- it is armed (pending — scheduled sends wait for their timestamp), and it
+-- it is armed (pending - scheduled sends wait for their timestamp), and it
 -- is not record-only (content.internal, the writer-declared marker on tool
 -- traces, agent errors, internal notes). There is deliberately no kind
 -- filter: a kind no service can encode should not be inserted armed, and a

@@ -2,7 +2,7 @@
 //
 // Request handling contract with Slack:
 //   1. Authenticate via the v0 HMAC signature (signing secret, ±5 min
-//      timestamp) — no bearer tokens; this URL is public.
+//      timestamp) - no bearer tokens; this URL is public.
 //   2. Answer the url_verification handshake.
 //   3. Ack within 3 seconds: respond 200 immediately and process the event
 //      after the response via EdgeRuntime.waitUntil. Slack retries up to 3×
@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
 
   const client = createUnsecureClient();
 
-  // Resolve the tenant before acking — an unknown workspace is a hard 404
+  // Resolve the tenant before acking - an unknown workspace is a hard 404
   // (stops Slack retrying a workspace we don't serve).
   const { data: anchor } = await client
     .from("organizations_addresses")
@@ -102,7 +102,7 @@ Deno.serve(async (req) => {
   }
 
   // The bot's own Slack user id, stored on the anchor when a bot install
-  // granted one. Null in user-only workspaces — then nothing is ever
+  // granted one. Null in user-only workspaces - then nothing is ever
   // bot-reachable and every conversation stays member-gated.
   const bot_user_id =
     (anchor.extra as { bot_user_id?: string } | null)?.bot_user_id ?? null;

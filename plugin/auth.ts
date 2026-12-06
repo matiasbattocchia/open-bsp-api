@@ -193,7 +193,7 @@ export async function startLogin(
         );
       }
 
-      // Hash-based redirect fallback — serve a page that extracts tokens
+      // Hash-based redirect fallback - serve a page that extracts tokens
       return new Response(
         `<html><body><script>
           const hash = window.location.hash.substring(1);
@@ -256,10 +256,10 @@ export async function startLogin(
     throw new Error(`Failed to get OAuth URL: ${error?.message ?? "no url"}`);
   }
 
-  // Best-effort browser open — the caller also surfaces the URL in the TUI.
+  // Best-effort browser open - the caller also surfaces the URL in the TUI.
   openBrowser(data.url);
 
-  // Backstop timeout — the loopback must not linger forever.
+  // Backstop timeout - the loopback must not linger forever.
   const timeout = setTimeout(() => {
     if (!settled) {
       settled = true;

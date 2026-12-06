@@ -41,7 +41,7 @@ export type TikTokLoginPayload = {
   redirect_uri: string;
   organization_id: string;
   /**
-   * Optional: connects the account as this member's PERSONAL channel — the
+   * Optional: connects the account as this member's PERSONAL channel - the
    * address row carries it, scoping its conversations to that member alone.
    * Absent is the org's shared inbox.
    */
@@ -281,7 +281,7 @@ async function profileExtra(
 
 /**
  * Reads again the profile of every connected account last read over a day ago
- * — what it calls itself, its bio, its picture — so the app shows the account
+ * - what it calls itself, its bio, its picture - so the app shows the account
  * as TikTok does. Run by the cron after the token refresh. An authorization
  * proved dead flags the account; any other failure waits for the next run.
  */
@@ -344,7 +344,7 @@ export async function readProfiles(client: Client) {
 
 /**
  * Disconnects an account: revokes the app's authorization at TikTok
- * (best-effort), marks the address disconnected and clears its tokens — a
+ * (best-effort), marks the address disconnected and clears its tokens - a
  * reconnect goes through TikTok's authorization again.
  */
 export async function disconnect(

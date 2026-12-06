@@ -1,7 +1,7 @@
 -- The welcome message becomes the agent's, like the response delay before it.
 --
 -- DML only (db diff emits schema): copy each organization's message onto its
--- AI agents — an agent with no user_id, not retired — and drop the key.
+-- AI agents - an agent with no user_id, not retired - and drop the key.
 --
 -- This loses the welcome message for organizations that have no AI agent at
 -- all: 2 of the 6 that were still sending one. That is the cost of the

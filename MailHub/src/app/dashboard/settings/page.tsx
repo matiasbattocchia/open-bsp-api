@@ -434,7 +434,7 @@ export default function SettingsPage() {
             )}
             <div>
               <h2 className="text-sm font-semibold">Profile Settings</h2>
-              <p className="text-xs text-zinc-500">{profile?.email || "—"}</p>
+              <p className="text-xs text-zinc-500">{profile?.email || "-"}</p>
             </div>
           </div>
           {profile?.role && <Badge variant="info">Role: {profile.role}</Badge>}
@@ -597,7 +597,7 @@ export default function SettingsPage() {
           </div>
         </div>
         <div className="max-w-sm">
-          <Label>Backup Passphrase (optional — defaults to server ENCRYPTION_KEY)</Label>
+          <Label>Backup Passphrase (optional - defaults to server ENCRYPTION_KEY)</Label>
           <Input
             type="password"
             placeholder="Enter passphrase to encrypt/decrypt backup..."

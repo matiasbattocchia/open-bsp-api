@@ -70,7 +70,7 @@ async function buildOrgAddressMap(
   const map = new Map<string, OrganizationAddressRow>();
 
   for (const row of data) {
-    // Narrow the discriminated union — SELECT filtered to "whatsapp".
+    // Narrow the discriminated union - SELECT filtered to "whatsapp".
     //if (row.service !== "whatsapp") continue;
     if (!map.has(row.address)) {
       map.set(row.address, row);
@@ -726,7 +726,7 @@ async function processMessage(request: Request): Promise<Response> {
       }
 
       if (field === "account_update") {
-        // Partner and app events name their WABA in waba_info — entry.id is
+        // Partner and app events name their WABA in waba_info - entry.id is
         // then a business, not the WABA. The rest carry no waba_info, and
         // there entry.id is the WABA.
         await handleAccountUpdate(
@@ -1216,7 +1216,7 @@ async function processMessage(request: Request): Promise<Response> {
                 // Coexistence overlaps: a message recent enough to arrive live
                 // (`messages`/`smb_message_echoes`) is ALSO replayed by the
                 // history sync. The live row is minted first and takes the
-                // column default `{pending: now()}` — the arm bit — and the
+                // column default `{pending: now()}` - the arm bit - and the
                 // history row that follows only merges its own key in, leaving
                 // `pending` set on a message that was delivered months ago.
                 // That is what woke the dispatcher and agent-client on a
@@ -1411,7 +1411,7 @@ async function processMessage(request: Request): Promise<Response> {
     // Deduplicate by the PK: Meta may send the same contact multiple times in
     // one payload (e.g. accumulated state sync events). PostgreSQL's ON
     // CONFLICT cannot affect the same row twice in a single statement. Keep
-    // the last entry — most recent event wins.
+    // the last entry - most recent event wins.
     const dedupedContactsAddresses = Array.from(
       new Map(
         contacts_addresses.map((ca) => [

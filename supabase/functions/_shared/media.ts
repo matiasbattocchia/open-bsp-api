@@ -233,7 +233,7 @@ export function logUnstored(
 }
 
 /**
- * What an inbound medium becomes when its bytes could not be stored — a failed
+ * What an inbound medium becomes when its bytes could not be stored - a failed
  * download, a file over the upload limit, a full storage quota: a
  * media_placeholder, the shape the Cloud API itself sends for media it cannot
  * hand over. Every service that downloads media degrades this way, so a
@@ -244,7 +244,7 @@ export function logUnstored(
  * `uri`, which held the service's own reference and is the one thing missing.
  *
  * The reason goes in `status.errors`, merged into the status the row already
- * states, so the writer's arming decision survives the failure — a history
+ * states, so the writer's arming decision survives the failure - a history
  * replay's `pending: null`, Slack's explicit `pending`. A row that stated none
  * ends up stating one, which leaves it unarmed, as the bridge's are.
  */
@@ -357,7 +357,7 @@ export async function resolveAppMediaUrl(
 
 // Extension → mime, for external URLs only. Deliberately small: its one job
 // is steering the media KIND (audio/image/video, else document) that callers
-// derive from the mime prefix — dispatchers pick the send endpoint by kind.
+// derive from the mime prefix - dispatchers pick the send endpoint by kind.
 const MIME_BY_EXTENSION: Record<string, string> = {
   jpg: "image/jpeg",
   jpeg: "image/jpeg",
@@ -378,7 +378,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 
 /**
  * External (http/https) URIs are first-class file references and are never
- * touched: the WhatsApp and Instagram dispatchers send them as `link` — the
+ * touched: the WhatsApp and Instagram dispatchers send them as `link` - the
  * receiving service fetches the URL itself. Metadata is derived from the URL
  * string alone; an unknown extension means octet-stream, i.e. kind
  * `document`.

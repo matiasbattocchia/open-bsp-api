@@ -66,7 +66,7 @@ The API is [PostgREST](https://postgrest.org) over the database, every table is
 an endpoint, so you can use plain REST or any
 [Supabase SDK](https://supabase.com/docs/reference) (JS, Python, Dart, …).
 
-**1. Receive messages** — register a webhook; OpenBSP POSTs every new message to
+**1. Receive messages** - register a webhook; OpenBSP POSTs every new message to
 your URL:
 
 ```bash
@@ -111,7 +111,7 @@ envelope:
 }
 ```
 
-Reply when `data.sender_address` is set — the contact authored it; it is null on
+Reply when `data.sender_address` is set - the contact authored it; it is null on
 your own outgoing rows, which the webhook also fires for (and, with `"update"`,
 for status changes). A delivery your endpoint fails (not a 2xx, or no answer in
 10 s) is tried again for 12 hours, so the same `id` can come twice. Every
@@ -119,7 +119,7 @@ delivery is signed ([Standard Webhooks](https://www.standardwebhooks.com)) with
 the webhook's `signing_secret`: check it with a Standard Webhooks library,
 `new Webhook(signing_secret).verify(rawBody, headers)`.
 
-**2. Send a message** — insert a row; OpenBSP dispatches it to WhatsApp:
+**2. Send a message** - insert a row; OpenBSP dispatches it to WhatsApp:
 
 ```bash
 curl -X POST 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/messages' \
@@ -176,7 +176,7 @@ credential capture in [INTEGRATING.md](INTEGRATING.md).
 For a complete web-based interface to manage conversations check out the
 companion project:
 
-**🖥️ [OpenBSP UI](https://github.com/matiasbattocchia/open-bsp-ui)** — A modern,
+**🖥️ [OpenBSP UI](https://github.com/matiasbattocchia/open-bsp-ui)** - A modern,
 responsive web interface built with React and Tailwind.
 
 https://github.com/user-attachments/assets/1ef30dde-9de1-4f5a-856a-db34ca2e3063
@@ -190,14 +190,14 @@ Send text, media, templates, locations, and contacts; read conversations,
 contacts, and templates.
 
 **🔌
-[OpenBSP n8n nodes](https://github.com/matiasbattocchia/n8n-nodes-openbsp)** —
+[OpenBSP n8n nodes](https://github.com/matiasbattocchia/n8n-nodes-openbsp)** -
 The official n8n community node package for OpenBSP.
 
 ## Claude Code plugin
 
 With the OpenBSP plugin, Claude Code reads and answers your WhatsApp, Instagram,
-TikTok and Slack messages — asking you before each answer goes out, or answering
-on its own — and reaches the whole API through its `query` tool.
+TikTok and Slack messages - asking you before each answer goes out, or answering
+on its own - and reaches the whole API through its `query` tool.
 
 ```bash
 claude plugin install openbsp --marketplace matiasbattocchia/open-bsp-api
@@ -288,13 +288,13 @@ https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp
 
 Two authentication methods:
 
-- **OAuth (people, recommended)** — just add the server URL; the MCP client
+- **OAuth (people, recommended)** - just add the server URL; the MCP client
   discovers Supabase Auth's OAuth 2.1 server (dynamic client registration),
   opens the browser, and you sign in with Google or GitHub and approve on the
   consent page. A first sign-in creates your account; then ask Claude to create
   your organization (or join one you were invited to) and connect an account.
   Access is scoped to your user via RLS.
-- **API key (servers and bots)** — send an `api-key: <API_KEY>` header
+- **API key (servers and bots)** - send an `api-key: <API_KEY>` header
   (`Authorization: Bearer <API_KEY>` also works). Get it from OpenBSP > Settings
   > API Keys. Optionally, `Allowed-Contacts` and `Allowed-Accounts` headers
   > restrict which phone numbers the key can access.
@@ -305,7 +305,7 @@ Claude Code (then authenticate from the `/mcp` panel):
 claude mcp add --transport http openbsp https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp
 ```
 
-In Claude Desktop or ChatGPT, add it as a custom connector with the same URL —
+In Claude Desktop or ChatGPT, add it as a custom connector with the same URL -
 OAuth kicks in automatically. For headless clients, use an API key instead
 (`claude_desktop_config.json` shown as an example):
 
@@ -339,7 +339,7 @@ Available tools:
 | `api_reference`    | Tables, PostgREST syntax and endpoints, for `query` and `change`                         |
 
 The inbox shows every one-to-one conversation in full, and each group or channel
-where people wrote as one line — how many messages, who wrote — that Claude
+where people wrote as one line - how many messages, who wrote - that Claude
 opens when you want it. With OAuth it picks up where your last check left off,
 and the organization you chose stays chosen across chats: both are kept on your
 membership. An API key keeps no place: pass `since`, which each result gives.
@@ -367,7 +367,7 @@ A key narrowed by `Allowed-Contacts` or `Allowed-Accounts` sees only those in
 ## Hosted version
 
 A managed instance is available at
-**[web.openbsp.dev](https://web.openbsp.dev)** — same codebase as this repo,
+**[web.openbsp.dev](https://web.openbsp.dev)** - same codebase as this repo,
 running on Supabase. Sign up with a Google or GitHub account.
 
 <picture>
@@ -384,14 +384,14 @@ Partner**.
 | --------------- | ---------------- | ----------- | ------------ | ------------ |
 | Price           | $0               | $5 / month  | $20 / month  | $99 / month  |
 | Messages        | 5k / month       | 15k / month | 100k / month | 750k / month |
-| Extra messages  | —                | $0.001 each | $0.0006 each | $0.0004 each |
+| Extra messages  | -                | $0.001 each | $0.0006 each | $0.0004 each |
 | Messages, up to | 5k / month       | 50k / month | 300k / month | 2M / month   |
 | Storage         | 1 GB             | 10 GB       | 50 GB        | 250 GB       |
-| Extra storage   | —                | $0.10 / GB  | $0.06 / GB   | $0.04 / GB   |
+| Extra storage   | -                | $0.10 / GB  | $0.06 / GB   | $0.04 / GB   |
 | Storage, up to  | 1 GB             | 25 GB       | 250 GB       | 1 TB         |
 | Conversations   | Unlimited        | Unlimited   | Unlimited    | Unlimited    |
 | Connections     | 3                | Unlimited   | Unlimited    | Unlimited    |
-| AI Credits      | $1.00 (one-time) | —           | —            | —            |
+| AI Credits      | $1.00 (one-time) | -           | -            | -            |
 
 Messages count both ways: sent and received, on any channel, including those
 sent from the phone or a linked device. On Free, once the month's messages run
@@ -415,7 +415,7 @@ consumption.
 ### Data portability
 
 Your data is yours. You can export your organization's data from the hosted
-instance and load it into a self-hosted deployment — both run the same schema,
+instance and load it into a self-hosted deployment - both run the same schema,
 and all data is scoped by organization with no cross-org dependencies.
 
 ### Data deletion
@@ -423,7 +423,7 @@ and all data is scoped by organization with no cross-org dependencies.
 Deleting an organization is immediate and irreversible: all of its database rows
 (contacts, conversations, messages, agents, addresses, billing) are removed in a
 single cascading delete. Media files in Storage have no foreign key to the
-organization, so they are not deleted in that transaction — instead an hourly
+organization, so they are not deleted in that transaction - instead an hourly
 background sweep (`storage-gc`) removes the files of any organization that no
 longer exists. Expect attachments to linger for up to an hour after deletion;
 they are inaccessible in the meantime (Storage RLS denies reads for orgs you
@@ -434,11 +434,11 @@ don't belong to).
 If you're moving an existing WhatsApp integration to OpenBSP, two guides cover
 the most common starting points:
 
-- **[Migrating from Twilio](MIGRATING_FROM_TWILIO.md)** — for teams on Twilio's
+- **[Migrating from Twilio](MIGRATING_FROM_TWILIO.md)** - for teams on Twilio's
   Programmable Messaging API. Mostly a direct port: same Meta Cloud API
   underneath, different BSP. Templates need to be re-registered against your own
   WABA; everything else maps one-to-one.
-- **[Migrating from whatsapp-web.js](MIGRATING_FROM_WHATSAPP_WEB_JS.md)** — for
+- **[Migrating from whatsapp-web.js](MIGRATING_FROM_WHATSAPP_WEB_JS.md)** - for
   teams using the unofficial Puppeteer-based library. This is a platform change,
   not just a code change: you move from a personal WhatsApp account to a
   registered WhatsApp Business Account, and some features (group management,
@@ -450,7 +450,7 @@ Both guides use HTTP + JSON examples and assume no prior OpenBSP knowledge.
 ## Self-host deployment
 
 > [!NOTE]
-> **Deploy your own instance in under 15 minutes** — no local environment
+> **Deploy your own instance in under 15 minutes** - no local environment
 > required.
 
 1. [Fork](https://github.com/matiasbattocchia/open-bsp-api/fork) this repo (1
@@ -497,7 +497,7 @@ Option A: deploy via Supabase GitHub Integration
 > to the `main` branch > Commit changes
 
 A one-time push to your fork is required to trigger the very first deploy. After
-that it is no longer needed — every time you sync your fork with this
+that it is no longer needed - every time you sync your fork with this
 repository, the deploy happens automatically.
 
 Please upvote [this request](https://github.com/orgs/supabase/discussions/45554)
@@ -512,7 +512,7 @@ Option B: deploy via GitHub Actions
 
 The repository also ships with a `Release` GitHub Actions workflow that performs
 the same deployment from inside CI. The workflow is set to `workflow_dispatch:`
-only — it does **not** run on push. This path is **optional** and useful if you
+only - it does **not** run on push. This path is **optional** and useful if you
 mirror this repo to another host (e.g. GitLab) or prefer keeping deployments
 self-contained in GitHub Actions instead of relying on Supabase's integration.
 
@@ -1124,12 +1124,12 @@ replica by design (a WhatsApp session is one WebSocket).
 Slack is OpenBSP's first **intra-org** channel. It connects two ways, and a
 workspace may use either or both:
 
-- **As a member** (`xoxp` user token) — each member connects their own account.
+- **As a member** (`xoxp` user token) - each member connects their own account.
   Their DMs, group DMs and channels mirror into OpenBSP, visible only to them
   and whoever else is in that conversation on Slack. Messages sent from OpenBSP
   post genuinely as them. There is no role bypass: owners and admins cannot read
   a member's conversations.
-- **As a bot** (`xoxb` bot token) — the workspace-wide install, and the direct
+- **As a bot** (`xoxb` bot token) - the workspace-wide install, and the direct
   equivalent of connecting a shared WhatsApp number. Everything the bot is in
   belongs to the whole organization, private channels included; being invited is
   the sanctioning act. Messages with no member behind them (API keys,
@@ -1142,7 +1142,7 @@ threads and files all flow in either direction.
 ### Create the Slack app
 
 The app's configuration is version-controlled in
-[`slack-app-manifest.yaml`](./slack-app-manifest.yaml) — scopes, event
+[`slack-app-manifest.yaml`](./slack-app-manifest.yaml) - scopes, event
 subscriptions and settings, with the reasoning inline. It is the source of
 truth; the steps below say what to do with it.
 
@@ -1150,7 +1150,7 @@ truth; the steps below say what to do with it.
    an app manifest**, and paste `slack-app-manifest.yaml` after replacing the
    `<ui-host>` and `<project-ref>` placeholders. The manifest declares both user
    and bot scopes; a `mode=user` install still requests only the user ones (see
-   "Connecting members"). Bot event subscriptions are commented out on purpose —
+   "Connecting members"). Bot event subscriptions are commented out on purpose -
    read the note above them before enabling.
 2. Check the OAuth **redirect URL** matches your UI's callback, and that **Event
    Subscriptions** verified your `slack-webhook` URL (Slack pings it with a
@@ -1174,12 +1174,12 @@ truth; the steps below say what to do with it.
 ### Connecting
 
 `GET /slack-management/authorize-url?redirect_uri=…&mode=` composes the OAuth
-URL. `mode` is `user` (default), `bot` or `both` — they map to Slack's
+URL. `mode` is `user` (default), `bot` or `both` - they map to Slack's
 `user_scope` and `scope`, and one flow can carry both. The callback exchanges
 the code via `POST /slack-management/connect` (user JWT; API keys cannot own a
 connection). Connecting runs the initial sync: the workspace directory becomes
-contacts, and the conversations of whatever connected — the member's, or the
-bot's — become conversations. After that the webhook keeps up.
+contacts, and the conversations of whatever connected - the member's, or the
+bot's - become conversations. After that the webhook keeps up.
 
 `POST /slack-management/sync` re-syncs. `DELETE /slack-management/connect`
 disconnects: the token is revoked and cleared, but history stays readable,
@@ -1188,7 +1188,7 @@ frozen, until reconnect.
 Address rows per workspace: the **anchor** (`T…`, ownerless) holds the bot token
 if there is one and is what conversations hang off; a **personal** row (`T…:U…`)
 per connected member holds their user token. An org may install only the bot and
-never connect a member — then the bot token serves every workspace read.
+never connect a member - then the bot token serves every workspace read.
 
 One Slack workspace maps to one organization. Token rotation is enabled: rotated
 tokens refresh inline on send and via the `/slack-management/refresh-tokens`
@@ -1199,7 +1199,7 @@ cron.
 New to Supabase? In one sentence: it's a hosted Postgres platform that
 auto-exposes your tables over a REST and realtime API, runs Deno-based Edge
 Functions for server-side logic, and handles auth and file storage on top.
-OpenBSP leans heavily on those primitives — most business logic lives as SQL
+OpenBSP leans heavily on those primitives - most business logic lives as SQL
 triggers and Edge Functions, and clients (the web UI, the Claude Code plugin,
 custom integrations) talk to Postgres directly through a
 [Supabase client library](https://supabase.com/docs/guides/api/rest/client-libs)
@@ -1254,10 +1254,10 @@ This event-driven flow ensures that each component is decoupled and scalable.
 - **users**: Registered user in the application (mapped to Supabase Auth).
 - **organizations**: Tenant entity; holds organization metadata.
 - **organizations_addresses**: An organization's connected addresses per service
-  — e.g. a WhatsApp phone number. Belongs to an `organization`.
-- **contacts_addresses**: The address-book entries — an address a contact can be
+  - e.g. a WhatsApp phone number. Belongs to an `organization`.
+- **contacts_addresses**: The address-book entries - an address a contact can be
   reached at (e.g. a phone number for WhatsApp), with its display name in
-  `extra`. Each row is an entry in one connection's address book — it belongs to
+  `extra`. Each row is an entry in one connection's address book - it belongs to
   an `organization_address`, and its visibility follows that account's (a
   personal connection's contacts are the owner's). There is deliberately no
   cross-service contact identity: openbsp is a comm layer, and who-is-who across
@@ -1273,7 +1273,7 @@ This event-driven flow ensures that each component is decoupled and scalable.
   auth `user`.
 - **api_keys**: API access keys scoped to an `organization`.
 - **webhooks**: Outbound webhook subscriptions per `organization`.
-- **conversations_agents**: Who is in a `conversation` — membership mirrored
+- **conversations_agents**: Who is in a `conversation` - membership mirrored
   from the external service, or managed by members on the internal `local` chat.
   Also carries each member's own state for the conversation.
 - **logs**: Application-level log entries (errors, warnings) written by Edge
@@ -1331,10 +1331,10 @@ curl "https://<project-id>.supabase.co/rest/v1/" -H "apikey: <service_role_key>"
 Connect through Meta's official WhatsApp Business Cloud API. Compliant with
 WhatsApp Business policies, production-ready, requires Meta verification.
 
-- [EvolutionAPI/evolution-api](https://github.com/EvolutionAPI/evolution-api) —
+- [EvolutionAPI/evolution-api](https://github.com/EvolutionAPI/evolution-api) -
   open-source WhatsApp integration API.
-- [shridarpatil/whatomate](https://github.com/shridarpatil/whatomate) —
-  open-source WhatsApp integration that runs on pure Postgres — a great
+- [shridarpatil/whatomate](https://github.com/shridarpatil/whatomate) -
+  open-source WhatsApp integration that runs on pure Postgres - a great
   alternative to OpenBSP if you don't want to use Supabase.
 
 ### Unofficial (WhatsApp Web)
@@ -1343,17 +1343,17 @@ Reverse-engineered WhatsApp Web protocols. Work without Meta approval and
 support personal accounts, but at risk of bans and not suited for high-volume
 production.
 
-- [wwebjs/whatsapp-web.js](https://github.com/wwebjs/whatsapp-web.js) — NodeJS
+- [wwebjs/whatsapp-web.js](https://github.com/wwebjs/whatsapp-web.js) - NodeJS
   client library that connects through the WhatsApp Web browser app.
-- [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) —
+- [WhiskeySockets/Baileys](https://github.com/WhiskeySockets/Baileys) -
   socket-based TS/JavaScript API.
-- [rmyndharis/OpenWA](https://github.com/rmyndharis/OpenWA) — free, self-hosted
+- [rmyndharis/OpenWA](https://github.com/rmyndharis/OpenWA) - free, self-hosted
   WhatsApp API gateway.
-- [devlikeapro/waha](https://github.com/devlikeapro/waha) — WhatsApp HTTP API
+- [devlikeapro/waha](https://github.com/devlikeapro/waha) - WhatsApp HTTP API
   with three engines: browser, NodeJS websocket, Go websocket.
-- [tulir/whatsmeow](https://github.com/tulir/whatsmeow) — Go library for the
+- [tulir/whatsmeow](https://github.com/tulir/whatsmeow) - Go library for the
   WhatsApp Web multidevice API.
-- [open-wa/wa-automate-nodejs](https://github.com/open-wa/wa-automate-nodejs) —
+- [open-wa/wa-automate-nodejs](https://github.com/open-wa/wa-automate-nodejs) -
   NodeJS tool for chatbots with advanced features.
 
 OpenBSP is in the first category. If you need to talk to personal accounts, work
@@ -1362,9 +1362,9 @@ in the second category are better fits.
 
 ## Acknowledgments
 
-- [@diegoparma](https://github.com/diegoparma) — for years of feedback, design
+- [@diegoparma](https://github.com/diegoparma) - for years of feedback, design
   input, and being one of the project's earliest power users.
-- [@rolox05](https://github.com/rolox05) — first UI, PoC and kickstart partner.
+- [@rolox05](https://github.com/rolox05) - first UI, PoC and kickstart partner.
 
 ## Community
 

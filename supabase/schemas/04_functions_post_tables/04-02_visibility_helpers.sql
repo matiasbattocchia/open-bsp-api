@@ -2,8 +2,8 @@
 -- conversation may override it.
 --
 --   Account (organizations_addresses.agent_id):
---     null => public — a shared inbox, visible to the whole org
---     set  => private — a personal account, visible to its owner
+--     null => public - a shared inbox, visible to the whole org
+--     set  => private - a personal account, visible to its owner
 --
 --   Restriction (get_restricted_conversations below):
 --     the account rule is suppressed for conversations two services host on
@@ -12,8 +12,8 @@
 --
 -- The restriction exists because one ownerless account can host both modes:
 --
---   slack  The workspace anchor is ownerless and holds the bot — the
---          shared-inbox connection, exactly like a common WhatsApp number —
+--   slack  The workspace anchor is ownerless and holds the bot - the
+--          shared-inbox connection, exactly like a common WhatsApp number -
 --          while each member's T…:U… row is personal. Every conversation
 --          hangs off the anchor regardless of which connection it arrived
 --          through, so "is this shared?" is a fact about the conversation.
@@ -28,7 +28,7 @@
 --          else (direct, group) is for its participants.
 --
 -- Both services are named explicitly, rather than reading a flag every
--- ingestor would have to remember to write — an absent flag fails open, and
+-- ingestor would have to remember to write - an absent flag fails open, and
 -- this must fail closed. A new service that needs a restriction adds a line
 -- here; one that does not, adds nothing.
 --
@@ -37,7 +37,7 @@
 -- only ever see shared-inbox content.
 --
 -- SHAPE: these return SETS and take no per-row arguments, so the policies can
--- call them as `x in (select …)` — an InitPlan evaluated once per query and
+-- call them as `x in (select …)` - an InitPlan evaluated once per query and
 -- then hash-probed per row, the same trick that makes get_authorized_orgs
 -- cheap. A boolean helper taking the row's columns cannot get that treatment:
 -- it is re-invoked per row, and being SECURITY DEFINER it cannot be inlined
@@ -62,12 +62,12 @@ as $$
   -- auth.uid() in the ownerless test itself, so this is the only rule an API
   -- key can satisfy.
   --
-  -- The org filter is redundant with every policy that calls this — each one
+  -- The org filter is redundant with every policy that calls this - each one
   -- already ANDs `organization_id in get_authorized_orgs(…)`. It is here
   -- because policies are not the only caller: this is a public, SECURITY
   -- DEFINER function, so PostgREST publishes it at /rpc/get_visible_addresses,
   -- where nothing wraps it and RLS does not apply. Without the filter that
-  -- call answers with every shared inbox in the DATABASE — other tenants' org
+  -- call answers with every shared inbox in the DATABASE - other tenants' org
   -- ids and account addresses, WhatsApp business numbers among them.
   select oa.organization_id, oa.service, oa.address
   from public.organizations_addresses oa
@@ -98,7 +98,7 @@ as $$
   where a.user_id = auth.uid() and a.deleted_at is null;
 $$;
 
--- Conversations whose account rule is suppressed — see the two cases at the
+-- Conversations whose account rule is suppressed - see the two cases at the
 -- top of this file. Scoped to the caller's orgs so the set stays bounded.
 --
 -- Members can influence neither branch. `extra` is writable in principle, but

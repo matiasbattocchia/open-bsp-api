@@ -13,7 +13,7 @@
 //
 //   POST {url}/dispatch  { type: "message", record: MessageRow, media_url? }
 //     → 2xx { external_id: string, status?: "accepted" | "sent" }
-//       Defaults to `accepted` — the connector took the message, same as
+//       Defaults to `accepted` - the connector took the message, same as
 //       every other dispatcher says. A connector that can tell the two apart
 //       may answer `sent` instead, and report `delivered`/`read` later
 //       through the statuses batch.
@@ -181,7 +181,7 @@ Deno.serve(async (req) => {
         .from("messages")
         .update({
           status: {
-            // Terminal, so the arm bit goes with it — same reason
+            // Terminal, so the arm bit goes with it - same reason
             // commitDispatchedMessage retracts on success.
             pending: null,
             failed: new Date().toISOString(),

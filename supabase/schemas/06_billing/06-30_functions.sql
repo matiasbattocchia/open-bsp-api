@@ -195,7 +195,7 @@ begin
   -- A file is refused once storage is past the cap, not for crossing it: the
   -- one that crosses is kept (at most one file over). Refusing it instead
   -- would stall usage just short of the cap, where it never reads as capped,
-  -- so the 'capped' alert would never go out — a refusal rolls back, and
+  -- so the 'capped' alert would never go out - a refusal rolls back, and
   -- records nothing.
   perform billing.check_limit(_org_id, 'storage', 0);
   return new;
@@ -240,7 +240,7 @@ $$;
 -- `slack` (members' own identities) never count. Disconnecting keeps the row,
 -- since conversations hang off it, so the gauge follows status transitions,
 -- not only inserts and deletes.
--- Any account becoming connected is checked against the cap — a new one, and
+-- Any account becoming connected is checked against the cap - a new one, and
 -- an existing row going from disconnected to connected, which is how a
 -- re-onboarding lands (an upsert onto the old row takes the update path). A
 -- row that stays connected is not checked: refreshing a token never fails.
@@ -285,7 +285,7 @@ $$;
 
 -- How close a quantity is to its cap, as the UI's quotaStatus reads it:
 -- 'capped' at the cap, 'near' from 80% of it, else 'ok'. A balance runs the
--- other way — its cap is a floor — and is near once 80% of the plan's grant
+-- other way - its cap is a floor - and is near once 80% of the plan's grant
 -- above that floor is spent. No cap, no quota.
 create function billing.quota_level(
   _kind text,
@@ -314,7 +314,7 @@ $$;
 
 -- Trigger: a usage row moved; record the quota level it crossed into. Only
 -- the row the tier caps counts (the month row of a monthly quota, the
--- lifetime row of a lifetime one). Moving up a level inserts its alert — the
+-- lifetime row of a lifetime one). Moving up a level inserts its alert - the
 -- insert is what notifies; moving down removes the alerts that no longer
 -- hold, so a later crossing notifies again. Jumping straight past 80% to the
 -- cap records only the cap.

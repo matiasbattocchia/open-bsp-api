@@ -232,7 +232,7 @@ app.delete(
 
 // Embedded signup routes
 
-// agent_id makes the connection USER-SCOPED — the number becomes that
+// agent_id makes the connection USER-SCOPED - the number becomes that
 // member's personal channel instead of the org's shared inbox, and any
 // member may connect their own (see requireScope). Absent connects the
 // org's, admin+.
@@ -401,7 +401,7 @@ app.post("/whatsapp-management/onboard", async (c) => {
 
   const client = createUnsecureClient();
 
-  // Read the token once and validate it in code — don't consume it; the link is
+  // Read the token once and validate it in code - don't consume it; the link is
   // marked used only after the account connects (below). A single read also lets
   // us log exactly why a token was rejected when an onboard link "was used" but
   // nothing happened on our side.
@@ -458,12 +458,12 @@ app.post("/whatsapp-management/onboard", async (c) => {
   // Connect the account, then mark the link used on success. Same try/catch as
   // the authenticated /signup route: on failure record it (with the Meta cause)
   // to public.logs so the org's tech-provider can self-debug a bad
-  // callback_url/verify_token — not just OpenBSP operators reading stdout. The
+  // callback_url/verify_token - not just OpenBSP operators reading stdout. The
   // token stays active on failure, so the customer can retry.
   try {
     const address = await performEmbeddedSignup(client, payload);
 
-    // Connected — mark the link used. This is the function's authoritative
+    // Connected - mark the link used. This is the function's authoritative
     // status write, derived from the actual onboarding outcome. The status guard
     // keeps it idempotent under a double submit.
     await client

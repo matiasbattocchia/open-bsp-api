@@ -339,7 +339,7 @@ export type InstagramLoginPayload = {
   organization_id: string;
   application_id?: string;
   /**
-   * Optional: connects the account as this member's PERSONAL channel — the
+   * Optional: connects the account as this member's PERSONAL channel - the
    * address row carries it, scoping its conversations to that member alone.
    * Absent is the org's shared inbox.
    */
@@ -631,7 +631,7 @@ async function profileExtra(
 
 /**
  * Reads again the profile of every connected account last read over a day ago
- * — what it calls itself, its bio, its picture — so the app shows the account
+ * - what it calls itself, its bio, its picture - so the app shows the account
  * as Instagram does. Run by the daily cron after the token refresh. A token
  * proved dead flags the account; any other failure waits for the next run.
  */

@@ -35,7 +35,7 @@ const mode: Permission = parsePermission(process.env.OPENBSP_PERMISSION);
 export function modeNote(): string | undefined {
   if (byHooks) return undefined;
   return mode === "ask"
-    ? "Permission mode: ask — each reply opens a dialog where the user approves it, showing only its start: write each answer in the chat as you send it with the reply tool. Don't also ask in chat."
+    ? "Permission mode: ask - each reply opens a dialog where the user approves it, showing only its start: write each answer in the chat as you send it with the reply tool. Don't also ask in chat."
     : PERMISSION_NOTES[mode];
 }
 

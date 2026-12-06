@@ -12,7 +12,7 @@ export type PreprocessingConfig = {
   mode?: "active" | "inactive";
   /**
    * A Google model. An org billed on our key may pick one with a current
-   * `billing.costs` row — the app offers exactly those — since it is charged
+   * `billing.costs` row - the app offers exactly those - since it is charged
    * by the exact string sent to Google; a floating alias
    * (`gemini-flash-latest`) never gets a row: it would price whatever Google
    * resolved it to today at yesterday's rate. Unset, gemini-3.8-flash.
@@ -151,9 +151,9 @@ export type TikTokOrganizationAddressExtra = {
 };
 
 // organizations_addresses.issue: what the service broke, when it was the
-// service and not a member — a WhatsApp Web device logged out or barred, a
+// service and not a member - a WhatsApp Web device logged out or barred, a
 // token that died, a WhatsApp Business account Meta unshared, deleted,
-// flagged, disabled, restricted or locked — or another organization
+// flagged, disabled, restricted or locked - or another organization
 // connecting the account since (moved). Over once `until` has passed.
 export type OrganizationAddressIssue = {
   reason:
@@ -175,7 +175,7 @@ export type OrganizationAddressIssue = {
 
 // Slack has two row shapes: the workspace anchor (address = team id,
 // agent_id null) and per-member identities (address = `${team}:${user}`,
-// agent_id set) — the latter's vault holds the member's xoxp user token.
+// agent_id set) - the latter's vault holds the member's xoxp user token.
 export type SlackOrganizationAddressExtra = {
   // anchor
   team_name?: string;
@@ -208,7 +208,7 @@ export type OrganizationAddressVault = {
   refresh_token?: string;
 };
 
-// Union — the column accepts either shape; consumers narrow via the row's
+// Union - the column accepts either shape; consumers narrow via the row's
 // `service` column (or via a cast at service-specific read sites).
 export type OrganizationAddressExtra =
   | WhatsAppOrganizationAddressExtra
@@ -217,7 +217,7 @@ export type OrganizationAddressExtra =
   | TikTokOrganizationAddressExtra;
 
 /**
- * Only the service role writes this on every service but `local` — RLS grants
+ * Only the service role writes this on every service but `local` - RLS grants
  * members no UPDATE on conversations elsewhere (see 05-03), which is what lets
  * ingestor-owned facts share the bag with cosmetic ones.
  *
@@ -227,7 +227,7 @@ export type OrganizationAddressExtra =
 export type ConversationExtra = {
   memory?: Memory;
   /**
-   * UI preferences, org-wide — which is not what they mean. Per-member is
+   * UI preferences, org-wide - which is not what they mean. Per-member is
    * where they belong, and not on conversations_agents: rows there GRANT
    * VISIBILITY, so members write that table on `local` alone (05-12), while a
    * preference must be settable on anything you can see. They need a table of
@@ -236,7 +236,7 @@ export type ConversationExtra = {
   archived?: string;
   pinned?: string;
   /**
-   * A member-defined room (`type` = 'direct') with more than two people —
+   * A member-defined room (`type` = 'direct') with more than two people -
    * Slack's mpim. The arity a mirror service's opaque channel id cannot show;
    * only ever written true, absent means 1:1. `local` never writes it: a
    * roster address carries its own arity.
@@ -246,7 +246,7 @@ export type ConversationExtra = {
   /**
    * Whether our bot is a member of this channel. The whole shared-inbox
    * decision for Slack: the workspace anchor is ownerless, so it is the bot's
-   * presence — not the account — that makes a conversation org-visible.
+   * presence - not the account - that makes a conversation org-visible.
    * Absent means absent (fail closed), so the webhook writes it on every
    * conversation it creates, including `false`.
    */
@@ -305,7 +305,7 @@ export type InstagramContactAddressExtra = {
   profile_picture_url?: string;
   // The picture as stored (internal://), kept at each profile read.
   picture?: string;
-  // ISO timestamp — set on every fetch (success or failure) so the TTL guard
+  // ISO timestamp - set on every fetch (success or failure) so the TTL guard
   // suppresses retries until the refresh window elapses.
   name_fetched_at?: string;
   replaces_address?: string;
@@ -319,7 +319,7 @@ export type TikTokContactAddressExtra = {
   profile_picture_url?: string;
   // The picture as stored (internal://), kept at each profile read.
   picture?: string;
-  // ISO timestamp — set on every fetch (success or failure) so the TTL guard
+  // ISO timestamp - set on every fetch (success or failure) so the TTL guard
   // suppresses retries until the refresh window elapses.
   name_fetched_at?: string;
 };
@@ -334,7 +334,7 @@ export type SlackContactAddressExtra = {
   };
 };
 
-// Union — the column accepts either shape; consumers narrow via the row's
+// Union - the column accepts either shape; consumers narrow via the row's
 // `service` column (or via the per-service Row/Insert aliases below).
 export type ContactAddressExtra =
   | WhatsAppContactAddressExtra
@@ -426,7 +426,7 @@ export type HumanAgentExtra = {
 
 export type AIAgentExtra = {
   /**
-   * The persona — "presupuestador metalúrgico" — not an access-control role.
+   * The persona - "presupuestador metalúrgico" - not an access-control role.
    * It shared the `extra.role` key with the human one until that moved to a
    * column; this is the half that stayed.
    */
@@ -440,7 +440,7 @@ export type AIAgentExtra = {
   response_delay_seconds?: number;
   /**
    * Sent once, on the first inbound message of a conversation, before the
-   * agent is asked anything. Also was an organization setting — which meant
+   * agent is asked anything. Also was an organization setting - which meant
    * an organization with no AI agent could still greet; now the greeting
    * belongs to whoever would have answered.
    */
@@ -457,10 +457,10 @@ export type AIAgentExtra = {
   /**
    * Whether one turn may produce several messages. Default true: the agent is
    * given a `respond` tool and `tool_choice: "required"`, so it answers by
-   * calling it with an array — which is how a bot sends three bubbles instead
+   * calling it with an array - which is how a bot sends three bubbles instead
    * of one wall of text.
    *
-   * Set false for models a provider will not let you force a tool on —
+   * Set false for models a provider will not let you force a tool on -
    * reasoning-mode models reject `tool_choice: "required"` outright. The agent
    * then answers in plain text and each turn is a single message. Either mode
    * leaves the same rows behind (the `respond` call is not a tool trace), so
