@@ -1,0 +1,40 @@
+module.exports = {
+  apps: [
+    {
+      name: 'auth-backend',
+      cwd: './packages/backend',
+      script: 'dist/index.js',
+      instances: 1,
+      exec_mode: 'fork',
+      env: {
+        NODE_ENV: 'production',
+        PORT: 4000,
+      },
+      error_file: './logs/backend-error.log',
+      out_file: './logs/backend-out.log',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      max_memory_restart: '1G',
+      restart_delay: 3000,
+      autorestart: true,
+    },
+    {
+      name: 'auth-frontend',
+      cwd: './packages/frontend',
+      script: 'node_modules/next/dist/bin/next',
+      args: 'start -p 3000',
+      instances: 1,
+      exec_mode: 'fork',
+      env: {
+        NODE_ENV: 'production',
+        PORT: 3000,
+        BACKEND_URL: 'http://127.0.0.1:4000',
+      },
+      error_file: './logs/frontend-error.log',
+      out_file: './logs/frontend-out.log',
+      log_date_format: 'YYYY-MM-DD HH:mm:ss Z',
+      max_memory_restart: '1G',
+      restart_delay: 3000,
+      autorestart: true,
+    },
+  ],
+};

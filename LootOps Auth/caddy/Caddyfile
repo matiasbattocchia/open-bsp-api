@@ -1,0 +1,22 @@
+# Caddy Configuration with Automatic HTTPS
+# Location: /etc/caddy/Caddyfile
+
+auth.subhanh.com {
+    # Security Headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        X-XSS-Protection "1; mode=block"
+    }
+
+    @backend path /api/* /oidc/* /oauth/* /.well-known/* /health /auth/interaction/*
+    handle @backend {
+        reverse_proxy 127.0.0.1:4000
+    }
+
+    # Proxy Frontend Dashboard & Login Pages to Next.js (Port 3000)
+    handle {
+        reverse_proxy 127.0.0.1:3000
+    }
+}

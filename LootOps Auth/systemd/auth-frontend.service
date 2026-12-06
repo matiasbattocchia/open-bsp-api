@@ -1,0 +1,23 @@
+[Unit]
+Description=Auth Platform Server - Next.js Dashboard & UI
+After=network.target auth-backend.service
+Wants=auth-backend.service
+
+[Service]
+Type=simple
+User=authuser
+Group=authuser
+WorkingDirectory=/var/www/auth-platform/packages/frontend
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=BACKEND_URL=http://127.0.0.1:4000
+ExecStart=/usr/bin/npm run start
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=auth-frontend
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,32 @@
+[package]
+name = "auth-server"
+version = "1.0.0"
+edition = "2021"
+description = "LootOps Auth Server - High-Performance Authentication & Authorization Platform"
+
+[dependencies]
+tokio = { version = "1.40", features = ["full"] }
+axum = { version = "0.7", features = ["json"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.5", features = ["cors", "trace", "set-header"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1.10", features = ["v4", "serde"] }
+argon2 = "0.5"
+aes-gcm = "0.10"
+sha2 = "0.10"
+base64 = "0.22"
+hex = "0.4"
+rand = "0.8"
+jsonwebtoken = "9.3"
+rsa = { version = "0.9", features = ["pem"] }
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.32", features = ["bundled", "chrono", "uuid"] }
+parking_lot = "0.12"
+
+[dev-dependencies]
+http-body-util = "0.1"

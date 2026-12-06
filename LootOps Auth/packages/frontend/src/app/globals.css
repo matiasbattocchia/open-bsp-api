@@ -1,0 +1,116 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    color-scheme: light;
+    --background: 40 24% 97%;
+    --foreground: 260 18% 13%;
+    --card: 0 0% 100%;
+    --card-foreground: var(--foreground);
+    --primary: 262 40% 42%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 40 17% 94%;
+    --secondary-foreground: var(--foreground);
+    --muted: var(--secondary);
+    --muted-foreground: 255 8% 40%;
+    --accent: 263 44% 95%;
+    --accent-foreground: var(--primary);
+    --destructive: 0 63% 44%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 36 15% 88%;
+    --input: 34 13% 81%;
+    --ring: var(--primary);
+    --radius: 0.75rem;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: 'Segoe UI', system-ui, sans-serif;
+  }
+
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  .brand-mark {
+    @apply inline-grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground;
+  }
+
+  .auth-shell {
+    @apply flex min-h-dvh items-center justify-center px-4 py-10;
+    background: radial-gradient(ellipse at top, hsl(var(--accent)), transparent 62%), hsl(var(--background));
+  }
+
+  .auth-panel {
+    @apply w-full max-w-md rounded-2xl bg-card p-6 sm:p-9;
+    box-shadow: 0 18px 60px -32px hsl(var(--foreground) / 0.28);
+  }
+
+  .auth-panel .brand-mark {
+    @apply h-12 w-12 rounded-xl;
+  }
+
+  .login-shell {
+    --ring: 164 87% 27%;
+    background:
+      radial-gradient(ellipse at 50% 0%, #d9f5eb 0%, transparent 58%),
+      #f3f6f8;
+  }
+
+  .login-panel {
+    box-shadow: 0 28px 70px -42px rgb(12 22 62 / 40%), 0 8px 24px -18px rgb(12 22 62 / 22%);
+  }
+
+  .login-input {
+    @apply min-h-12 w-full rounded-xl border border-[#bfcdcf] bg-[#f8fbfb] py-3 text-base text-[#0c163e] transition-colors placeholder:text-[#667481] focus:border-[#08765a] focus:bg-white sm:text-sm;
+  }
+
+  .dashboard-sidebar {
+    --ring: 164 87% 27%;
+  }
+
+  .dashboard-link {
+    @apply relative flex min-h-11 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-[#25334a] transition-colors hover:bg-[#f0f6f4] hover:text-[#0c163e] lg:min-h-10;
+  }
+
+  .dashboard-link[aria-current='page'] {
+    @apply bg-[#d6faeb] font-semibold text-[#074c3e];
+  }
+
+  .dashboard-link[aria-current='page']::before {
+    @apply absolute inset-y-2 left-0 w-1 rounded-r-full bg-[#078366] content-[''];
+  }
+
+  .dashboard-content h1 {
+    @apply text-3xl font-semibold tracking-tight sm:text-4xl;
+  }
+
+  .dashboard-content,
+  .dashboard-dialog {
+    overflow-wrap: anywhere;
+  }
+
+  .dashboard-scroll-region {
+    @apply max-w-full overflow-x-auto focus-visible:outline-offset-[-3px];
+  }
+
+  @media (max-width: 639px) {
+    .dashboard-content :is(input, select, textarea),
+    .dashboard-dialog :is(input, select, textarea) {
+      font-size: 1rem;
+    }
+    .dashboard-content :is(input, select):not([type='checkbox'], [type='radio'], [type='hidden']),
+    .dashboard-dialog :is(input, select):not([type='checkbox'], [type='radio'], [type='hidden']) {
+      min-height: 2.75rem;
+    }
+  }
+
+  .dashboard-content pre {
+    @apply max-w-full overflow-x-auto;
+  }
+}

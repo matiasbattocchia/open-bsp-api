@@ -1,0 +1,501 @@
+// Prisma Schema for LootOps Auth
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  DISABLED
+  PENDING_INVITE
+}
+
+enum MembershipStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+enum ApplicationStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+}
+
+enum RegistrationMode {
+  INVITE_ONLY
+  DISABLED
+  PUBLIC
+}
+
+enum InvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum EmailTemplateType {
+  INVITATION
+  PASSWORD_RESET
+  EMAIL_VERIFICATION
+  PASSWORD_CHANGED
+  NEW_LOGIN
+  ACCOUNT_SUSPENDED
+}
+
+enum DeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+model User {
+  id               String      @id @default(uuid())
+  email            String      @unique
+  emailVerified    DateTime?
+  passwordHash     String?
+  name             String?
+  avatarUrl        String?
+  metadata         Json?
+  lastLoginAt      DateTime?
+  status           UserStatus  @default(ACTIVE)
+  isSuperAdmin     Boolean     @default(false)
+  twoFactorEnabled    Boolean  @default(false)
+  twoFactorSecretEnc  String?
+  emailOtpEnabled     Boolean  @default(false)
+  failedLoginAttempts Int      @default(0)
+  lockedUntil         DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  identities       UserIdentity[]
+  memberships      ApplicationMembership[]
+  roles            UserRole[]
+  invitationsSent  Invitation[]          @relation("InvitedBy")
+  sessions         Session[]
+  resetTokens      PasswordResetToken[]
+  verifyTokens     EmailVerificationToken[]
+  emailOtpCodes              EmailOtpCode[]
+  recoveryCodes              TwoFactorRecoveryCode[]
+  userTwoFactor              UserTwoFactor?
+  totpConfiguration          TotpConfiguration?
+  emailVerificationChallenges EmailVerificationChallenge[]
+  recoveryCodeItems          RecoveryCode[]
+  twoFactorChallenges        TwoFactorChallenge[]
+  securityEvents             SecurityEvent[]
+  refreshTokens              RefreshToken[]
+  auditLogs        AuditLog[]
+
+  @@index([email])
+  @@index([status])
+}
+
+model UserIdentity {
+  id         String   @id @default(uuid())
+  userId     String
+  provider   String   // "google", "github"
+  providerId String
+  email      String
+  profile    Json?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerId])
+  @@index([userId])
+}
+
+model Application {
+  id                          String             @id @default(uuid())
+  name                        String
+  slug                        String             @unique
+  clientId                    String             @unique
+  clientSecretHash            String?
+  isPublic                    Boolean            @default(true)
+  requireTwoFactor            Boolean            @default(false)
+  description                 String?
+  logoUrl                     String?
+  status                      ApplicationStatus  @default(ACTIVE)
+  registrationMode            RegistrationMode   @default(INVITE_ONLY)
+  allowedRedirectUris         Json
+  allowedPostLogoutRedirectUris Json
+  allowedWebOrigins           Json
+  sessionMaxAgeSec            Int                @default(86400)    // 24 hours
+  accessTokenTtlSec           Int                @default(3600)     // 1 hour
+  refreshTokenTtlSec          Int                @default(2592000)  // 30 days
+  createdAt                   DateTime           @default(now())
+  updatedAt                   DateTime           @updatedAt
+
+  memberships                 ApplicationMembership[]
+  invitations                 Invitation[]
+  roles                       Role[]
+  refreshTokens               RefreshToken[]
+
+  @@index([clientId])
+}
+
+model ApplicationMembership {
+  id            String           @id @default(uuid())
+  userId        String
+  applicationId String
+  status        MembershipStatus @default(ACTIVE)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, applicationId])
+  @@index([userId])
+  @@index([applicationId])
+}
+
+model Role {
+  id            String           @id @default(uuid())
+  name          String
+  slug          String
+  description   String?
+  isSystem      Boolean          @default(false)
+  applicationId String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  application   Application?     @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  permissions   RolePermission[]
+  userRoles     UserRole[]
+  invitations   Invitation[]
+
+  @@unique([slug, applicationId])
+  @@index([slug])
+  @@index([applicationId])
+}
+
+model Permission {
+  id          String           @id @default(uuid())
+  code        String           @unique
+  name        String
+  category    String
+  description String?
+  createdAt   DateTime         @default(now())
+
+  roles       RolePermission[]
+
+  @@index([code])
+}
+
+model RolePermission {
+  roleId       String
+  permissionId String
+
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model UserRole {
+  id            String       @id @default(uuid())
+  userId        String
+  roleId        String
+  applicationId String?
+  createdAt     DateTime     @default(now())
+
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role          Role         @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId, applicationId])
+  @@index([userId])
+  @@index([roleId])
+}
+
+model Invitation {
+  id            String           @id @default(uuid())
+  email         String
+  tokenHash     String           @unique
+  applicationId String
+  roleId        String
+  invitedById   String
+  status        InvitationStatus @default(PENDING)
+  expiresAt     DateTime
+  acceptedAt    DateTime?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  application   Application      @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  role          Role             @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  invitedBy     User             @relation("InvitedBy", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([email])
+  @@index([tokenHash])
+  @@index([status])
+}
+
+model Session {
+  id             String    @id @default(uuid())
+  userId         String
+  tokenHash      String    @unique
+  ipAddress      String?
+  userAgent      String?
+  expiresAt      DateTime
+  isRevoked      Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  lastActivityAt DateTime  @default(now())
+
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid())
+  userId    String
+  email     String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+}
+
+model EmailOtpCode {
+  id        String    @id @default(uuid())
+  userId    String
+  purpose   String    @default("LOGIN")
+  codeHash  String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([codeHash])
+}
+
+model TwoFactorRecoveryCode {
+  id        String    @id @default(uuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([codeHash])
+}
+
+model RefreshToken {
+  id            String      @id @default(uuid())
+  tokenHash     String      @unique
+  userId        String
+  clientId      String
+  applicationId String
+  familyId      String      // UUID for rotation & replay detection
+  isUsed        Boolean     @default(false)
+  isRevoked     Boolean     @default(false)
+  expiresAt     DateTime
+  createdAt     DateTime    @default(now())
+
+  user          User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([tokenHash])
+  @@index([familyId])
+  @@index([userId])
+}
+
+model SMTPConfiguration {
+  id                String   @id @default("default")
+  host              String
+  port              Int      @default(587)
+  secure            Boolean  @default(false) // false for STARTTLS on 587
+  user              String
+  encryptedPassword String
+  fromName          String
+  fromEmail         String
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model EmailTemplate {
+  id        String            @id @default(uuid())
+  type      EmailTemplateType @unique
+  subject   String
+  htmlBody  String
+  textBody  String
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+}
+
+model EmailDelivery {
+  id           String         @id @default(uuid())
+  recipient    String
+  templateType String
+  subject      String
+  status       DeliveryStatus @default(PENDING)
+  errorMessage String?
+  attempts     Int            @default(0)
+  sentAt       DateTime?
+  createdAt    DateTime       @default(now())
+
+  @@index([recipient])
+  @@index([status])
+}
+
+model AuditLog {
+  id            String   @id @default(uuid())
+  userId        String?
+  userEmail     String?
+  applicationId String?
+  action        String
+  details       Json?
+  ipAddress     String?
+  userAgent     String?
+  createdAt     DateTime @default(now())
+
+  user          User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+}
+
+model SecurityEvent {
+  id        String   @id @default(uuid())
+  userId    String?
+  type      String
+  severity  Severity @default(MEDIUM)
+  details   Json?
+  ipAddress String?
+  createdAt DateTime @default(now())
+
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([type])
+  @@index([severity])
+  @@index([createdAt])
+}
+
+model UserTwoFactor {
+  id              String    @id @default(uuid())
+  userId          String    @unique
+  emailOtpEnabled Boolean   @default(false)
+  totpEnabled     Boolean   @default(false)
+  enforceRequired Boolean   @default(false)
+  failedAttempts  Int       @default(0)
+  lockedUntil     DateTime?
+  lastVerifiedAt  DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  user            User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model EmailVerificationChallenge {
+  id                String    @id @default(uuid())
+  userId            String
+  email             String
+  purpose           String    @default("LOGIN")
+  codeHash          String
+  attempts          Int       @default(0)
+  resendAvailableAt DateTime
+  expiresAt         DateTime
+  usedAt            DateTime?
+  createdAt         DateTime  @default(now())
+
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@index([codeHash])
+}
+
+model TotpConfiguration {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  label        String   @default("Authenticator App")
+  secretEnc    String
+  isVerified   Boolean  @default(false)
+  lastUsedStep Int?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model RecoveryCode {
+  id        String    @id @default(uuid())
+  userId    String
+  codeHash  String
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([codeHash])
+}
+
+model TwoFactorChallenge {
+  id          String    @id @default(uuid())
+  userId      String
+  tokenHash   String    @unique
+  clientId    String?
+  methodsJson Json
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(5)
+  expiresAt   DateTime
+  usedAt      DateTime?
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime  @default(now())
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model SystemSetting {
+  key         String   @id
+  value       String
+  description String?
+  updatedAt   DateTime @updatedAt
+}

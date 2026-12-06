@@ -1,0 +1,22 @@
+[Unit]
+Description=Auth Platform Server - Express & OIDC Provider
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=authuser
+Group=authuser
+WorkingDirectory=/var/www/auth-platform/packages/backend
+Environment=NODE_ENV=production
+EnvironmentFile=/var/www/auth-platform/.env
+ExecStart=/usr/bin/node dist/index.js
+Restart=always
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=auth-backend
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target
