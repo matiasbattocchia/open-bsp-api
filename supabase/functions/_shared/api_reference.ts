@@ -167,6 +167,21 @@ To answer a comment in public, insert a message with \`{"type": "data", "kind": 
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
+### whatsapp_templates
+Read only: the templates of each WhatsApp account's WhatsApp Business Account, kept from Meta (its webhooks, every change through whatsapp-management, a sweep every 6 hours). A template message is checked against and rendered from them. An account's: \`GET /rest/v1/whatsapp_templates?waba_id=eq.<waba_id>&select=name,language,status,category,components\`, its waba_id in the \`extra\` of its organizations_addresses row.
+| Column | Type | Notes |
+|--------|------|-------|
+| organization_id | uuid | PK, FK → organizations.id |
+| waba_id | text | PK, the WhatsApp Business Account |
+| name | text | PK |
+| language | text | PK, e.g. es_AR |
+| id | text | Meta's template id |
+| status | text | APPROVED, PENDING, REJECTED, PAUSED, DISABLED… |
+| category | text | MARKETING, UTILITY, AUTHENTICATION |
+| components | jsonb | Meta's HEADER, BODY, FOOTER, BUTTONS, with their variables |
+| quality_score | text | GREEN, YELLOW, RED, UNKNOWN; null until Meta rates it |
+| updated_at | timestamptz | |
+
 ### metrics
 Read only: what the service tells of an account and of its posts (Instagram, TikTok), one value per row. A post is read 2 and 7 days after it went out (an Instagram story at 23 hours), an account once a day. A day the service still revises is read again into a new row: the newest \`created_at\` is the current value. A post's values: \`GET /rest/v1/metrics?conversation_id=eq.<publication id>&order=created_at.desc\`.
 | Column | Type | Notes |
@@ -257,7 +272,7 @@ Template routes take a JSON body \`{"organization_id": "<uuid>", "organization_a
 
 | Path | Method | Description |
 |------|--------|-------------|
-| /functions/v1/whatsapp-management/templates | PUT | List templates; with \`template: {"id": "..."}\`, fetch that one |
+| /functions/v1/whatsapp-management/templates | PUT | List templates from Meta, refreshing \`whatsapp_templates\`; with \`template: {"id": "..."}\`, fetch that one. To read them, GET \`whatsapp_templates\` |
 | /functions/v1/whatsapp-management/templates | POST | Create a template |
 | /functions/v1/whatsapp-management/templates | PATCH | Edit a template |
 | /functions/v1/whatsapp-management/templates | DELETE | Delete a template |
@@ -315,7 +330,7 @@ A WhatsApp conversation takes free-form text only within 24h of the contact's la
 }}
 \`\`\`
 A template with named variables (\`{{first_name}}\`) takes each value with its name, in any order: \`{"type": "text", "parameter_name": "first_name", "text": "Ana"}\`.
-At insert the template is checked against the account's templates (it must exist, be approved, get one value per variable and, if it is marketing, go to a contact who has not stopped the account's marketing messages; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`PUT /functions/v1/whatsapp-management/templates\` lists the account's templates and their variables.
+At insert the template is checked against the account's templates (it must exist, be approved, get one value per variable and, if it is marketing, go to a contact who has not stopped the account's marketing messages; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`GET /rest/v1/whatsapp_templates\` lists the account's templates and their variables.
 Note: The \`reply\` tool is easier: it takes a conversation_id and fills in the rest.
 
 **Publish a post (Instagram, TikTok):** a post is a publication — a conversation of type \`publication\` — whose first message is the post; the dispatcher publishes it at the message's \`timestamp\` (now by default; a later one schedules it, published within about a minute of it). Create the publication, then its post:

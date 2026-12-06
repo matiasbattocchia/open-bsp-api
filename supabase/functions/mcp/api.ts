@@ -1,22 +1,13 @@
 // The whole API as the caller: PostgREST and the Edge Functions, with their
 // own credentials (a person's token, or the API key), so RLS bounds what each
-// one reaches. `query` reads; `change` writes, so that a client can let reads
-// through and ask before each change.
+// one reaches. `query` reads, by GET; `change` writes, so that a client can let
+// reads through and ask before each change.
 import type { Caller } from "./caller.ts";
 
 const PREFIXES = ["/rest/v1/", "/functions/v1/"];
 
-// Reads that a route takes by PUT, for the body they need.
-const READS: [string, string][] = [
-  ["PUT", "/functions/v1/whatsapp-management/templates"],
-];
-
 // What a client takes in one result; the rest is cut.
 const MAX_RESULT = 60_000;
-
-export const isRead = (method: string, path: string) =>
-  method === "GET" || method === "HEAD" ||
-  READS.some(([m, p]) => m === method && path.split("?")[0] === p);
 
 export type ApiResponse = { ok: boolean; status: number; data: unknown };
 

@@ -123,9 +123,8 @@ query: GET /rest/v1/contacts_addresses?extra->>name=ilike.*john*&select=service,
 # Recent conversations
 query: GET /rest/v1/conversations?select=id,service,address,name,updated_at&order=updated_at.desc&limit=10
 
-# List WhatsApp templates
-query: PUT /functions/v1/whatsapp-management/templates
-       body: {"organization_id": "<uuid>", "organization_address": "<phone number ID>"}
+# An account's WhatsApp templates
+query: GET /rest/v1/whatsapp_templates?waba_id=eq.<waba_id>&select=name,language,status,components
 ```
 
 Paths must start with `/rest/v1/` or `/functions/v1/`. Auth headers are injected
