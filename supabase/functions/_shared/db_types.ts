@@ -1405,6 +1405,9 @@ export type Database = {
           operations: Database["public"]["Enums"]["webhook_operation"][]
           organization_id: string
           paused_at: string | null
+          previous_signing_secret: string | null
+          signing_secret: string
+          signing_secret_rotated_at: string | null
           table_name: Database["public"]["Enums"]["webhook_table"] | null
           tables: Database["public"]["Enums"]["webhook_table"][]
           token: string | null
@@ -1422,6 +1425,9 @@ export type Database = {
           operations: Database["public"]["Enums"]["webhook_operation"][]
           organization_id: string
           paused_at?: string | null
+          previous_signing_secret?: string | null
+          signing_secret?: string
+          signing_secret_rotated_at?: string | null
           table_name?: Database["public"]["Enums"]["webhook_table"] | null
           tables: Database["public"]["Enums"]["webhook_table"][]
           token?: string | null
@@ -1438,6 +1444,9 @@ export type Database = {
           operations?: Database["public"]["Enums"]["webhook_operation"][]
           organization_id?: string
           paused_at?: string | null
+          previous_signing_secret?: string | null
+          signing_secret?: string
+          signing_secret_rotated_at?: string | null
           table_name?: Database["public"]["Enums"]["webhook_table"] | null
           tables?: Database["public"]["Enums"]["webhook_table"][]
           token?: string | null
@@ -1595,6 +1604,7 @@ export type Database = {
         }[]
       }
       reject_invitation: { Args: { invitation_id: string }; Returns: undefined }
+      rotate_webhook_secret: { Args: { webhook_id: string }; Returns: string }
       template_value_text: { Args: { _value: Json }; Returns: string }
       text_limit: {
         Args: { service: Database["public"]["Enums"]["service"]; type: string }

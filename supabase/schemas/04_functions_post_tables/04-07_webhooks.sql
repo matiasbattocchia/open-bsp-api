@@ -236,3 +236,41 @@ as $$
   delete from public.webhook_deliveries d
   where d.given_up_at <= now() - interval '7 days';
 $$;
+
+-- A new signing secret for a webhook of an organization the caller owns,
+-- returned. The old one keeps signing beside it for 24 hours (the deliverer
+-- signs with both), so the endpoint can switch without missing deliveries.
+-- Security definer, since a client's write to the secret is ignored
+-- (keep_webhook_signing_secret); the owner check is here.
+create function public.rotate_webhook_secret(webhook_id uuid) returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  _secret text;
+begin
+  update public.webhooks w
+  set
+    previous_signing_secret = w.signing_secret,
+    signing_secret = 'whsec_' || encode(extensions.gen_random_bytes(32), 'base64'),
+    signing_secret_rotated_at = now()
+  where w.id = rotate_webhook_secret.webhook_id
+    and w.organization_id in (select public.get_authorized_orgs('owner'))
+  returning w.signing_secret into _secret;
+
+  if _secret is null then
+    raise exception using
+      errcode = 'insufficient_privilege',
+      message = 'No such webhook in an organization you own';
+  end if;
+
+  return _secret;
+end;
+$$;
+
+-- The queue's own: the cron runs them, and the deliverer finishes with the
+-- service role. A function is born executable by every API role.
+revoke execute on function public.deliver_webhooks() from public, anon, authenticated;
+revoke execute on function public.tidy_webhook_deliveries() from public, anon, authenticated;
+revoke execute on function public.finish_webhook_deliveries(uuid, timestamptz, jsonb) from public, anon, authenticated;

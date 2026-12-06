@@ -114,7 +114,10 @@ envelope:
 Reply when `data.sender_address` is set — the contact authored it; it is null on
 your own outgoing rows, which the webhook also fires for (and, with `"update"`,
 for status changes). A delivery your endpoint fails (not a 2xx, or no answer in
-10 s) is tried again for 12 hours, so the same `id` can come twice.
+10 s) is tried again for 12 hours, so the same `id` can come twice. Every
+delivery is signed ([Standard Webhooks](https://www.standardwebhooks.com)) with
+the webhook's `signing_secret`: check it with a Standard Webhooks library,
+`new Webhook(signing_secret).verify(rawBody, headers)`.
 
 **2. Send a message** — insert a row; OpenBSP dispatches it to WhatsApp:
 

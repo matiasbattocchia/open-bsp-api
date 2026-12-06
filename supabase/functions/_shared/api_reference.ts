@@ -222,8 +222,11 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 | tables | webhook_table[] | of messages, conversations, organizations_addresses, contacts_addresses, logs |
 | table_name | webhook_table | deprecated, to be removed: the table of a webhook with one, null with several; writing it sets \`tables\` |
 | operations | webhook_operation[] | insert, update; for every table listed (logs: inserts) |
-| url | varchar | |
+| url | varchar | https (http only to localhost) |
 | token | varchar | sent as \`authorization: Bearer <token>\` |
+| signing_secret | text | read-only: \`whsec_…\`, signs every delivery (see Signing); generated at insert, replaced by \`rotate_webhook_secret\` |
+| previous_signing_secret | text | read-only: the secret before the last rotation, still signing for 24 hours |
+| signing_secret_rotated_at | timestamptz | read-only |
 | paused_at | timestamptz | set it to pause the deliveries, clear it to resume; set by OpenBSP when the endpoint is gone (410) or failed every delivery for 3 days |
 | last_delivered_at | timestamptz | read-only |
 | last_failed_at | timestamptz | read-only |
@@ -233,6 +236,8 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 | updated_at | timestamptz | default: now() |
 
 At most 3 webhooks per organization (a fourth is refused, 400); one lists several tables.
+
+**Signing** ([Standard Webhooks](https://www.standardwebhooks.com)): every delivery carries \`webhook-id\` (the envelope's \`id\`), \`webhook-timestamp\` (Unix seconds of this attempt) and \`webhook-signature\`: \`v1,\` and the base64 HMAC-SHA256 of \`<webhook-id>.<webhook-timestamp>.<raw body>\`, keyed with the base64-decoded part of \`signing_secret\` after \`whsec_\`. Check it on the raw body, before parsing it, and refuse a timestamp more than 5 minutes off; a Standard Webhooks library does both: \`new Webhook(signing_secret).verify(rawBody, headers)\`. \`POST /rest/v1/rpc/rotate_webhook_secret\` \`{"webhook_id"}\` (owners) returns a new secret; for 24 hours both sign, space-separated in \`webhook-signature\`, so switch any time that day.
 
 **Delivery:** each change to a listed table is POSTed to the url as \`{"id": "<uuid>", "entity": "<table>", "action": "insert" | "update", "data": <the row after the change>}\`, with \`authorization: Bearer <token>\` when the webhook has a token (check it on arrival). Inserts and updates are sent (\`logs\`: inserts), deletes are not. Any 2xx is success; anything else (a redirect too: none is followed), or no answer within 10 s, is tried again after 1, 2, 4, 8 and 16 minutes, then every 30, for 12 hours, or when a 429 or 503's \`Retry-After\` says. So a change can arrive more than once, always with the same \`id\`: drop one already seen. Changes to a row still waiting go out as one delivery of its latest state, an insert staying \`insert\`; \`data.updated_at\` tells two updates of one row apart. Order is not kept. A webhook gets up to 50 deliveries at a time, 10 at once. A 410, or 3 days of failures, pauses it and writes a log (category \`webhook\`). After a pause, or for what was given up, catch up by reading the rows created since the last one seen, \`GET /rest/v1/messages?organization_id=eq.<org>&created_at=gt.<its created_at>&order=created_at\`, and a message's current status by its id.
 

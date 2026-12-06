@@ -11,7 +11,19 @@ create table public.webhooks (
   -- For every table it lists; logs only has inserts.
   operations public.webhook_operation[] not null,
   url character varying not null,
+  -- Sent as is, `authorization: Bearer <token>`.
   token character varying,
+  -- Signs every delivery (Standard Webhooks: webhook-id, webhook-timestamp,
+  -- webhook-signature), so the endpoint can tell it is OpenBSP's and
+  -- unchanged. OpenBSP's to make: generated at insert, replaced by
+  -- rotate_webhook_secret.
+  signing_secret text default (
+    'whsec_' || encode(extensions.gen_random_bytes(32), 'base64')
+  ) not null,
+  -- The secret before the last rotation, which still signs beside the new
+  -- one for 24 hours, so the endpoint can switch without missing deliveries.
+  previous_signing_secret text,
+  signing_secret_rotated_at timestamp with time zone,
   -- Set by an owner to stop the deliveries, or by the deliverer when the
   -- endpoint says it is gone (410) or has failed every delivery for 3 days.
   -- Clearing it resumes them; what was given up meanwhile is not sent again.
@@ -44,6 +56,15 @@ alter table only public.webhooks
 add constraint webhooks_operations_check
 check (cardinality(operations) > 0);
 
+-- A delivery carries the org's data, and signing does not hide it: https,
+-- or http to this machine for local development.
+alter table only public.webhooks
+add constraint webhooks_url_https
+check (
+  url ~* '^https://'
+  or url ~* '^http://(localhost|127\.0\.0\.1|\[::1\]|[^/:?#]+\.localhost|host\.docker\.internal)(:[0-9]+)?([/?#]|$)'
+);
+
 create index webhooks_organization_idx
 on public.webhooks
 using btree (organization_id);
@@ -71,3 +92,9 @@ before insert or update
 on public.webhooks
 for each row
 execute function public.keep_webhook_health();
+
+create trigger keep_webhook_signing_secret
+before insert or update
+on public.webhooks
+for each row
+execute function public.keep_webhook_signing_secret();

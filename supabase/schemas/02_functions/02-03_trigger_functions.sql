@@ -932,3 +932,26 @@ begin
   return new;
 end;
 $$;
+
+-- The signing secret is OpenBSP's to make: generated at insert, replaced by
+-- rotate_webhook_secret. A client's write leaves it as it was.
+create function public.keep_webhook_signing_secret() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    if tg_op = 'INSERT' then
+      new.signing_secret := 'whsec_' || encode(extensions.gen_random_bytes(32), 'base64');
+      new.previous_signing_secret := null;
+      new.signing_secret_rotated_at := null;
+    else
+      new.signing_secret := old.signing_secret;
+      new.previous_signing_secret := old.previous_signing_secret;
+      new.signing_secret_rotated_at := old.signing_secret_rotated_at;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
