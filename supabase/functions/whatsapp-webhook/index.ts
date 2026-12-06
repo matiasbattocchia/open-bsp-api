@@ -27,6 +27,7 @@ import {
 } from "../_shared/media.ts";
 import { whatsappToMarkdown } from "../_shared/markdown.ts";
 import { handleAccountUpdate } from "./account_update.ts";
+import { rescheduleHeldBack } from "./reschedule.ts";
 import { addressBook, identitiesOf } from "./addresses.ts";
 import { syncWabaTemplates } from "../_shared/whatsapp_templates.ts";
 import {
@@ -1484,7 +1485,7 @@ async function processMessage(request: Request): Promise<Response> {
     log.info(`Persisted ${label}`, { count: rows.length });
   };
 
-  await upsertBatch("statuses", statuses);
+  await upsertBatch("statuses", await rescheduleHeldBack(client, statuses));
   await upsertBatch("messages", patchedMessages);
 
   // After the messages, so a message delivered in the same webhook is there

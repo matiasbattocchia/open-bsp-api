@@ -13,8 +13,9 @@ create table public.dispatch_queue (
   organization_address text not null,
   -- Fixed when queued (see dispatch_priority_of).
   priority public.dispatch_priority not null,
-  -- When it was first due: a scheduled message's timestamp, else when it was
-  -- armed. One not sent 12 hours later fails.
+  -- When it was first due: a scheduled message's timestamp, a rescheduled
+  -- one's `status.rescheduled`, else when it was armed. One not sent 12 hours
+  -- later fails.
   armed_at timestamp with time zone not null,
   -- When it goes: armed_at, then a retry's or a deferral's time. While
   -- claimed, when the claim lapses and it is due again.

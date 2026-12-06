@@ -1033,12 +1033,19 @@ $$;
 -- deliberately no kind filter: a kind no service encodes fails loudly at its
 -- dispatcher. `local` has no service to send to (deliver_local_message).
 --
--- Per statement, so a bulk insert queues in one go.
+-- Per statement, so a bulk insert queues in one go. An account holds up to
+-- 100,000 waiting sends: a statement that leaves more is refused whole (429,
+-- PostgREST's PT429), unless all it brings that account are answers to a
+-- contact who is writing (engaged), which are never refused.
 create function public.queue_dispatches() returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  _limit constant integer := 100000;
+  _full record;
+  _rate integer;
 begin
   insert into public.dispatch_queue (
     message_id,
@@ -1065,16 +1072,70 @@ begin
     and n.content ->> 'internal' is null
   on conflict (message_id) do nothing;
 
+  select a.service, a.organization_address, oa.extra
+  into _full
+  from (
+    select distinct q.organization_id, q.service, q.organization_address
+    from changed_rows n
+    join public.dispatch_queue q on q.message_id = n.id
+    where q.priority <> 'engaged'
+  ) a
+  left join public.organizations_addresses oa
+    on oa.organization_id = a.organization_id
+    and oa.service = a.service
+    and oa.address = a.organization_address
+  where (
+    select count(*)
+    from (
+      select 1
+      from public.dispatch_queue w
+      where w.organization_id = a.organization_id
+        and w.service = a.service
+        and w.organization_address = a.organization_address
+      limit _limit + 1
+    ) waiting
+  ) > _limit
+  limit 1;
+
+  if found then
+    _rate := public.dispatch_rate(_full.service, _full.extra);
+    raise exception using
+      errcode = 'PT429',
+      message = format(
+        'The %s account %s has more than %s messages waiting to go out',
+        _full.service,
+        _full.organization_address,
+        to_char(_limit, 'FM999,999')
+      ),
+      hint = format(
+        'Insert these later, or fewer at a time: it sends up to %s a second, so %s take about %s minutes.',
+        _rate,
+        to_char(_limit, 'FM999,999'),
+        ceil(_limit::numeric / _rate / 60)
+      );
+  end if;
+
   return null;
 end;
 $$;
 
--- Queues a message armed again (a retry, a rescheduling), as new.
+-- Queues a message armed again (a retry, a rescheduling), as new: due at its
+-- timestamp, or at `status.rescheduled` when that is later (a send the
+-- service held back, to go again then: see whatsapp-webhook's reschedule.ts).
 create function public.requeue_dispatch() returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  _due timestamptz := greatest(
+    new.timestamp,
+    now(),
+    case
+      when pg_input_is_valid(new.status ->> 'rescheduled', 'timestamptz')
+      then (new.status ->> 'rescheduled')::timestamptz
+    end
+  );
 begin
   insert into public.dispatch_queue (
     message_id,
@@ -1091,8 +1152,8 @@ begin
     new.service,
     new.organization_address,
     public.dispatch_priority_of(new.organization_id, new.conversation_id, new.content),
-    greatest(new.timestamp, now()),
-    greatest(new.timestamp, now())
+    _due,
+    _due
   )
   on conflict (message_id) do update
   set
