@@ -40,8 +40,9 @@ create index idx_logs_created_at
 on public.logs
 using btree (created_at desc);
 
-create trigger z_notify_webhook_logs
+create trigger capture_webhook_inserts
 after insert
 on public.logs
-for each row
-execute function public.notify_webhook();
+referencing new table as changed_rows
+for each statement
+execute function public.capture_webhook_deliveries();

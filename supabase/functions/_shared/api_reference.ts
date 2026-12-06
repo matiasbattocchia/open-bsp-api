@@ -219,14 +219,41 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 |--------|------|-------|
 | id | uuid | PK, default: gen_random_uuid() |
 | organization_id | uuid | FK → organizations.id |
-| table_name | webhook_table | messages, conversations, organizations_addresses, contacts_addresses, logs |
-| operations | webhook_operation[] | INSERT, UPDATE, DELETE |
+| tables | webhook_table[] | of messages, conversations, organizations_addresses, contacts_addresses, logs |
+| table_name | webhook_table | deprecated, to be removed: the table of a webhook with one, null with several; writing it sets \`tables\` |
+| operations | webhook_operation[] | insert, update; for every table listed (logs: inserts) |
 | url | varchar | |
-| token | varchar | |
+| token | varchar | sent as \`authorization: Bearer <token>\` |
+| paused_at | timestamptz | set it to pause the deliveries, clear it to resume; set by OpenBSP when the endpoint is gone (410) or failed every delivery for 3 days |
+| last_delivered_at | timestamptz | read-only |
+| last_failed_at | timestamptz | read-only |
+| last_error | text | read-only: the last failure |
+| failing_since | timestamptz | read-only: since when every delivery failed; null once one succeeds |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
-**Delivery:** each change to a subscribed table is POSTed to the url as \`{"entity": "<table>", "action": "insert" | "update", "data": <the row after the change>}\`, with \`authorization: Bearer <token>\` when the webhook has a token (check it on arrival). Inserts and updates are sent (\`logs\`: inserts), deletes are not; up to 3 webhooks per table and operation get each change. An update carries the whole row, and \`data.updated_at\` tells two updates of one row apart. A change is sent once, with no retry: one the endpoint misses (down, slow, an error) is not sent again. Catch up by reading the rows created since the last one seen, \`GET /rest/v1/messages?organization_id=eq.<org>&created_at=gt.<its created_at>&order=created_at\`, and a message's current status by its id.
+At most 3 webhooks per organization (a fourth is refused, 400); one lists several tables.
+
+**Delivery:** each change to a listed table is POSTed to the url as \`{"id": "<uuid>", "entity": "<table>", "action": "insert" | "update", "data": <the row after the change>}\`, with \`authorization: Bearer <token>\` when the webhook has a token (check it on arrival). Inserts and updates are sent (\`logs\`: inserts), deletes are not. Any 2xx is success; anything else (a redirect too: none is followed), or no answer within 10 s, is tried again after 1, 2, 4, 8 and 16 minutes, then every 30, for 12 hours, or when a 429 or 503's \`Retry-After\` says. So a change can arrive more than once, always with the same \`id\`: drop one already seen. Changes to a row still waiting go out as one delivery of its latest state, an insert staying \`insert\`; \`data.updated_at\` tells two updates of one row apart. Order is not kept. A webhook gets up to 50 deliveries at a time, 10 at once. A 410, or 3 days of failures, pauses it and writes a log (category \`webhook\`). After a pause, or for what was given up, catch up by reading the rows created since the last one seen, \`GET /rest/v1/messages?organization_id=eq.<org>&created_at=gt.<its created_at>&order=created_at\`, and a message's current status by its id.
+
+### webhook_deliveries
+Read-only, owners: the changes waiting to go to a webhook, and those given up (kept 7 days).
+| Column | Type | Notes |
+|--------|------|-------|
+| id | uuid | PK |
+| webhook_id | uuid | FK → webhooks.id |
+| organization_id | uuid | |
+| entity | webhook_table | |
+| row_key | jsonb | the row's primary key |
+| action | webhook_operation | |
+| data | jsonb | the row after its latest change |
+| event_id | uuid | the delivery's \`id\` |
+| armed_at | timestamptz | when the change came; it is given up 12 hours later |
+| due_at | timestamptz | the next try |
+| claimed_at | timestamptz | set while it is being sent |
+| attempts | integer | failed tries |
+| last_error | text | |
+| given_up_at | timestamptz | |
 
 ### invitations
 | Column | Type | Notes |

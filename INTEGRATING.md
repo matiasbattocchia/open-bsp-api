@@ -83,7 +83,7 @@ curl -X POST 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/webhooks' \
   -H 'apikey: <PUBLISHABLE_KEY>' -H 'api-key: <OWNER_OPENBSP_API_KEY>' \
   -H 'Content-Type: application/json' \
   -d '{
-    "table_name": "organizations_addresses",
+    "tables": ["organizations_addresses", "logs"],
     "operations": ["insert", "update"],
     "url": "https://your-app.com/openbsp/accounts",
     "token": "<your shared secret>"
@@ -92,10 +92,12 @@ curl -X POST 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/webhooks' \
 
 Subscribable tables: `organizations_addresses` (account connected / disconnected
 — **the payload includes the account access token**), `logs` (Meta events &
-errors), `contacts`, `contacts_addresses`, plus `messages` / `conversations`
+errors; inserts only), `contacts_addresses`, plus `messages` / `conversations`
 (the latter two only carry data for accounts _not_ using a per-account webhook —
-see step 7). OpenBSP `POST`s `{ entity, action, data: <row> }` to your `url`,
-with `Authorization: Bearer <token>` if you set one.
+see step 7). One webhook lists several tables, and an organization has at most
+3. OpenBSP `POST`s `{ id, entity, action, data: <row> }` to your `url`, with
+`Authorization: Bearer <token>` if you set one. A delivery your endpoint fails
+is tried again for 12 hours, with the same `id`: drop one already seen.
 
 ## 5. Mint an onboarding link (API key)
 
@@ -215,7 +217,7 @@ curl 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/logs?level=eq.error&selec
 ## Recap
 
 1. Create your org + API key in the dashboard (once).
-2. (Optional) Register `organizations_addresses` + `logs` webhooks.
+2. (Optional) Register a webhook for `organizations_addresses` + `logs`.
 3. Mint an onboarding link (with `callback_url`/`verify_token`) via the API.
 4. Customer connects → account appears in `organizations_addresses` with its
    token.

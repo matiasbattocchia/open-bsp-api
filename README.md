@@ -75,7 +75,7 @@ curl -X POST 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/webhooks' \
   -H 'Content-Type: application/json' \
   -d '{
     "organization_id": "<ORG_ID>",
-    "table_name": "messages",
+    "tables": ["messages"],
     "operations": ["insert"],
     "url": "https://your-app.com/webhook"
   }'
@@ -86,6 +86,7 @@ envelope:
 
 ```jsonc
 {
+  "id": "6f1c…", // the delivery's: a retry repeats it
   "entity": "messages",
   "action": "insert",
   "data": {
@@ -112,7 +113,8 @@ envelope:
 
 Reply when `data.sender_address` is set — the contact authored it; it is null on
 your own outgoing rows, which the webhook also fires for (and, with `"update"`,
-for status changes).
+for status changes). A delivery your endpoint fails (not a 2xx, or no answer in
+10 s) is tried again for 12 hours, so the same `id` can come twice.
 
 **2. Send a message** — insert a row; OpenBSP dispatches it to WhatsApp:
 

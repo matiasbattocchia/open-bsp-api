@@ -1,10 +1,27 @@
+-- An organization's subscription to the changes of some of its tables, which
+-- the webhook-deliverer POSTs to `url` (see webhook_deliveries).
 create table public.webhooks (
   id uuid default gen_random_uuid() not null,
   organization_id uuid not null,
-  table_name public.webhook_table not null,
+  -- The tables whose changes it gets; each delivery's `entity` names one.
+  tables public.webhook_table[] not null,
+  -- Deprecated: the table of a webhook that has one, null when it has
+  -- several, for clients written before `tables`. Writing it sets `tables`.
+  table_name public.webhook_table,
+  -- For every table it lists; logs only has inserts.
   operations public.webhook_operation[] not null,
   url character varying not null,
   token character varying,
+  -- Set by an owner to stop the deliveries, or by the deliverer when the
+  -- endpoint says it is gone (410) or has failed every delivery for 3 days.
+  -- Clearing it resumes them; what was given up meanwhile is not sent again.
+  paused_at timestamp with time zone,
+  -- The endpoint's health, written by the deliverer alone.
+  last_delivered_at timestamp with time zone,
+  last_failed_at timestamp with time zone,
+  last_error text,
+  -- Since when every delivery has failed; null once one succeeds.
+  failing_since timestamp with time zone,
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null
 );
@@ -19,12 +36,38 @@ foreign key (organization_id)
 references public.organizations(id)
 on delete cascade;
 
+alter table only public.webhooks
+add constraint webhooks_tables_check
+check (cardinality(tables) > 0);
+
+alter table only public.webhooks
+add constraint webhooks_operations_check
+check (cardinality(operations) > 0);
+
 create index webhooks_organization_idx
 on public.webhooks
 using btree (organization_id);
+
+create trigger limit_webhooks
+before insert
+on public.webhooks
+for each row
+execute function public.limit_webhooks();
 
 create trigger set_updated_at
 before update
 on public.webhooks
 for each row
-execute function public.moddatetime('updated_at'); 
+execute function public.moddatetime('updated_at');
+
+create trigger set_webhook_tables
+before insert or update
+on public.webhooks
+for each row
+execute function public.set_webhook_tables();
+
+create trigger keep_webhook_health
+before insert or update
+on public.webhooks
+for each row
+execute function public.keep_webhook_health();

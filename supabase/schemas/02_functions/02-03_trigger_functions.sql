@@ -782,48 +782,152 @@ begin
 end;
 $$;
 
-create function public.notify_webhook() returns trigger
+-- Queues what a statement changed for the organization's webhooks that want
+-- it, as webhook_deliveries rows for the webhook-deliverer to send. One
+-- delivery per webhook and row: a change to a row whose delivery is still
+-- waiting replaces its data, so the endpoint gets the row's latest state
+-- once. No HTTP here: a write never waits on an endpoint, or fails with one.
+--
+-- Statement-level, on each table a webhook can name, with insert and update
+-- apart (a trigger with a transition table has one event). Security
+-- definer: whoever writes the row can neither read webhooks nor write
+-- deliveries.
+create function public.capture_webhook_deliveries() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.webhook_deliveries as d (
+    webhook_id, organization_id, entity, row_key, action, data
+  )
+  select
+    w.id,
+    w.organization_id,
+    tg_table_name::public.webhook_table,
+    case tg_table_name
+      when 'organizations_addresses' then jsonb_build_object(
+        'service', r.data->'service',
+        'address', r.data->'address'
+      )
+      when 'contacts_addresses' then jsonb_build_object(
+        'organization_address', r.data->'organization_address',
+        'service', r.data->'service',
+        'address', r.data->'address'
+      )
+      else jsonb_build_object('id', r.data->'id')
+    end,
+    lower(tg_op)::public.webhook_operation,
+    r.data
+  from changed_rows n
+  join public.webhooks w
+    on w.organization_id = n.organization_id
+    and w.tables @> array[tg_table_name::public.webhook_table]
+    and lower(tg_op)::public.webhook_operation = any (w.operations)
+    and w.paused_at is null
+  cross join lateral (select to_jsonb(n) as data) r
+  on conflict (webhook_id, entity, row_key) where given_up_at is null
+  do update set
+    data = excluded.data,
+    -- A row changed again before its insert went out is still new to the
+    -- endpoint.
+    action = case when d.action = 'insert' then d.action else excluded.action end,
+    event_id = gen_random_uuid();
+
+  return null;
+end;
+$$;
+
+-- At most 3 webhooks per organization: one webhook takes several tables. An
+-- organization that had more before the limit keeps them, and adds none.
+-- Security definer, so the count sees them all whoever asks.
+create function public.limit_webhooks() returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  webhook_record record;
-  headers jsonb;
+  _count integer;
 begin
-  -- loop through all matching webhooks
-  for webhook_record in
-    select w.url, w.token
-    from public.webhooks w
-    where new.organization_id = w.organization_id
-      and w.table_name = tg_table_name::public.webhook_table
-      and lower(tg_op)::public.webhook_operation = any(w.operations)
-    limit 3
-  loop
-    -- prepare headers
-    headers := case
-      when webhook_record.token is not null then
-        jsonb_build_object(
-          'content-type', 'application/json',
-          'authorization', 'Bearer ' || webhook_record.token
-        )
-      else
-        jsonb_build_object(
-          'content-type', 'application/json'
-        )
-      end;
+  -- Two inserts at once would each miss the other in their count.
+  perform pg_advisory_xact_lock(
+    hashtextextended('webhooks:' || new.organization_id::text, 0)
+  );
 
-    -- send webhook notification
-    perform net.http_post(
-      url := webhook_record.url,
-      body := jsonb_build_object(
-        'data', to_jsonb(new),
-        'entity', tg_table_name,
-        'action', lower(tg_op)
-      ),
-      headers := headers
-    );
-  end loop;
+  select count(*) into _count
+  from public.webhooks w
+  where w.organization_id = new.organization_id;
+
+  if _count >= 3 then
+    raise exception using
+      errcode = 'check_violation',
+      message = format('An organization has at most 3 webhooks; it has %s.', _count),
+      hint = 'Delete one, or list several tables in one webhook: {"tables": ["messages", "conversations"]}';
+  end if;
+
+  return new;
+end;
+$$;
+
+-- `tables` and the deprecated `table_name` say the same thing: whichever a
+-- write sets wins, and the other follows (`table_name` is null for several
+-- tables). `tables` is kept sorted, without repeats.
+create function public.set_webhook_tables() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.table_name is not null and (
+    tg_op = 'INSERT' and new.tables is null
+    or tg_op = 'UPDATE'
+      and new.table_name is distinct from old.table_name
+      and new.tables is not distinct from old.tables
+  ) then
+    new.tables := array[new.table_name];
+  end if;
+
+  if coalesce(cardinality(new.tables), 0) = 0 then
+    raise exception using
+      errcode = 'check_violation',
+      message = 'A webhook needs the tables whose changes it gets',
+      hint = '{"tables": ["messages"]}, of messages, conversations, organizations_addresses, contacts_addresses and logs';
+  end if;
+
+  new.tables := array(select distinct t from unnest(new.tables) t order by t);
+  new.table_name := case when cardinality(new.tables) = 1 then new.tables[1] end;
+
+  return new;
+end;
+$$;
+
+-- The health columns are the deliverer's: a client's write leaves them as
+-- they were. Resuming a paused webhook, or pointing it elsewhere, starts its
+-- failures over, so the first failure after does not pause it again.
+create function public.keep_webhook_health() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user in ('anon', 'authenticated') then
+    if tg_op = 'INSERT' then
+      new.last_delivered_at := null;
+      new.last_failed_at := null;
+      new.last_error := null;
+      new.failing_since := null;
+    else
+      new.last_delivered_at := old.last_delivered_at;
+      new.last_failed_at := old.last_failed_at;
+      new.last_error := old.last_error;
+      new.failing_since := old.failing_since;
+    end if;
+  end if;
+
+  if tg_op = 'UPDATE' and (
+    old.paused_at is not null and new.paused_at is null
+    or new.url is distinct from old.url
+  ) then
+    new.failing_since := null;
+  end if;
 
   return new;
 end;

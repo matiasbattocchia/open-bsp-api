@@ -279,11 +279,19 @@ when (
 )
 execute function public.edge_function('/media-preprocessor', 'post');
 
-create trigger z_notify_webhook_messages
-after insert or update
+create trigger capture_webhook_inserts
+after insert
 on public.messages
-for each row
-execute function public.notify_webhook();
+referencing new table as changed_rows
+for each statement
+execute function public.capture_webhook_deliveries();
+
+create trigger capture_webhook_updates
+after update
+on public.messages
+referencing new table as changed_rows
+for each statement
+execute function public.capture_webhook_deliveries();
 
 -- Named to sort before set_message and set_status, like keep_stored_media:
 -- BEFORE triggers fire alphabetically, and this one reads the update as it

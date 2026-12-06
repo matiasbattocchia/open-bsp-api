@@ -1334,13 +1334,79 @@ export type Database = {
           },
         ]
       }
+      webhook_deliveries: {
+        Row: {
+          action: Database["public"]["Enums"]["webhook_operation"]
+          armed_at: string
+          attempts: number
+          claimed_at: string | null
+          data: NonNullable<Json>
+          due_at: string
+          entity: Database["public"]["Enums"]["webhook_table"]
+          event_id: string
+          given_up_at: string | null
+          id: string
+          last_error: string | null
+          organization_id: string
+          row_key: NonNullable<Json>
+          webhook_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          action: Database["public"]["Enums"]["webhook_operation"]
+          armed_at?: string
+          attempts?: number
+          claimed_at?: string | null
+          data: NonNullable<Json>
+          due_at?: string
+          entity: Database["public"]["Enums"]["webhook_table"]
+          event_id?: string
+          given_up_at?: string | null
+          id?: string
+          last_error?: string | null
+          organization_id: string
+          row_key: NonNullable<Json>
+          webhook_id: string
+        }
+        Update: {
+          action?: Database["public"]["Enums"]["webhook_operation"]
+          armed_at?: string
+          attempts?: number
+          claimed_at?: string | null
+          data?: NonNullable<Json>
+          due_at?: string
+          entity?: Database["public"]["Enums"]["webhook_table"]
+          event_id?: string
+          given_up_at?: string | null
+          id?: string
+          last_error?: string | null
+          organization_id?: string
+          row_key?: NonNullable<Json>
+          webhook_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "webhook_deliveries_webhook_id_fkey"
+            columns: ["webhook_id"]
+            isOneToOne: false
+            referencedRelation: "webhooks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       webhooks: {
         Row: {
           created_at: string
+          failing_since: string | null
           id: string
+          last_delivered_at: string | null
+          last_error: string | null
+          last_failed_at: string | null
           operations: Database["public"]["Enums"]["webhook_operation"][]
           organization_id: string
-          table_name: Database["public"]["Enums"]["webhook_table"]
+          paused_at: string | null
+          table_name: Database["public"]["Enums"]["webhook_table"] | null
+          tables: Database["public"]["Enums"]["webhook_table"][]
           token: string | null
           updated_at: string
           url: string
@@ -1348,20 +1414,32 @@ export type Database = {
         ComputedFields: never
         Insert: {
           created_at?: string
+          failing_since?: string | null
           id?: string
+          last_delivered_at?: string | null
+          last_error?: string | null
+          last_failed_at?: string | null
           operations: Database["public"]["Enums"]["webhook_operation"][]
           organization_id: string
-          table_name: Database["public"]["Enums"]["webhook_table"]
+          paused_at?: string | null
+          table_name?: Database["public"]["Enums"]["webhook_table"] | null
+          tables: Database["public"]["Enums"]["webhook_table"][]
           token?: string | null
           updated_at?: string
           url: string
         }
         Update: {
           created_at?: string
+          failing_since?: string | null
           id?: string
+          last_delivered_at?: string | null
+          last_error?: string | null
+          last_failed_at?: string | null
           operations?: Database["public"]["Enums"]["webhook_operation"][]
           organization_id?: string
-          table_name?: Database["public"]["Enums"]["webhook_table"]
+          paused_at?: string | null
+          table_name?: Database["public"]["Enums"]["webhook_table"] | null
+          tables?: Database["public"]["Enums"]["webhook_table"][]
           token?: string | null
           updated_at?: string
           url?: string
@@ -1447,9 +1525,14 @@ export type Database = {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean
       }
+      deliver_webhooks: { Args: Record<PropertyKey, never>; Returns: undefined }
       fill_template_text: {
         Args: { _part: string; _template: string; _text: string; _values: Json }
         Returns: string
+      }
+      finish_webhook_deliveries: {
+        Args: { claimed_at: string; results: Json; webhook_id: string }
+        Returns: undefined
       }
       get_authorized_orgs: {
         Args: { role?: Database["public"]["Enums"]["role"] }
@@ -1516,6 +1599,10 @@ export type Database = {
       text_limit: {
         Args: { service: Database["public"]["Enums"]["service"]; type: string }
         Returns: number
+      }
+      tidy_webhook_deliveries: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
       }
       whatsapp_number: { Args: { typed: string }; Returns: string }
     }

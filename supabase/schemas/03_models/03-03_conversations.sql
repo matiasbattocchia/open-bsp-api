@@ -173,11 +173,19 @@ on public.conversations
 for each row
 execute function public.before_insert_on_conversations();
 
-create trigger z_notify_webhook_conversations
-after insert or update
+create trigger capture_webhook_inserts
+after insert
 on public.conversations
-for each row
-execute function public.notify_webhook();
+referencing new table as changed_rows
+for each statement
+execute function public.capture_webhook_deliveries();
+
+create trigger capture_webhook_updates
+after update
+on public.conversations
+referencing new table as changed_rows
+for each statement
+execute function public.capture_webhook_deliveries();
 
 create trigger preserve_addressing
 before update

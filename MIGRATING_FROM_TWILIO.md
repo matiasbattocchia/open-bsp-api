@@ -242,16 +242,16 @@ webhook once:
 ```http
 POST /rest/v1/webhooks
 {
-  "table_name": "messages",
+  "tables": ["messages"],
   "operations": ["update"],
   "url": "https://your.app/openbsp/status",
   "token": "<your shared secret>"
 }
 ```
 
-OpenBSP POSTs you `{ entity, action, data: <MessageRow> }` on every status
-change. Correlate by `id` (the OpenBSP uuid) or `external_id` (Meta's WAMID,
-analogous to `MessageSid`).
+OpenBSP POSTs you `{ id, entity, action, data: <MessageRow> }` on every status
+change. Correlate by `data.id` (the OpenBSP uuid) or `data.external_id` (Meta's
+WAMID, analogous to `MessageSid`).
 
 One registration replaces the per-send `StatusCallback` URL.
 
@@ -283,6 +283,7 @@ Payload is JSON, not form-urlencoded:
 
 ```json
 {
+  "id": "<delivery uuid>",
   "entity": "messages",
   "action": "insert",
   "data": {

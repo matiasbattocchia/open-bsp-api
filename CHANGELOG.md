@@ -31,3 +31,9 @@
   is the rendered body, beside `header`, `footer` and `buttons`.
 - The connector webhook reads a chat's lines about itself from `rooms`
   (`{address, name?, view?}`); `groups` is no longer read.
+- `webhooks.table_name` is deprecated and will be removed: a webhook lists its
+  tables in `tables`, and `table_name` is null on one with several.
+- An organization has at most 3 webhooks; a fourth is refused (400).
+- A webhook delivery the endpoint fails is retried for 12 hours, so it can
+  arrive more than once: drop an `id` already seen. A row's changes still
+  waiting arrive as one delivery of its latest state.

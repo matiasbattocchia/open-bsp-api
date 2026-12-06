@@ -127,11 +127,19 @@ when (
 )
 execute function public.edge_function('/notifications', 'post');
 
-create trigger z_notify_webhook_organizations_addresses
-after insert or update
+create trigger capture_webhook_inserts
+after insert
 on public.organizations_addresses
-for each row
-execute function public.notify_webhook();
+referencing new table as changed_rows
+for each statement
+execute function public.capture_webhook_deliveries();
+
+create trigger capture_webhook_updates
+after update
+on public.organizations_addresses
+referencing new table as changed_rows
+for each statement
+execute function public.capture_webhook_deliveries();
 
 create index organizations_addresses_agent_id_idx
 on public.organizations_addresses

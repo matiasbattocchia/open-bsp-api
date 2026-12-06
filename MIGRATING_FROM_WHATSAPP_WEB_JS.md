@@ -277,7 +277,7 @@ Register a webhook once per environment:
 ```http
 POST /rest/v1/webhooks
 {
-  "table_name": "messages",
+  "tables": ["messages"],
   "operations": ["insert"],
   "url": "https://your.app/openbsp/incoming",
   "token": "<shared secret>"
@@ -288,6 +288,7 @@ OpenBSP POSTs you JSON when a new message lands:
 
 ```json
 {
+  "id": "<delivery uuid>",
   "entity": "messages",
   "action": "insert",
   "data": {

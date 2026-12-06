@@ -67,11 +67,19 @@ on public.contacts_addresses
 for each row
 execute function public.moddatetime('updated_at');
 
-create trigger z_notify_webhook_contacts_addresses
-after insert or update
+create trigger capture_webhook_inserts
+after insert
 on public.contacts_addresses
-for each row
-execute function public.notify_webhook();
+referencing new table as changed_rows
+for each statement
+execute function public.capture_webhook_deliveries();
+
+create trigger capture_webhook_updates
+after update
+on public.contacts_addresses
+referencing new table as changed_rows
+for each statement
+execute function public.capture_webhook_deliveries();
 
 -- A synced REMOVE means the entry left the service's address book: drop the
 -- row too, unless conversation history still references the address — then it

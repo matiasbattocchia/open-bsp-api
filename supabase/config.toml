@@ -127,6 +127,11 @@ verify_jwt = false
 import_map = "./functions/deno.json"
 entrypoint = "./functions/storage-gc/index.ts"
 
+[functions.webhook-deliverer]
+verify_jwt = false
+import_map = "./functions/deno.json"
+entrypoint = "./functions/webhook-deliverer/index.ts"
+
 [functions.slack-management]
 verify_jwt = false
 import_map = "./functions/deno.json"
