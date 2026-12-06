@@ -277,13 +277,19 @@ async function unsubscribeFromWebhooks(access_token: string): Promise<boolean> {
   return (await response.json()).success;
 }
 
+/**
+ * Trades a long-lived token for a fresh one. The token goes in the query
+ * string: this endpoint reads a Bearer header to reject a dead token, but
+ * answers a live one "The parameter access_token is required".
+ */
 async function refreshLongLivedToken(
   access_token: string,
 ): Promise<LongLivedToken> {
   const url = new URL("https://graph.instagram.com/refresh_access_token");
   url.searchParams.set("grant_type", "ig_refresh_token");
+  url.searchParams.set("access_token", access_token);
 
-  const response = await fetch(url, { headers: bearer(access_token) });
+  const response = await fetch(url);
 
   if (!response.ok) {
     throw await refusal(response, "Could not refresh the long-lived token");
