@@ -787,7 +787,8 @@ insert into public.organizations_addresses (
     service,
     address,
     status,
-    extra
+    extra,
+    vault
   ) values (
     '<Organization ID>',                     -- ID from the previous step
     'whatsapp',
@@ -798,9 +799,11 @@ insert into public.organizations_addresses (
       'phone_number',  '<Phone number>',      -- bare E.164 digits, no '+', no spaces
       'verified_name', 'Acme Inc.',           -- Optional: display name shown to recipients
       'business_id',   '<Meta Business Portfolio ID>', -- Optional: Meta Business Portfolio ID (parent of the WABA)
-      'flow_type',     'new_phone_number',    -- 'new_phone_number' | 'existing_phone_number'
-      'access_token',  '<System User Token>'  -- Optional: per-WABA token; if not provided, the system user token is used
-    )
+      'flow_type',     'new_phone_number'     -- 'new_phone_number' | 'existing_phone_number'
+    ),
+    -- Optional: a per-WABA token, kept encrypted in Supabase Vault; null uses
+    -- the system user token
+    jsonb_build_object('access_token', '<System User Token>')
   );
 ```
 

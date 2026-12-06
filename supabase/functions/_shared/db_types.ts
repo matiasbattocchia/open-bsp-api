@@ -1293,8 +1293,11 @@ export type Database = {
           service: Database["public"]["Enums"]["service"]
           status: string
           updated_at: string
+          vault: Json | null
+          vault_id: string | null
+          decrypted_vault: Json | null
         }
-        ComputedFields: never
+        ComputedFields: "decrypted_vault"
         Insert: {
           address: string
           agent_id?: string | null
@@ -1305,6 +1308,8 @@ export type Database = {
           service: Database["public"]["Enums"]["service"]
           status?: string
           updated_at?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Update: {
           address?: string
@@ -1316,6 +1321,8 @@ export type Database = {
           service?: Database["public"]["Enums"]["service"]
           status?: string
           updated_at?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Relationships: [
           {
@@ -1533,6 +1540,14 @@ export type Database = {
       commit_dispatched_message: {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean
+      }
+      decrypted_vault: {
+        Args: {
+          "": Database["public"]["Tables"]["organizations_addresses"]["Row"]
+        }
+        Returns: {
+          error: true
+        } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
       }
       deliver_webhooks: { Args: Record<PropertyKey, never>; Returns: undefined }
       fill_template_text: {

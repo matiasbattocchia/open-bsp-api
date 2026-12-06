@@ -96,7 +96,7 @@ export async function readBusinessProfile(
 export async function readProfiles(client: Client) {
   const { data: rows } = await client
     .from("organizations_addresses")
-    .select("organization_id, address, extra")
+    .select("organization_id, address, extra, decrypted_vault")
     .eq("service", "whatsapp")
     .eq("status", "connected")
     .throwOnError();
@@ -106,11 +106,12 @@ export async function readProfiles(client: Client) {
     const readAt = extra.profile?.read_at
       ? Date.parse(extra.profile.read_at)
       : 0;
-    return extra.access_token && Date.now() - readAt >= PROFILE_TTL_MS;
+    return row.decrypted_vault?.access_token &&
+      Date.now() - readAt >= PROFILE_TTL_MS;
   });
 
   const results = await Promise.allSettled(due.map(async (row) => {
-    const { access_token } = row.extra as WhatsAppOrganizationAddressExtra;
+    const { access_token } = row.decrypted_vault!;
 
     try {
       const profile = await readBusinessProfile(

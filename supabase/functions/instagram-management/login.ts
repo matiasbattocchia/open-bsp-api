@@ -14,7 +14,10 @@ import type {
   createClient,
   InstagramOrganizationAddressExtra,
 } from "../_shared/supabase.ts";
-import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
+import type {
+  OrganizationAddressIssue,
+  OrganizationAddressVault,
+} from "../_shared/types/extra_types.ts";
 
 const API_VERSION = "v25.0";
 // Instagram Business Login uses the Instagram app's own ID/secret, which differ
@@ -430,7 +433,6 @@ export async function performInstagramLogin(
       ...account,
       user_id: ig_user_id,
     }),
-    access_token: longLived.access_token,
     token_expires_at: new Date(now + longLived.expires_in * 1000)
       .toISOString(),
     token_refreshed_at: new Date(now).toISOString(),
@@ -450,6 +452,9 @@ export async function performInstagramLogin(
       // A fresh login is what an expired token was waiting for.
       issue: null,
       extra,
+      vault: {
+        access_token: longLived.access_token,
+      } satisfies OrganizationAddressVault,
     })
     .select()
     .single();
@@ -495,7 +500,7 @@ export async function performInstagramLogin(
 export async function refreshTokens(client: Client) {
   const { data: rows } = await client
     .from("organizations_addresses")
-    .select("organization_id, address, service, extra")
+    .select("organization_id, address, service, extra, decrypted_vault")
     .eq("service", "instagram")
     .eq("status", "connected")
     .throwOnError();
@@ -509,7 +514,8 @@ export async function refreshTokens(client: Client) {
     if (row.service !== "instagram") continue; // narrow the union
 
     const extra = (row.extra ?? {}) as InstagramOrganizationAddressExtra;
-    const token = extra.access_token;
+    const token = (row.decrypted_vault as OrganizationAddressVault | null)
+      ?.access_token;
 
     if (!token) {
       skipped++;
@@ -533,11 +539,13 @@ export async function refreshTokens(client: Client) {
         .from("organizations_addresses")
         .update({
           extra: {
-            access_token: longLived.access_token,
             token_expires_at: new Date(now + longLived.expires_in * 1000)
               .toISOString(),
             token_refreshed_at: new Date(now).toISOString(),
           },
+          vault: {
+            access_token: longLived.access_token,
+          } satisfies OrganizationAddressVault,
           // A token that refreshes is alive.
           issue: null,
         })
@@ -630,7 +638,7 @@ async function profileExtra(
 export async function readProfiles(client: Client) {
   const { data: rows } = await client
     .from("organizations_addresses")
-    .select("organization_id, address, extra, issue")
+    .select("organization_id, address, extra, issue, decrypted_vault")
     .eq("service", "instagram")
     .eq("status", "connected")
     .throwOnError();
@@ -641,12 +649,13 @@ export async function readProfiles(client: Client) {
     const readAt = extra.profile_read_at
       ? Date.parse(extra.profile_read_at)
       : 0;
-    return extra.access_token && issue?.reason !== "expired" &&
+    const vault = row.decrypted_vault as OrganizationAddressVault | null;
+    return vault?.access_token && issue?.reason !== "expired" &&
       Date.now() - readAt >= PROFILE_TTL_MS;
   });
 
   const results = await Promise.allSettled(due.map(async (row) => {
-    const { access_token } = row.extra as InstagramOrganizationAddressExtra;
+    const { access_token } = row.decrypted_vault as OrganizationAddressVault;
 
     try {
       const account = await getInstagramAccount(access_token!);
@@ -698,14 +707,14 @@ export async function disconnect(
 
   const { data: row } = await client
     .from("organizations_addresses")
-    .select("extra, service")
+    .select("decrypted_vault")
     .eq("organization_id", organization_id)
     .eq("address", ig_user_id)
     .eq("service", "instagram")
     .single()
     .throwOnError();
 
-  const token = (row.extra as InstagramOrganizationAddressExtra | null)
+  const token = (row.decrypted_vault as OrganizationAddressVault | null)
     ?.access_token;
 
   if (token) {
@@ -720,9 +729,10 @@ export async function disconnect(
     }
   }
 
+  // A reconnect issues a fresh token: the one held goes.
   const { data } = await client
     .from("organizations_addresses")
-    .update({ status: "disconnected" })
+    .update({ status: "disconnected", vault: null })
     .eq("organization_id", organization_id)
     .eq("address", ig_user_id)
     .select()

@@ -140,7 +140,7 @@ export async function syncWabaTemplates(
 ): Promise<void> {
   const { data: accounts } = await client
     .from("organizations_addresses")
-    .select("organization_id, extra->>access_token")
+    .select("organization_id, access_token:decrypted_vault->>access_token")
     .eq("service", "whatsapp")
     .eq("status", "connected")
     .eq("extra->>waba_id", waba_id)

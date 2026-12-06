@@ -15,14 +15,17 @@ import {
   refreshToken,
   revokeToken,
   type TikTokProfile,
-  tokenExtra,
+  tokenFields,
 } from "../_shared/tiktok.ts";
 import { storePicture } from "../_shared/media.ts";
 import type {
   createClient,
   TikTokOrganizationAddressExtra,
 } from "../_shared/supabase.ts";
-import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
+import type {
+  OrganizationAddressIssue,
+  OrganizationAddressVault,
+} from "../_shared/types/extra_types.ts";
 
 // The cron sweeps every 4 hours; a token within this window of expiring is
 // renewed on the sweep before, with hours to spare.
@@ -109,12 +112,13 @@ export async function performTikTokLogin(
     },
   );
 
+  const tokens = tokenFields(token);
   const extra: TikTokOrganizationAddressExtra = {
     open_id,
     ...(profile
       ? await profileExtra(client, payload.organization_id, open_id, profile)
       : {}),
-    ...tokenExtra(token),
+    ...tokens.extra,
     onboarding_token_id: payload.onboarding_token_id ?? null,
   };
 
@@ -130,6 +134,7 @@ export async function performTikTokLogin(
       // A fresh login is what an expired authorization was waiting for.
       issue: null,
       extra,
+      vault: tokens.vault,
     })
     .select()
     .single();
@@ -181,7 +186,7 @@ export async function performTikTokLogin(
 export async function refreshTokens(client: Client) {
   const { data: rows } = await client
     .from("organizations_addresses")
-    .select("organization_id, address, extra")
+    .select("organization_id, address, extra, decrypted_vault")
     .eq("service", "tiktok")
     .eq("status", "connected")
     .throwOnError();
@@ -198,19 +203,15 @@ export async function refreshTokens(client: Client) {
       ? Date.parse(extra.token_expires_at)
       : 0;
 
-    if (!extra.refresh_token || expiresAt - now > REFRESH_WINDOW_MS) {
+    const vault = row.decrypted_vault as OrganizationAddressVault | null;
+
+    if (!vault?.refresh_token || expiresAt - now > REFRESH_WINDOW_MS) {
       skipped++;
       continue;
     }
 
     try {
-      await ensureFreshToken(
-        client,
-        row.organization_id,
-        row.address,
-        extra,
-        REFRESH_WINDOW_MS,
-      );
+      await ensureFreshToken(client, row, REFRESH_WINDOW_MS);
 
       refreshed++;
     } catch (error) {
@@ -287,7 +288,7 @@ async function profileExtra(
 export async function readProfiles(client: Client) {
   const { data: rows } = await client
     .from("organizations_addresses")
-    .select("organization_id, address, extra, issue")
+    .select("organization_id, address, extra, issue, decrypted_vault")
     .eq("service", "tiktok")
     .eq("status", "connected")
     .throwOnError();
@@ -298,20 +299,14 @@ export async function readProfiles(client: Client) {
     const readAt = extra.profile_read_at
       ? Date.parse(extra.profile_read_at)
       : 0;
-    return extra.refresh_token && issue?.reason !== "expired" &&
+    const vault = row.decrypted_vault as OrganizationAddressVault | null;
+    return vault?.refresh_token && issue?.reason !== "expired" &&
       Date.now() - readAt >= PROFILE_TTL_MS;
   });
 
   const results = await Promise.allSettled(due.map(async (row) => {
-    const extra = row.extra as TikTokOrganizationAddressExtra;
-
     try {
-      const access_token = await ensureFreshToken(
-        client,
-        row.organization_id,
-        row.address,
-        extra,
-      );
+      const access_token = await ensureFreshToken(client, row);
       const profile = await getProfile(row.address, access_token);
 
       await client
@@ -360,7 +355,7 @@ export async function disconnect(
 
   const { data: row } = await client
     .from("organizations_addresses")
-    .select("extra")
+    .select("extra, decrypted_vault")
     .eq("organization_id", organization_id)
     .eq("service", "tiktok")
     .eq("address", open_id)
@@ -368,16 +363,17 @@ export async function disconnect(
     .throwOnError();
 
   const current = (row.extra ?? {}) as TikTokOrganizationAddressExtra;
+  const vault = (row.decrypted_vault ?? {}) as OrganizationAddressVault;
 
-  if (current.access_token) {
+  if (vault.access_token) {
     try {
       // Revoking takes a live access token; a lapsed one is renewed just for
       // it.
       const lapsed = !current.token_expires_at ||
         Date.parse(current.token_expires_at) <= Date.now();
-      const token = lapsed && current.refresh_token
-        ? (await refreshToken(current.refresh_token)).access_token
-        : current.access_token;
+      const token = lapsed && vault.refresh_token
+        ? (await refreshToken(vault.refresh_token)).access_token
+        : vault.access_token;
 
       await revokeToken(token);
     } catch (error) {
@@ -389,15 +385,9 @@ export async function disconnect(
     }
   }
 
-  // merge_update keeps the untouched extra keys.
-  const extra: TikTokOrganizationAddressExtra = {
-    access_token: null,
-    refresh_token: null,
-  };
-
   const { data } = await client
     .from("organizations_addresses")
-    .update({ status: "disconnected", extra })
+    .update({ status: "disconnected", vault: null })
     .eq("organization_id", organization_id)
     .eq("service", "tiktok")
     .eq("address", open_id)

@@ -17,7 +17,10 @@ import type {
   ConversationExtra,
   HumanAgentExtra,
   OrganizationAddressExtra,
+  OrganizationAddressVault,
   OrganizationExtra,
+  VaultKeys,
+  VaultWrite,
 } from "./extra_types.ts";
 
 export type { Json, Tables };
@@ -43,12 +46,17 @@ export type Database = MergeDeep<
         organizations_addresses: {
           Row: {
             extra: OrganizationAddressExtra | null;
+            vault: VaultKeys<OrganizationAddressVault> | null;
+            // Only when selected: `select("*, decrypted_vault")`.
+            decrypted_vault: OrganizationAddressVault | null;
           };
           Insert: {
             extra?: OrganizationAddressExtra;
+            vault?: VaultWrite<OrganizationAddressVault> | null;
           };
           Update: {
             extra?: OrganizationAddressExtra;
+            vault?: VaultWrite<OrganizationAddressVault> | null;
           };
         };
         conversations: {

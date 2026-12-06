@@ -7,8 +7,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "./logger.ts";
 import { retrying } from "./media.ts";
+import type { Json } from "./db_types.ts";
 import type {
   OrganizationAddressIssue,
+  OrganizationAddressVault,
   TikTokOrganizationAddressExtra,
 } from "./types/extra_types.ts";
 
@@ -275,11 +277,11 @@ export async function getProfile(
   });
 }
 
-/** The token half of the address extra, as a fresh token sets it. */
-export function tokenExtra(
+/** An account's token keys, in extra and in the vault, as a fresh token sets them. */
+export function tokenFields(
   token: TikTokToken,
-  previous_refresh_token?: string | null,
-): TikTokOrganizationAddressExtra {
+  previous_refresh_token?: string,
+): { extra: TikTokOrganizationAddressExtra; vault: OrganizationAddressVault } {
   const now = Date.now();
   const scopes = Array.isArray(token.scope)
     ? token.scope.map(String)
@@ -288,18 +290,30 @@ export function tokenExtra(
     : undefined;
 
   return {
-    access_token: token.access_token,
-    refresh_token: token.refresh_token || previous_refresh_token,
-    token_expires_at: new Date(now + token.expires_in * 1000).toISOString(),
-    ...(token.refresh_token_expires_in && {
-      refresh_token_expires_at: new Date(
-        now + token.refresh_token_expires_in * 1000,
-      ).toISOString(),
-    }),
-    token_refreshed_at: new Date(now).toISOString(),
-    ...(scopes && { scopes }),
+    extra: {
+      token_expires_at: new Date(now + token.expires_in * 1000).toISOString(),
+      ...(token.refresh_token_expires_in && {
+        refresh_token_expires_at: new Date(
+          now + token.refresh_token_expires_in * 1000,
+        ).toISOString(),
+      }),
+      token_refreshed_at: new Date(now).toISOString(),
+      ...(scopes && { scopes }),
+    },
+    vault: {
+      access_token: token.access_token,
+      refresh_token: token.refresh_token || previous_refresh_token,
+    },
   };
 }
+
+/** An account as ensureFreshToken reads it: selected with its decrypted_vault. */
+export type TikTokAccount = {
+  organization_id: string;
+  address: string;
+  extra: Json | null;
+  decrypted_vault: OrganizationAddressVault | null;
+};
 
 /**
  * Flags a connected account whose authorization died — the refresh token
@@ -336,12 +350,11 @@ export async function flagExpiredToken(
  */
 export async function ensureFreshToken(
   client: SupabaseClient,
-  organization_id: string,
-  address: string,
-  extra: TikTokOrganizationAddressExtra,
+  { organization_id, address, extra, decrypted_vault }: TikTokAccount,
   thresholdMs = 60 * 1000,
 ): Promise<string> {
-  const { access_token, refresh_token, token_expires_at } = extra;
+  const { token_expires_at } = (extra ?? {}) as TikTokOrganizationAddressExtra;
+  const { access_token, refresh_token } = decrypted_vault ?? {};
 
   if (!access_token || !refresh_token) {
     // Not TikTok's answer: nothing to send it with until someone reconnects.
@@ -355,11 +368,11 @@ export async function ensureFreshToken(
   try {
     const token = await refreshToken(refresh_token);
 
-    // merge_update keeps the untouched extra keys. A token that refreshes is
-    // alive.
+    // extra and vault merge: the untouched keys stay. A token that refreshes
+    // is alive.
     await client
       .from("organizations_addresses")
-      .update({ extra: tokenExtra(token, refresh_token), issue: null })
+      .update({ ...tokenFields(token, refresh_token), issue: null })
       .eq("organization_id", organization_id)
       .eq("service", "tiktok")
       .eq("address", address)

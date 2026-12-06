@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createUnsecureClient, isServiceRole } from "../_shared/supabase.ts";
 import * as log from "../_shared/logger.ts";
 import { signatureHeaders, signingKeys } from "./signature.ts";
+import { withCredentials } from "./credentials.ts";
 
 /**
  * Webhook deliverer.
@@ -15,6 +16,9 @@ import { signatureHeaders, signingKeys } from "./signature.ts";
  *
  * Once the endpoint asks to wait (429, 503), is gone (410) or doesn't answer,
  * the rest of its batch is not tried: they go back to wait, uncounted.
+ *
+ * An account's credentials go out in its `data.extra`, where integrators have
+ * always taken them from (see withCredentials).
  */
 
 const TIMEOUT_MS = 10_000;
@@ -31,7 +35,7 @@ type Result = {
   retry_after?: number;
 };
 
-type Delivery = {
+export type Delivery = {
   id: string;
   webhook_id: string;
   event_id: string;
@@ -199,7 +203,10 @@ async function deliver(claimedAt: string): Promise<void> {
 
   if (!deliveries?.length) return;
 
-  const batches = Map.groupBy(deliveries, (d) => d.webhook_id);
+  const batches = Map.groupBy(
+    await withCredentials(client, deliveries),
+    (d) => d.webhook_id,
+  );
 
   const { data: webhooks } = await client
     .from("webhooks")

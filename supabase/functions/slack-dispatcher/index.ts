@@ -37,6 +37,7 @@ import {
   SlackError,
 } from "../_shared/slack.ts";
 import { shortcodeFromEmoji } from "../_shared/emoji.ts";
+import type { OrganizationAddressVault } from "../_shared/types/extra_types.ts";
 
 /**
  * Transient Slack errors worth retrying (the retry cron re-fires pending
@@ -67,7 +68,7 @@ async function getConnection(
   if (message.agent_id) {
     const { data } = await client
       .from("organizations_addresses")
-      .select("address, status, extra")
+      .select("address, status, extra, decrypted_vault")
       .eq("organization_id", message.organization_id)
       .eq("service", "slack")
       .eq("agent_id", message.agent_id)
@@ -75,7 +76,10 @@ async function getConnection(
       .maybeSingle()
       .throwOnError();
 
-    if (data && data.status === "connected" && data.extra?.access_token) {
+    if (
+      data && data.status === "connected" &&
+      (data.decrypted_vault as OrganizationAddressVault | null)?.access_token
+    ) {
       return { connection: data as SlackConnection, asBot: false };
     }
   }
@@ -84,14 +88,17 @@ async function getConnection(
   // access_token once a bot install granted one.
   const { data: anchor } = await client
     .from("organizations_addresses")
-    .select("address, status, extra")
+    .select("address, status, extra, decrypted_vault")
     .eq("organization_id", message.organization_id)
     .eq("service", "slack")
     .eq("address", message.organization_address!)
     .maybeSingle()
     .throwOnError();
 
-  if (anchor && anchor.status === "connected" && anchor.extra?.access_token) {
+  if (
+    anchor && anchor.status === "connected" &&
+    (anchor.decrypted_vault as OrganizationAddressVault | null)?.access_token
+  ) {
     return { connection: anchor as SlackConnection, asBot: true };
   }
 

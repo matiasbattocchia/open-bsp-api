@@ -59,7 +59,7 @@ async function buildOrgAddressMap(
 ): Promise<Map<string, OrganizationAddressRow>> {
   const { data } = await client
     .from("organizations_addresses")
-    .select()
+    .select("*, decrypted_vault")
     .in("address", addresses)
     .eq("status", "connected")
     .eq("service", "whatsapp")
@@ -1390,7 +1390,8 @@ async function processMessage(request: Request): Promise<Response> {
       try {
         return await downloadMediaItem({
           organization_id: orgAddress.organization_id,
-          access_token: orgAddress.extra?.access_token || DEFAULT_ACCESS_TOKEN,
+          access_token: orgAddress.decrypted_vault?.access_token ||
+            DEFAULT_ACCESS_TOKEN,
           message,
           client,
         });

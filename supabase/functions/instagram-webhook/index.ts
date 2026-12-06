@@ -72,7 +72,7 @@ async function buildOrgAddressMap(
 
   const { data } = await client
     .from("organizations_addresses")
-    .select()
+    .select("*, decrypted_vault")
     .in("address", addresses)
     .eq("status", "connected")
     .eq("service", "instagram")
@@ -831,7 +831,7 @@ async function commentsToMessages(
             client,
             posts,
             comment.media.id,
-            account.extra?.access_token ?? undefined,
+            account.decrypted_vault?.access_token,
           )),
       );
     }
@@ -909,7 +909,7 @@ async function linkStoryReplies(
           client,
           posts,
           storyId,
-          account.extra?.access_token ?? undefined,
+          account.decrypted_vault?.access_token,
           { kind: "story", cover: storyUrl },
         ));
     } catch (error) {
@@ -1104,7 +1104,7 @@ async function processMessage(request: Request): Promise<Response> {
     fetchTasks.map(async (c) => {
       const { profile, tokenDead } = await fetchProfile(
         c.igsid,
-        c.orgAddress.extra?.access_token ?? "",
+        c.orgAddress.decrypted_vault?.access_token ?? "",
       );
       const picture = await storePicture(
         client,

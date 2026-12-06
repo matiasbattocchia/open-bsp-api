@@ -473,7 +473,9 @@ Deno.serve(async (req) => {
 
   const { data: account } = await client
     .from("organizations_addresses")
-    .select("extra->>access_token, extra->>waba_id, issue")
+    .select(
+      "access_token:decrypted_vault->>access_token, extra->>waba_id, issue",
+    )
     .eq("organization_id", message.organization_id)
     .eq("address", message.organization_address)
     .single()

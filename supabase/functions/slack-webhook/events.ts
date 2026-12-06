@@ -152,12 +152,12 @@ async function linkedAgent(
 async function anyWorkspaceToken(ctx: Ctx): Promise<string | null> {
   const { data } = await ctx.client
     .from("organizations_addresses")
-    .select("address, extra")
+    .select("address, extra, decrypted_vault")
     .eq("organization_id", ctx.organization_id)
     .eq("service", "slack")
     .eq("status", "connected")
     .or(`address.eq.${ctx.team},address.like.${ctx.team}:%`)
-    .not("extra->>access_token", "is", null)
+    .not("vault->>access_token", "is", null)
     .throwOnError();
 
   for (const connection of (data ?? []) as SlackConnection[]) {
@@ -935,7 +935,7 @@ async function onTokensRevoked(
       .update({
         status: "disconnected",
         issue: { reason: "removed" } satisfies OrganizationAddressIssue,
-        extra: { access_token: null, refresh_token: null },
+        vault: null,
       })
       .eq("organization_id", ctx.organization_id)
       .eq("service", "slack")
@@ -964,7 +964,7 @@ async function onAppUninstalled(ctx: Ctx): Promise<void> {
   // this to personal rows would leave the bot token behind after uninstall.
   await ctx.client
     .from("organizations_addresses")
-    .update({ extra: { access_token: null, refresh_token: null } })
+    .update({ vault: null })
     .eq("organization_id", ctx.organization_id)
     .eq("service", "slack")
     .or(`address.eq.${ctx.team},address.like.${ctx.team}:%`)

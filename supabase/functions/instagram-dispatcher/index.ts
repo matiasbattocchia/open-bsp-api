@@ -336,7 +336,7 @@ Deno.serve(async (req) => {
 
   const { data: account } = await client
     .from("organizations_addresses")
-    .select("extra->>access_token")
+    .select("access_token:decrypted_vault->>access_token")
     .eq("organization_id", message.organization_id)
     .eq("address", message.organization_address)
     .single()

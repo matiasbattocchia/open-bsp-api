@@ -419,13 +419,13 @@ export async function performEmbeddedSignup(
         waba_id: payload.waba_id,
         business_id: payload.business_id,
         flow_type: payload.flow_type,
-        access_token: business_access_token,
         phone_number: normalizePhoneNumber(phone_number.display_phone_number),
         verified_name: phone_number.verified_name,
         callback_url: payload.callback_url || null,
         verify_token: payload.verify_token || null,
         onboarding_token_id: payload.onboarding_token_id ?? null,
       },
+      vault: { access_token: business_access_token },
     })
     .select()
     .single();
@@ -594,7 +594,7 @@ export async function deleteSignup(
 
   const { data: organization_address } = await client
     .from("organizations_addresses")
-    .select()
+    .select("*, decrypted_vault")
     .eq("organization_id", organization_id)
     .eq("address", phone_number_id)
     .single()
@@ -611,13 +611,16 @@ export async function deleteSignup(
     });
   }
 
-  await deregisterPhoneNumber(extra.access_token || "", phone_number_id);
+  await deregisterPhoneNumber(
+    organization_address.decrypted_vault?.access_token || "",
+    phone_number_id,
+  );
 
+  // A deregistered number connects again by signing up, with a fresh token:
+  // the one held goes.
   const { data } = await client
     .from("organizations_addresses")
-    .update({
-      status: "disconnected",
-    })
+    .update({ status: "disconnected", vault: null })
     .eq("organization_id", organization_id)
     .eq("address", phone_number_id)
     .select()

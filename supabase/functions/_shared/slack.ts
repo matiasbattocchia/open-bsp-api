@@ -25,7 +25,10 @@ import type {
   UsersListResponse,
 } from "@slack/web-api";
 import * as log from "../_shared/logger.ts";
-import type { OrganizationAddressIssue } from "./types/extra_types.ts";
+import type {
+  OrganizationAddressIssue,
+  OrganizationAddressVault,
+} from "./types/extra_types.ts";
 
 const CLIENT_ID = Deno.env.get("SLACK_CLIENT_ID") ?? "";
 const CLIENT_SECRET = Deno.env.get("SLACK_CLIENT_SECRET") ?? "";
@@ -330,22 +333,21 @@ export const DEAD_TOKEN_ERRORS = new Set([
   "invalid_refresh_token",
 ]);
 
-/** A member's personal connection row (address `T…:U…`), extra subset. */
+/**
+ * A connection row (a member's `T…:U…`, or the workspace anchor), selected
+ * as `address, extra, decrypted_vault`.
+ */
 export type SlackConnection = {
   address: string;
-  extra: {
-    access_token?: string | null;
-    refresh_token?: string | null;
-    expires_at?: string | null;
-  };
+  extra: { expires_at?: string | null };
+  decrypted_vault: OrganizationAddressVault | null;
 };
 
 /**
  * Flips a connection (a member's, or the workspace anchor) to disconnected
  * and clears its secrets so the UI prompts a reconnect, its issue saying the
- * token died — same semantics as the tokens_revoked webhook. merge_update
- * keeps the untouched extra keys. Only a connected row: one a member
- * disconnected is theirs.
+ * token died — same semantics as the tokens_revoked webhook. Only a connected
+ * row: one a member disconnected is theirs.
  */
 export async function disconnectConnection(
   client: SupabaseClient,
@@ -357,7 +359,7 @@ export async function disconnectConnection(
     .update({
       status: "disconnected",
       issue: { reason: "expired" } satisfies OrganizationAddressIssue,
-      extra: { access_token: null, refresh_token: null },
+      vault: null,
     })
     .eq("organization_id", organization_id)
     .eq("service", "slack")
@@ -380,7 +382,8 @@ export async function ensureFreshToken(
   connection: SlackConnection,
   thresholdMs = 60 * 1000,
 ): Promise<string> {
-  const { access_token, refresh_token, expires_at } = connection.extra;
+  const { access_token, refresh_token } = connection.decrypted_vault ?? {};
+  const { expires_at } = connection.extra;
 
   // No refresh_token = rotation off, the token never expires. With one, an
   // absent expires_at is anomalous — treat it as expiring (refresh now).
@@ -399,13 +402,15 @@ export async function ensureFreshToken(
       });
     }
 
-    // merge_update keeps the untouched extra keys.
+    // Both merge: the untouched keys stay.
     await client
       .from("organizations_addresses")
       .update({
-        extra: {
+        vault: {
           access_token: authed.access_token,
           refresh_token: authed.refresh_token ?? refresh_token,
+        } satisfies OrganizationAddressVault,
+        extra: {
           expires_at: authed.expires_in
             ? new Date(Date.now() + authed.expires_in * 1000).toISOString()
             : undefined,

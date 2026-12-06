@@ -118,7 +118,7 @@ async function accountOf(
 ): Promise<Account> {
   const { data } = await client
     .from("organizations_addresses")
-    .select("access_token:extra->>access_token")
+    .select("access_token:decrypted_vault->>access_token")
     .eq("organization_id", organization_id)
     .eq("service", "instagram")
     .eq("address", address)

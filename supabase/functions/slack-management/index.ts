@@ -38,6 +38,7 @@ import {
   SlackError,
 } from "../_shared/slack.ts";
 import { syncBotConnection, syncConnection } from "./sync.ts";
+import type { OrganizationAddressVault } from "../_shared/types/extra_types.ts";
 
 // authorize-url only composes the public OAuth URL (client_id + scopes);
 // refresh-tokens authenticates with the service-role key (cron).
@@ -150,7 +151,7 @@ async function getOwnAgent(
 async function getOwnConnection(agent_id: string, organization_id: string) {
   const { data, error } = await createUnsecureClient()
     .from("organizations_addresses")
-    .select()
+    .select("*, decrypted_vault")
     .eq("organization_id", organization_id)
     .eq("service", "slack")
     .eq("agent_id", agent_id)
@@ -253,7 +254,7 @@ app.post("/slack-management/connect", async (c) => {
   // intra-org service, so ownerless does NOT mean org-wide: visibility is
   // membership-based per is_conversation_visible. The bot token lives here
   // because a bot is workspace-wide and singular, unlike the per-member user
-  // tokens below. set_extra merges, so a user-only reconnect leaves an
+  // tokens below. extra and vault merge, so a user-only reconnect leaves an
   // existing bot token intact and vice versa.
   await client
     .from("organizations_addresses")
@@ -267,19 +268,23 @@ app.post("/slack-management/connect", async (c) => {
         enterprise_id: access.enterprise?.id,
         ...(bot_token
           ? {
-            access_token: bot_token,
             bot_user_id: access.bot_user_id,
             bot_scopes: access.scope,
-            // Bot tokens rotate too when rotation is enabled; store the
-            // refresh side so ensureFreshToken can renew the anchor exactly
-            // as it does a member's personal row.
-            refresh_token: access.refresh_token,
             expires_at: access.expires_in
               ? new Date(Date.now() + access.expires_in * 1000).toISOString()
               : undefined,
           }
           : {}),
       },
+      // Bot tokens rotate too when rotation is enabled; the refresh side is
+      // kept so ensureFreshToken renews the anchor exactly as it does a
+      // member's personal row.
+      ...(bot_token && {
+        vault: {
+          access_token: bot_token,
+          refresh_token: access.refresh_token,
+        } satisfies OrganizationAddressVault,
+      }),
     })
     .throwOnError();
 
@@ -325,11 +330,13 @@ app.post("/slack-management/connect", async (c) => {
       address,
       agent_id: agent.id,
       status: "connected",
+      vault: {
+        access_token: user_token,
+        refresh_token: authed.refresh_token,
+      } satisfies OrganizationAddressVault,
       extra: {
         team_id: team.id,
         slack_user_id: authed.id,
-        access_token: user_token,
-        refresh_token: authed.refresh_token,
         expires_at: authed.expires_in
           ? new Date(Date.now() + authed.expires_in * 1000).toISOString()
           : undefined,
@@ -400,14 +407,14 @@ app.post("/slack-management/sync", async (c) => {
   const extra = connection.extra as {
     team_id: string;
     slack_user_id: string;
-    access_token: string;
   };
+  const vault = connection.decrypted_vault as OrganizationAddressVault;
 
   const summary = await syncConnection(createUnsecureClient(), {
     organization_id,
     agent_id: agent.id,
     team_id: extra.team_id,
-    token: extra.access_token,
+    token: vault.access_token!,
     slack_user_id: extra.slack_user_id,
   });
 
@@ -426,25 +433,20 @@ app.delete("/slack-management/connect", async (c) => {
   const agent = await getOwnAgent(c, organization_id!);
   const connection = await getOwnConnection(agent.id, organization_id!);
 
-  const extra = connection.extra as { access_token?: string };
+  const vault = connection.decrypted_vault as OrganizationAddressVault | null;
 
-  if (extra.access_token) {
+  if (vault?.access_token) {
     try {
-      await slackApi("auth.revoke", extra.access_token);
+      await slackApi("auth.revoke", vault.access_token);
     } catch (error) {
       // Already revoked/expired tokens are fine — proceed with local cleanup.
       log.warn("Slack auth.revoke failed", error);
     }
   }
 
-  // merge_update merges extra, so nulling the token keys clears them without
-  // touching team_id/slack_user_id.
   await createUnsecureClient()
     .from("organizations_addresses")
-    .update({
-      status: "disconnected",
-      extra: { access_token: null, refresh_token: null },
-    })
+    .update({ status: "disconnected", vault: null })
     .eq("organization_id", organization_id!)
     .eq("service", "slack")
     .eq("address", connection.address)
@@ -464,10 +466,10 @@ app.post("/slack-management/refresh-tokens", async (c) => {
 
   const { data: connections } = await client
     .from("organizations_addresses")
-    .select()
+    .select("*, decrypted_vault")
     .eq("service", "slack")
     .eq("status", "connected")
-    .not("extra->>refresh_token", "is", null)
+    .not("vault->>refresh_token", "is", null)
     .throwOnError();
 
   const summary = { refreshed: 0, failed: 0, skipped: 0 };

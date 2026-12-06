@@ -142,7 +142,8 @@ developer setup needed). On success:
 
 - the onboarding token flips to `used`;
 - a row appears in `organizations_addresses` (`status = connected`) whose
-  `extra` holds `waba_id`, `phone_number`, and the **`access_token`**;
+  `extra` holds `waba_id` and `phone_number`, and whose vault holds the
+  **`access_token`**, encrypted (read it as `decrypted_vault`, below);
 - if you set a `callback_url`, that WABA's message webhooks are pointed at it.
 
 You learn about it via your `organizations_addresses` webhook (step 4) or by
@@ -155,7 +156,7 @@ Meta** — Meta sends message traffic there, and its payloads carry only the
 `phone_number_id`, **never credentials**. The `waba_id` / `access_token` /
 `phone_number` your app needs to call the Cloud API arrive on the **OpenBSP
 plane**: the `organizations_addresses` webhook (step 4). Its payload is the full
-row:
+row, the token put in its `extra` as the delivery goes out:
 
 ```jsonc
 {
@@ -198,16 +199,19 @@ from OpenBSP via the `organizations_addresses` / `logs` channels. OpenBSP does
   `organization_address` (the `phone_number_id`), `conversation_address`, and a
   `content` object. See [MIGRATING_FROM_TWILIO.md](MIGRATING_FROM_TWILIO.md) for
   the message shapes.
-- **Directly to Meta** (fully autonomous): read `extra.access_token` from
-  `organizations_addresses` and call the WhatsApp Cloud API yourself.
+- **Directly to Meta** (fully autonomous): take the token from the webhook, or
+  read it with your owner API key,
+  `GET /rest/v1/organizations_addresses?address=eq.<phone_number_id>&select=token:decrypted_vault->>access_token`,
+  and call the WhatsApp Cloud API yourself.
 
 ## 8. (Optional) Poll instead of webhooks
 
 If you'd rather pull than receive pushes:
 
 ```bash
-# Has the account connected yet?
-curl 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/organizations_addresses?service=eq.whatsapp&status=eq.connected&select=address,extra,updated_at' \
+# Has the account connected yet? decrypted_vault holds its token (owner API
+# keys only: a member's key reads null).
+curl 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/organizations_addresses?service=eq.whatsapp&status=eq.connected&select=address,extra,decrypted_vault,updated_at' \
   -H 'apikey: <PUBLISHABLE_KEY>' -H 'api-key: <OPENBSP_API_KEY>'
 
 # Any onboarding/Meta errors?

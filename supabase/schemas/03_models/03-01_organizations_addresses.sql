@@ -10,6 +10,11 @@ create table public.organizations_addresses (
   -- in 03-04_agents.sql because agents is created after this table.
   agent_id uuid,
   extra jsonb,
+  -- The account's credentials (access_token, refresh_token), kept in the
+  -- vault: written like extra, read as `true` per key. Their values are read
+  -- through decrypted_vault (04-08). See store_vault.
+  vault jsonb,
+  vault_id uuid,
   status text default 'connected'::text not null,
   -- What the service broke, when it was the service and not a member: the UI
   -- warns, and whoever can reconnect the account gets an email. null while
@@ -85,6 +90,26 @@ when (
   new.extra is not null
 )
 execute function public.merge_update('extra');
+
+create trigger set_tokens
+before insert or update
+on public.organizations_addresses
+for each row
+execute function public.copy_tokens_to_vault();
+
+-- After set_extra and set_tokens, which fire before it by name.
+create trigger set_vault
+before insert or update
+on public.organizations_addresses
+for each row
+execute function public.store_vault();
+
+create trigger delete_vault
+after delete
+on public.organizations_addresses
+for each row
+when (old.vault_id is not null)
+execute function public.store_vault();
 
 -- An account connected again has nothing left to warn about, whichever path
 -- brought it back.

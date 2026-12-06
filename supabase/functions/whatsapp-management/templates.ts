@@ -23,7 +23,9 @@ async function getBusinessCredentials(
 ): Promise<{ waba_id: string; access_token: string }> {
   const { data, error } = await client
     .from("organizations_addresses")
-    .select("status, issue, extra->>waba_id, extra->>access_token")
+    .select(
+      "status, issue, extra->>waba_id, access_token:decrypted_vault->>access_token",
+    )
     .eq("organization_id", organization_id)
     .eq("address", organization_address)
     .single();

@@ -12,7 +12,6 @@ import {
   type TikTokCommentEvent,
   type TikTokContactAddressExtra,
   type TikTokDirectMessage,
-  type TikTokOrganizationAddressExtra,
   type TikTokWebhookParticipant,
   type TikTokWebhookPayload,
 } from "../_shared/supabase.ts";
@@ -124,7 +123,7 @@ async function findAccount(
 ): Promise<OrganizationAddressRow | undefined> {
   const { data: account } = await client
     .from("organizations_addresses")
-    .select()
+    .select("*, decrypted_vault")
     .eq("service", "tiktok")
     .eq("address", payload.user_openid ?? "")
     .eq("status", "connected")
@@ -521,12 +520,7 @@ async function contactRow(
     update.name_fetched_at = new Date().toISOString();
 
     try {
-      const access_token = await ensureFreshToken(
-        client,
-        account.organization_id,
-        account.address,
-        account.extra as TikTokOrganizationAddressExtra,
-      );
+      const access_token = await ensureFreshToken(client, account);
       const participants = await listParticipants(
         account.address,
         event.message.conversation_id!,
@@ -592,12 +586,7 @@ async function downloadMediaItem(
     let file: Blob;
 
     if (item) {
-      const access_token = await ensureFreshToken(
-        client,
-        event.account.organization_id,
-        event.account.address,
-        event.account.extra as TikTokOrganizationAddressExtra,
-      );
+      const access_token = await ensureFreshToken(client, event.account);
 
       file = await downloadMedia(access_token, {
         business_id: event.account.address,
@@ -757,12 +746,7 @@ async function linkShares(
     try {
       const posts = postAccount(account);
       await ensurePublication(client, posts, video_id, async () => {
-        const access_token = await ensureFreshToken(
-          client,
-          account.organization_id,
-          account.address,
-          account.extra as TikTokOrganizationAddressExtra,
-        );
+        const access_token = await ensureFreshToken(client, account);
         const video = await getVideo(account.address, video_id, access_token);
         return await describeVideo(client, posts, video_id, video);
       });
@@ -794,12 +778,7 @@ async function readComment(
   video_id: string,
 ): Promise<{ comment?: TikTokComment; video?: TikTokVideo }> {
   try {
-    const access_token = await ensureFreshToken(
-      client,
-      account.organization_id,
-      account.address,
-      account.extra as TikTokOrganizationAddressExtra,
-    );
+    const access_token = await ensureFreshToken(client, account);
 
     const [comment, video] = await Promise.all([
       getComment(account.address, video_id, comment_id, access_token),

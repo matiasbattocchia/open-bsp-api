@@ -268,7 +268,7 @@ Deno.serve(async (req) => {
 
   const { data: account } = await client
     .from("organizations_addresses")
-    .select("extra")
+    .select("organization_id, address, extra, decrypted_vault")
     .eq("organization_id", message.organization_id)
     .eq("service", "tiktok")
     .eq("address", message.organization_address)
@@ -290,16 +290,13 @@ Deno.serve(async (req) => {
         case "reel":
         case "story": {
           const extra = account.extra as TikTokOrganizationAddressExtra;
-          const access_token = await ensureFreshToken(
-            client,
-            message.organization_id,
-            business_id,
-            extra,
-          ).catch((error) => {
-            throw error instanceof TikTokError
-              ? error
-              : new UnsendableError(error.message);
-          });
+          const access_token = await ensureFreshToken(client, account).catch(
+            (error) => {
+              throw error instanceof TikTokError
+                ? error
+                : new UnsendableError(error.message);
+            },
+          );
 
           await publishPost({
             client,
@@ -331,16 +328,13 @@ Deno.serve(async (req) => {
         );
       }
 
-      const access_token = await ensureFreshToken(
-        client,
-        message.organization_id,
-        business_id,
-        account.extra as TikTokOrganizationAddressExtra,
-      ).catch((error) => {
-        throw error instanceof TikTokError
-          ? error
-          : new UnsendableError(error.message);
-      });
+      const access_token = await ensureFreshToken(client, account).catch(
+        (error) => {
+          throw error instanceof TikTokError
+            ? error
+            : new UnsendableError(error.message);
+        },
+      );
 
       if (content.kind === "comment") {
         // Posted once TikTok answers with its id; no later status follows.
@@ -446,12 +440,7 @@ Deno.serve(async (req) => {
 
   if (!readReceipt || !conversation_id) return new Response();
 
-  const access_token = await ensureFreshToken(
-    client,
-    message.organization_id,
-    business_id,
-    account.extra as TikTokOrganizationAddressExtra,
-  );
+  const access_token = await ensureFreshToken(client, account);
 
   try {
     await sendMessage(business_id, conversation_id, access_token, {

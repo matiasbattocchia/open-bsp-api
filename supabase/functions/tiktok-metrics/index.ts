@@ -4,7 +4,6 @@ import {
   createUnsecureClient,
   type Database,
   isServiceRole,
-  type TikTokOrganizationAddressExtra,
 } from "../_shared/supabase.ts";
 import {
   ensureFreshToken,
@@ -149,19 +148,14 @@ async function ask<T>(
 ): Promise<T> {
   const { data } = await client
     .from("organizations_addresses")
-    .select("extra")
+    .select("organization_id, address, extra, decrypted_vault")
     .eq("organization_id", organization_id)
     .eq("service", "tiktok")
     .eq("address", address)
     .single()
     .throwOnError();
 
-  const access_token = await ensureFreshToken(
-    client,
-    organization_id,
-    address,
-    data.extra as TikTokOrganizationAddressExtra,
-  );
+  const access_token = await ensureFreshToken(client, data);
 
   return await tiktokApi<T>(path, {
     access_token,

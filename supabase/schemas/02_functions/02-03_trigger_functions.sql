@@ -36,8 +36,9 @@ $$;
 
 -- An account is connected in one organization at a time: the latest to
 -- connect it, which has the account in hand at the service. The organization
--- it leaves keeps its conversations, and its row says why the account is gone.
--- Definer, since the one connecting is not a member there.
+-- it leaves keeps its conversations, and its row says why the account is gone;
+-- the credentials go with the account. Definer, since the one connecting is
+-- not a member there.
 create function public.move_account() returns trigger
 language plpgsql
 security definer
@@ -49,7 +50,7 @@ begin
   end if;
 
   update public.organizations_addresses
-  set status = 'disconnected', issue = '{"reason": "moved"}'
+  set status = 'disconnected', issue = '{"reason": "moved"}', vault = null
   where service = new.service
     and address = new.address
     and organization_id <> new.organization_id
@@ -825,7 +826,9 @@ begin
     and w.tables @> array[tg_table_name::public.webhook_table]
     and lower(tg_op)::public.webhook_operation = any (w.operations)
     and w.paused_at is null
-  cross join lateral (select to_jsonb(n) as data) r
+  -- A row's vault_id is the database's own; deliveries add an account's
+  -- credentials when they go out (webhook-deliverer).
+  cross join lateral (select to_jsonb(n) - 'vault_id' as data) r
   on conflict (webhook_id, entity, row_key) where given_up_at is null
   do update set
     data = excluded.data,
