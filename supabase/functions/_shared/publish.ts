@@ -7,14 +7,13 @@ import * as log from "./logger.ts";
  * Publishing a post, the part every service's dispatcher shares.
  *
  * A post goes out in one run: upload it, wait while the platform processes
- * it, publish it, record the post's id. The wait can last minutes (a video),
- * longer than the retry sweep waits to re-dispatch a pending row, so the run
- * marks the row while it works (`status.publishing`, when it started) and the
- * sweep skips a row marked in the last 10 minutes (its migration,
- * dispatch_cron_publishing_hold). Past that, the run died: the sweep
- * re-dispatches it, and the next run resumes from the upload the first one
- * saved (`status.container`) rather than uploading again, which would publish
- * the post twice.
+ * it, publish it, record the post's id. The wait can last minutes (a video):
+ * the run marks the row while it works (`status.publishing`, when it
+ * started), and its batch is its own until the run ends (dispatch_queue's
+ * lease). A run that ends with the post still processing, or dies, leaves the
+ * row armed: the queue tries it again, and that run resumes from the upload
+ * the first one saved (`status.container`) rather than uploading again, which
+ * would publish the post twice.
  */
 
 type Row = {
@@ -99,7 +98,7 @@ export async function saveChildren(
 /**
  * Clears the run's mark: on an error (which the caller then records), or when
  * the platform is still processing the post at the end of the run — the
- * sweep's next pass resumes it.
+ * queue's next try resumes it.
  */
 export async function releasePost(
   client: SupabaseClient,

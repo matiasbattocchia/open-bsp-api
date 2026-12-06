@@ -1,14 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
+import { serveDispatcher, type Verdict } from "../_shared/dispatch_queue.ts";
 import {
-  createUnsecureClient,
   type Database,
   type IncomingStatus,
-  isServiceRole,
   type MessageRow,
   type OutgoingMessage,
   type TikTokOrganizationAddressExtra,
-  type WebhookPayload,
 } from "../_shared/supabase.ts";
 import { downloadFromStorage, fetchMedia } from "../_shared/media.ts";
 import {
@@ -20,6 +18,7 @@ import {
   ensureFreshToken,
   flagExpiredToken,
   isDeadToken,
+  isRateLimited,
   isTransient,
   replyToComment,
   sendMessage,
@@ -244,18 +243,13 @@ async function namesComment(
   return !!data?.length;
 }
 
-Deno.serve(async (req) => {
-  if (!isServiceRole(req.headers.get("Authorization"))) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  const client = createUnsecureClient();
-
-  const message = ((await req.json()) as WebhookPayload<MessageRow>).record!;
-
+async function dispatch(
+  client: Client,
+  message: MessageRow,
+): Promise<void> {
   log.info(`Dispatching message ${message.id}`, message);
 
-  if (await refuseDisconnected(client, message)) return new Response();
+  if (await refuseDisconnected(client, message)) return;
 
   // TikTok sends to a conversation, not to a person: the webhook keeps its id
   // on the conversation.
@@ -307,7 +301,7 @@ Deno.serve(async (req) => {
             username: extra.username,
           });
 
-          return new Response();
+          return;
         }
       }
 
@@ -351,7 +345,7 @@ Deno.serve(async (req) => {
           status: { sent: new Date().toISOString() },
         });
 
-        return new Response();
+        return;
       }
 
       const sends = await toSends({
@@ -396,7 +390,7 @@ Deno.serve(async (req) => {
           .eq("id", message.id)
           .throwOnError();
 
-        // Rethrow so the function returns 500 and the cron retries.
+        // Rethrow: the dispatch queue tries it again.
         throw error;
       }
 
@@ -426,7 +420,7 @@ Deno.serve(async (req) => {
         .throwOnError();
     }
 
-    return new Response();
+    return;
   }
 
   // A contact's row: the only status that dispatches back is our read. A
@@ -438,7 +432,7 @@ Deno.serve(async (req) => {
 
   log.info(`read receipt: ${readReceipt}`);
 
-  if (!readReceipt || !conversation_id) return new Response();
+  if (!readReceipt || !conversation_id) return;
 
   const access_token = await ensureFreshToken(client, account);
 
@@ -454,6 +448,11 @@ Deno.serve(async (req) => {
 
     throw error;
   }
+}
 
-  return new Response();
-});
+/** TikTok's rate limit, in an error a send threw, stops the account's batch. */
+function judge(error: unknown): Verdict | undefined {
+  return isRateLimited(error) ? { stop: true } : undefined;
+}
+
+serveDispatcher({ dispatch, judge });

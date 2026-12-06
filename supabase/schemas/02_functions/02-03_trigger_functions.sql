@@ -267,7 +267,7 @@ begin
   -- message (a phone/BSUID, a Slack workspace member — ties to
   -- contacts_addresses), or null when the account itself spoke. Deliverable
   -- vs record-only is decided by status.pending + content.internal, not by
-  -- authorship (see the dispatch trigger).
+  -- authorship (see queue_dispatches).
   -- conversation_address is the peer the conversation is with.
 
   -- Internal rows (tool traces, agent errors) are record-only and are born
@@ -276,9 +276,9 @@ begin
   -- carrying it is also how history-synced rows pass through without waking
   -- any automation.
 
-  -- created_at is when the row arrived here, never the writer's word: the
-  -- dispatch sweep tells a scheduled row (timestamp after created_at, which
-  -- the dispatch trigger left for later) from one the trigger already sent.
+  -- created_at is when the row arrived here, never the writer's word: API
+  -- clients poll new rows by it, and a scheduled row's timestamp is ahead of
+  -- it.
   new.created_at := now();
 
   -- A number a member typed is filed as WhatsApp names its user (see
@@ -991,5 +991,134 @@ begin
   end if;
 
   return new;
+end;
+$$;
+
+-- A queued send's priority, fixed when queued: engaged when the contact
+-- wrote in the last 10 minutes (a conversation going on), else bulk for a
+-- template (what a campaign sends), else normal.
+create function public.dispatch_priority_of(
+  organization_id uuid,
+  conversation_id uuid,
+  content jsonb
+) returns public.dispatch_priority
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  if exists (
+    select 1
+    from public.messages m
+    where m.organization_id = dispatch_priority_of.organization_id
+      and m.conversation_id = dispatch_priority_of.conversation_id
+      and m.timestamp > now() - interval '10 minutes'
+      and m.sender_address is not null
+  ) then
+    return 'engaged';
+  end if;
+
+  if dispatch_priority_of.content ->> 'kind' = 'template' then
+    return 'bulk';
+  end if;
+
+  return 'normal';
+end;
+$$;
+
+-- Queues what a statement inserted to send (dispatch_queue). Sendable is
+-- three facts: the account wrote it (sender null), it is armed (pending, and
+-- a scheduled one is due at its timestamp) and it is not record-only
+-- (content.internal: tool traces, agent errors, internal notes). There is
+-- deliberately no kind filter: a kind no service encodes fails loudly at its
+-- dispatcher. `local` has no service to send to (deliver_local_message).
+--
+-- Per statement, so a bulk insert queues in one go.
+create function public.queue_dispatches() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.dispatch_queue (
+    message_id,
+    organization_id,
+    service,
+    organization_address,
+    priority,
+    armed_at,
+    due_at
+  )
+  select
+    n.id,
+    n.organization_id,
+    n.service,
+    n.organization_address,
+    public.dispatch_priority_of(n.organization_id, n.conversation_id, n.content),
+    greatest(n.timestamp, now()),
+    greatest(n.timestamp, now())
+  from changed_rows n
+  where n.sender_address is null
+    and n.service <> 'local'
+    and n.status ->> 'pending' is not null
+    and n.status ->> 'failed' is null
+    and n.content ->> 'internal' is null
+  on conflict (message_id) do nothing;
+
+  return null;
+end;
+$$;
+
+-- Queues a message armed again (a retry, a rescheduling), as new.
+create function public.requeue_dispatch() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  insert into public.dispatch_queue (
+    message_id,
+    organization_id,
+    service,
+    organization_address,
+    priority,
+    armed_at,
+    due_at
+  )
+  values (
+    new.id,
+    new.organization_id,
+    new.service,
+    new.organization_address,
+    public.dispatch_priority_of(new.organization_id, new.conversation_id, new.content),
+    greatest(new.timestamp, now()),
+    greatest(new.timestamp, now())
+  )
+  on conflict (message_id) do update
+  set
+    priority = excluded.priority,
+    armed_at = excluded.armed_at,
+    due_at = excluded.due_at,
+    claimed_at = null,
+    attempts = 0,
+    last_error = null;
+
+  return null;
+end;
+$$;
+
+-- An account's own `local` message is delivered as it is written: there is
+-- no service between it and the members who read it.
+create function public.deliver_local_message() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.messages
+  set status = jsonb_build_object('delivered', now())
+  where id = new.id;
+
+  return null;
 end;
 $$;

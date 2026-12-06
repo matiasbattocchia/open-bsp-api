@@ -3,11 +3,11 @@
 // the Graph API dialect, a connector adapts to OpenBSP: the message row is
 // forwarded as-is and the connector translates it to its own protocol.
 //
-// The dispatcher trigger/cron routes by naming convention
+// The dispatch queue and the receipt trigger route by naming convention
 // (`/{service}-dispatcher`), so each connector service is registered in
-// config.toml as its own slug pointing at THIS entrypoint; the service is
-// derived from the slug. Adding a connector = a config.toml block + an env
-// case in connectorConfig().
+// config.toml as its own slug pointing at THIS entrypoint; the message names
+// its service. Adding a connector = a config.toml block + an env case in
+// connectorConfig().
 //
 // Contract (single endpoint on the connector, bearer-authenticated):
 //
@@ -17,8 +17,10 @@
 //       every other dispatcher says. A connector that can tell the two apart
 //       may answer `sent` instead, and report `delivered`/`read` later
 //       through the statuses batch.
-//     → 4xx permanent failure (message marked failed, no retry)
-//     → 5xx transient failure (kept pending, retried by the dispatch cron)
+//     → 4xx permanent failure (message marked failed, no retry), but
+//     → 429 or 503: wait (Retry-After, in seconds, when given), holding the
+//       account's other sends back; other 5xx: transient (kept pending,
+//       tried again)
 //
 //   POST {url}/dispatch  { type: "status", record: MessageRow }
 //     read receipt / typing indicator for an incoming message; response body
@@ -27,28 +29,18 @@
 // `media_url` is a short-lived signed download URL for `content.file.uri`
 // (`internal://media/...`) so the connector never needs storage credentials.
 import * as log from "../_shared/logger.ts";
+import type { MessageRow } from "../_shared/supabase.ts";
 import {
-  createUnsecureClient,
-  isServiceRole,
-  type MessageRow,
-  type WebhookPayload,
-} from "../_shared/supabase.ts";
+  type Client,
+  serveDispatcher,
+  type Verdict,
+} from "../_shared/dispatch_queue.ts";
 import { createSignedUrl } from "../_shared/media.ts";
 import {
   commitDispatchedMessage,
   refuseDisconnected,
 } from "../_shared/dispatch.ts";
 import type { Json } from "../_shared/db_types.ts";
-
-/** Derives the service from the function slug (e.g. /whatsapp-web-dispatcher)
- * or, when invoked under the generic slug, from the subpath
- * (/generic-dispatcher/whatsapp-web). */
-function serviceFromRequest(req: Request): string {
-  const segments = new URL(req.url).pathname.split("/").filter(Boolean);
-  const slug = segments[0] ?? "";
-  if (slug === "generic-dispatcher") return segments[1] ?? "";
-  return slug.replace(/-dispatcher$/, "");
-}
 
 /** Per-service connector location: <SERVICE>_URL is the bridge base URL,
  * <SERVICE>_TOKEN the shared bearer used in both directions. */
@@ -66,35 +58,47 @@ function connectorConfig(
 
 class ConnectorError extends Error {
   transient: boolean;
+  status: number;
+  /** Seconds the connector asked to wait (Retry-After). */
+  retryAfter?: number;
 
-  constructor(message: string, transient: boolean) {
+  constructor(
+    message: string,
+    options: { transient: boolean; status: number; retryAfter?: number },
+  ) {
     super(message);
     this.name = "ConnectorError";
-    this.transient = transient;
+    this.transient = options.transient;
+    this.status = options.status;
+    this.retryAfter = options.retryAfter;
   }
 }
 
-Deno.serve(async (req) => {
-  if (!isServiceRole(req.headers.get("Authorization"))) {
-    return new Response("Unauthorized", { status: 401 });
+/** A connector's 429 or 503 holds the account's batch back. */
+function judge(error: unknown): Verdict | undefined {
+  if (
+    error instanceof ConnectorError &&
+    (error.status === 429 || error.status === 503)
+  ) {
+    return { stop: true, retry_after: error.retryAfter };
   }
+  return undefined;
+}
 
-  const service = serviceFromRequest(req);
+async function dispatch(client: Client, message: MessageRow): Promise<void> {
+  const service = message.service;
   const connector = connectorConfig(service);
 
   if (!connector || !connector.url) {
     throw new Error(`No connector configured for service '${service}'`);
   }
 
-  const client = createUnsecureClient();
-  const message = ((await req.json()) as WebhookPayload<MessageRow>).record!;
-
   log.info(`Dispatching message ${message.id} to ${service} connector`, {
     message_id: message.id,
     service,
   });
 
-  if (await refuseDisconnected(client, message)) return new Response();
+  if (await refuseDisconnected(client, message)) return;
 
   const postToConnector = async (body: Json): Promise<Response> => {
     return await fetch(`${connector.url}/dispatch`, {
@@ -130,10 +134,15 @@ Deno.serve(async (req) => {
 
       if (!response.ok) {
         const body = await response.text().catch(() => "");
-        const transient = response.status >= 500;
+        const retryAfter = Number(response.headers.get("retry-after"));
         throw new ConnectorError(
           `Connector responded ${response.status}: ${body}`,
-          transient,
+          {
+            transient: response.status >= 500 || response.status === 429,
+            status: response.status,
+            ...(Number.isInteger(retryAfter) && retryAfter > 0 &&
+              { retryAfter }),
+          },
         );
       }
 
@@ -157,7 +166,7 @@ Deno.serve(async (req) => {
 
       if (transient) {
         // Record the error for user visibility but keep retryable (no
-        // "failed" key); the dispatch cron re-fires pending messages.
+        // "failed" key); the dispatch queue tries it again.
         log.warn("Connector dispatch failed (transient, will retry)", {
           message_id: message.id,
           error: errorMessage,
@@ -199,7 +208,7 @@ Deno.serve(async (req) => {
 
     const status = message.status as Record<string, string | undefined>;
     if (!recent(status.read) && !recent(status.typing)) {
-      return new Response();
+      return;
     }
 
     if (!message.external_id) {
@@ -219,6 +228,6 @@ Deno.serve(async (req) => {
       );
     }
   }
+}
 
-  return new Response();
-});
+serveDispatcher({ dispatch, judge });

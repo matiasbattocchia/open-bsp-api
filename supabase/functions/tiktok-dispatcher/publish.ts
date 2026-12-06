@@ -23,7 +23,7 @@ import { tiktokApi } from "../_shared/tiktok.ts";
 
 /**
  * How long a run waits for TikTok to fetch and publish a post before leaving
- * it to the sweep's next pass. TikTok fetches the file, publishes it, and
+ * it to the queue's next try. TikTok fetches the file, publishes it, and
  * names the post a while later (minutes, at times): the wait covers the
  * usual case within an edge function's life.
  */
@@ -101,11 +101,14 @@ export async function publishPost({
     }
 
     if (!postId) {
-      log.info("TikTok has not named the post yet; the sweep resumes it", {
-        message_id: message.id,
-        share,
-        status: status.status,
-      });
+      log.info(
+        "TikTok has not named the post yet; the queue's next try resumes it",
+        {
+          message_id: message.id,
+          share,
+          status: status.status,
+        },
+      );
       await releasePost(client, message);
       return;
     }

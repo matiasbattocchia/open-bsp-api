@@ -83,10 +83,9 @@ create index messages_conversation_id_idx
 on public.messages
 using btree (conversation_id);
 
--- Serves the two per-minute sweeps (dispatch-outgoing-pending-messages,
--- preprocess-pending-messages), which scan a rolling 12-hour window by
--- timestamp. 728k scans, and the reason this index is not merely the
--- less-used sibling of created_at below.
+-- Serves the per-minute sweep preprocess-pending-messages, which scans a
+-- rolling 12-hour window by timestamp, as the dispatch sweep did before
+-- dispatch_queue (728k scans then).
 create index messages_timestamp_idx
 on public.messages
 using btree (timestamp);
@@ -217,28 +216,51 @@ when (
 )
 execute function public.dispatcher_edge_function();
 
--- Sendability is three facts: the account authored the row (sender null),
--- it is armed (pending — scheduled sends wait for their timestamp), and it
--- is not record-only (content.internal, the writer-declared marker on tool
--- traces, agent errors, internal notes). There is deliberately no kind
--- filter: a kind no service can encode should not be inserted armed, and a
--- writer that does gets a loud `failed` stamp from the dispatcher instead
--- of a silent no-op here.
-create trigger handle_outgoing_message_to_dispatcher
+-- What to send goes to dispatch_queue (see queue_dispatches): every row a
+-- statement inserted that the account wrote, armed and not record-only.
+create trigger queue_dispatches
 after insert
+on public.messages
+referencing new table as changed_rows
+for each statement
+execute function public.queue_dispatches();
+
+-- A row armed again (a retry, a rescheduling) is queued again.
+create trigger requeue_dispatch
+after update
 on public.messages
 for each row
 when (
   new.sender_address is null
+  and new.service <> 'local'::public.service
+  and (new.status ->> 'pending') is not null
+  and (new.status ->> 'failed') is null
+  and new.content ->> 'internal' is null
+  and (
+    (old.status ->> 'pending') is null
+    or (old.status ->> 'failed') is not null
+  )
+)
+execute function public.requeue_dispatch();
+
+-- `local` sends nothing anywhere: the account's own message is delivered as
+-- it is written (a scheduled one, never).
+create trigger deliver_local_message
+after insert
+on public.messages
+for each row
+when (
+  new.service = 'local'::public.service
+  and new.sender_address is null
   and new.timestamp <= now()
   and (new.status ->> 'pending') is not null
   and new.content ->> 'internal' is null
 )
-execute function public.dispatcher_edge_function();
+execute function public.deliver_local_message();
 
--- The rows the dispatch trigger above sends, scheduled ones included. Named
--- to sort after handle_new_message: BEFORE triggers fire alphabetically, and
--- that one fills in the service.
+-- The rows queue_dispatches queues, scheduled ones included. Named to sort
+-- after handle_new_message: BEFORE triggers fire alphabetically, and that one
+-- fills in the service.
 create trigger limit_text_length
 before insert
 on public.messages

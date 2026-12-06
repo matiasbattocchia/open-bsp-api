@@ -25,7 +25,7 @@ import { graph, InstagramError } from "./graph.ts";
 
 /**
  * How long a run waits for Instagram to process a container before leaving it
- * to the sweep's next pass: an image is ready in seconds, a video can take
+ * to the queue's next try: an image is ready in seconds, a video can take
  * minutes (Instagram's guide polls for up to 5). Within an edge function's
  * life, with room to publish after.
  */
@@ -82,7 +82,7 @@ export async function publishPost({
         const ready = await waitFor(child, access_token, deadline);
         if (ready === "IN_PROGRESS") {
           log.info(
-            "Instagram is still processing the carousel; the sweep resumes it",
+            "Instagram is still processing the carousel; the queue's next try resumes it",
             { message_id: message.id, child },
           );
           await releasePost(client, message);
@@ -128,7 +128,7 @@ export async function publishPost({
         break;
       case "IN_PROGRESS":
         log.info(
-          "Instagram is still processing the post; the sweep resumes it",
+          "Instagram is still processing the post; the queue's next try resumes it",
           {
             message_id: message.id,
             container,

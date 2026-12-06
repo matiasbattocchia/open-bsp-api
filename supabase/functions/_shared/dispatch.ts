@@ -10,13 +10,12 @@ import * as log from "./logger.ts";
  * to send. `pending` is a merge-patch null (RFC 7396), which REMOVES the key.
  *
  * Retracting is the writer's job, not a trigger's: only the caller knows the
- * send actually happened. The retry sweep already skips rows carrying
- * `accepted`, so this changes no dispatch behaviour — it stops outgoing rows
- * from reading as simultaneously queued and sent to everyone downstream (the
- * UI, `notify_webhook`, anything asking whether a message is still in flight).
+ * send actually happened. A row no longer armed leaves the dispatch queue,
+ * and it stops reading as queued and sent at once to everyone downstream
+ * (the UI, the webhooks, anything asking whether a message is in flight).
  *
- * Only the success path. A transient failure keeps the arm bit deliberately —
- * that is what the sweep re-fires on.
+ * Only the success path. A transient failure keeps the arm bit deliberately:
+ * an armed row is what the queue tries again.
  *
  * The id is stamped by `commit_dispatched_message`, in one transaction: a
  * webhook for the same `external_id` can land first (a `sent`/`read` status,
