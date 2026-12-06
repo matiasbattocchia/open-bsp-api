@@ -40,3 +40,7 @@
 - A webhook's url must be https (http only to localhost).
 - `webhooks.token` is deprecated and will be removed on 2027-01-06: write the
   token in `vault` (`{"token": "..."}`), read it from `decrypted_vault`.
+- `organizations_addresses.extra` no longer holds `access_token` or
+  `refresh_token` (a write with one is refused): owners read them from
+  `decrypted_vault`, and an account webhook's delivery still carries them in
+  `data.extra`.

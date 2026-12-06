@@ -76,6 +76,12 @@ check (
   )
 );
 
+-- Every member of the organization reads extra: the credentials are in the
+-- vault, never here.
+alter table only public.organizations_addresses
+add constraint organizations_addresses_no_tokens_in_extra
+check (not coalesce(extra ?| array['access_token', 'refresh_token'], false));
+
 alter table only public.organizations_addresses
 add constraint organizations_addresses_organization_id_fkey
 foreign key (organization_id)
@@ -91,13 +97,7 @@ when (
 )
 execute function public.merge_update('extra');
 
-create trigger set_tokens
-before insert or update
-on public.organizations_addresses
-for each row
-execute function public.copy_tokens_to_vault();
-
--- After set_extra and set_tokens, which fire before it by name.
+-- After set_extra, which fires before it by name.
 create trigger set_vault
 before insert or update
 on public.organizations_addresses
