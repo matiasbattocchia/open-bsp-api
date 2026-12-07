@@ -140,10 +140,12 @@ through OpenBSP instead.)
 Your `callback_url` must be live before the customer opens the link. When they
 connect, Meta checks it with a GET carrying `hub.mode=subscribe`,
 `hub.verify_token` (yours) and `hub.challenge`, and expects a 200 whose body is
-exactly the `hub.challenge` value, within about 6 seconds. Anything else (a 403,
-a login page, a timeout) fails the signup at its last step; the error, with
-Meta's reason, lands in `logs` (category `signup`), and the link stays active
-for another try. Check it yourself first; this must print `123`:
+exactly the `hub.challenge` value, within about 6 seconds. OpenBSP runs the same
+check when the customer opens the link: anything else (a 403, a login page, a
+timeout) and the page says the link isn't ready, with the reason in `logs`
+(category `signup`). Meta's check at the end of signup has the final word; if it
+fails, the link stays active for another try. Check it yourself first; this must
+print `123`:
 
 ```bash
 curl 'https://your-app.com/acme/whatsapp?hub.mode=subscribe&hub.verify_token=a-long-random-secret&hub.challenge=123'
