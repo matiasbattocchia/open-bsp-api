@@ -44,55 +44,95 @@ async function getBusinessAccessToken(
   return (await response.json()).access_token;
 }
 
+/** Whether the app already gets the WABA's webhooks. A failed read answers
+ * no: the app is subscribed then, as signup always did. */
+async function isSubscribed(
+  business_access_token: string,
+  waba_id: string,
+  app_id: string,
+): Promise<boolean> {
+  const response = await fetch(
+    `https://graph.facebook.com/${API_VERSION}/${waba_id}/subscribed_apps`,
+    { headers: { Authorization: `Bearer ${business_access_token}` } },
+  );
+
+  if (!response.ok) {
+    await response.body?.cancel();
+    return false;
+  }
+
+  const { data } = await response.json() as {
+    data?: { whatsapp_business_api_data?: { id?: string } }[];
+  };
+
+  return data?.some((app) => app.whatsapp_business_api_data?.id === app_id) ??
+    false;
+}
+
 // Step 2
 async function postSubscribeToWebhooks(
   business_access_token: string,
   waba_id: string,
+  app_id: string,
   url?: string,
   token?: string,
 ): Promise<boolean> {
-  let response = await fetch(
-    `https://graph.facebook.com/${API_VERSION}/${waba_id}/subscribed_apps`,
-    {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${business_access_token}`,
-      },
-    },
-  );
+  const override = Boolean(url && token);
 
-  if (!response.ok) {
-    throw new HTTPException(response.status as ContentfulStatusCode, {
-      message: "Could not subscribe to webhooks",
-      cause: await response.json().catch(() => ({})),
-    });
-  }
-
-  if (url && token) {
-    // Callback URL override is a two-step process that requires subscribing
-    // first to the default callback URL and then overriding it.
-    // https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override
-    response = await fetch(
+  // A callback URL override needs the app subscribed first, and a plain
+  // subscribe removes the WABA's override. An app already subscribed goes
+  // straight to the override: one Meta refuses (it could not verify the URL)
+  // leaves the previous override in place, and the number's messages keep
+  // going to the integrator instead of falling back to OpenBSP.
+  // https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override
+  if (
+    !override ||
+    !await isSubscribed(business_access_token, waba_id, app_id)
+  ) {
+    const subscribed = await fetch(
       `https://graph.facebook.com/${API_VERSION}/${waba_id}/subscribed_apps`,
       {
         method: "POST",
         headers: {
           Authorization: `Bearer ${business_access_token}`,
-          "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          override_callback_uri: url,
-          verify_token: token,
-        }),
       },
     );
 
-    if (!response.ok) {
-      throw new HTTPException(response.status as ContentfulStatusCode, {
-        message: "Could not override callback URL",
-        cause: await response.json().catch(() => ({})),
+    if (!subscribed.ok) {
+      throw new HTTPException(subscribed.status as ContentfulStatusCode, {
+        message: "Could not subscribe to webhooks",
+        cause: await subscribed.json().catch(() => ({})),
       });
     }
+
+    const { success } = await subscribed.json();
+
+    if (!override) {
+      return success;
+    }
+  }
+
+  const response = await fetch(
+    `https://graph.facebook.com/${API_VERSION}/${waba_id}/subscribed_apps`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${business_access_token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        override_callback_uri: url,
+        verify_token: token,
+      }),
+    },
+  );
+
+  if (!response.ok) {
+    throw new HTTPException(response.status as ContentfulStatusCode, {
+      message: "Could not override callback URL",
+      cause: await response.json().catch(() => ({})),
+    });
   }
 
   return (await response.json()).success;
@@ -382,6 +422,7 @@ export async function performEmbeddedSignup(
   await postSubscribeToWebhooks(
     business_access_token,
     payload.waba_id,
+    app_id,
     payload.callback_url,
     payload.verify_token,
   );

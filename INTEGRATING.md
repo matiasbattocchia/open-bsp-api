@@ -195,6 +195,13 @@ messages and statuses **directly to your app's URL** (verified with your
 from OpenBSP via the `organizations_addresses` / `logs` channels. OpenBSP does
 **not** store these messages.
 
+Meta checks the URL when the link is used: a GET with your `verify_token` that
+must answer 200 with `hub.challenge`. If it doesn't, the signup fails, and a
+number that was already connected keeps the callback it had. Meta signs the
+POSTs with the secret of OpenBSP's Meta app, which can't be shared: on hosted
+OpenBSP, make the URL the secret (an unguessable path per tenant) and drop
+requests to any other path.
+
 **Sending** — two options:
 
 - **Through OpenBSP** (simplest): `POST /rest/v1/messages` with the
