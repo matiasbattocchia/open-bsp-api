@@ -21,6 +21,7 @@ import {
   listTemplates,
 } from "./templates.ts";
 import {
+  checkCallback,
   deleteSignup,
   performEmbeddedSignup,
   recordSignupPopupEvent,
@@ -351,7 +352,9 @@ app.get("/whatsapp-management/onboard", async (c) => {
 
   const { data, error } = await client
     .from("onboarding_tokens")
-    .select("id, organization_id, organizations(name)")
+    .select(
+      "id, organization_id, callback_url, verify_token, organizations(name)",
+    )
     .eq("id", token)
     .eq("service", "whatsapp")
     .eq("status", "active")
@@ -376,10 +379,36 @@ app.get("/whatsapp-management/onboard", async (c) => {
     return true;
   });
 
+  // A link with a callback URL works only if the URL answers Meta's check,
+  // which Meta runs at the end of signup: checked now, the page says so before
+  // the customer goes through Meta's login for nothing, and the reason goes to
+  // the organization's logs.
+  const callback_problem = data.callback_url && data.verify_token
+    ? await checkCallback(data.callback_url, data.verify_token)
+    : undefined;
+
+  if (callback_problem) {
+    await client.from("logs").insert({
+      organization_id: data.organization_id,
+      category: "signup",
+      service: "whatsapp",
+      level: "error",
+      message:
+        `The callback URL does not answer Meta's check: ${callback_problem}`,
+      metadata: {
+        onboarding_token_id: data.id,
+        callback_url: data.callback_url,
+      },
+    }).then(({ error }) => {
+      if (error) log.warn("Could not record the callback check", error);
+    });
+  }
+
   return c.json({
     valid: true,
     organization_name: data.organizations?.name,
     can_connect,
+    callback_ready: !callback_problem,
   });
 });
 

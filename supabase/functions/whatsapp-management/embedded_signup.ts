@@ -44,6 +44,52 @@ async function getBusinessAccessToken(
   return (await response.json()).access_token;
 }
 
+/**
+ * Meta's own check of a callback URL, run before the customer goes through
+ * Meta's login for nothing: a GET with the verify token, answered with a 200
+ * whose body is the challenge, within Meta's 6 seconds. Answers why the URL
+ * fails, or nothing when it passes. Meta's check, run at signup, has the
+ * final word.
+ */
+export async function checkCallback(
+  url: string,
+  verify_token: string,
+): Promise<string | undefined> {
+  const challenge = String(crypto.getRandomValues(new Uint32Array(1))[0]);
+
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    return "not a valid URL";
+  }
+
+  target.searchParams.set("hub.mode", "subscribe");
+  target.searchParams.set("hub.verify_token", verify_token);
+  target.searchParams.set("hub.challenge", challenge);
+
+  try {
+    const response = await fetch(target, {
+      signal: AbortSignal.timeout(6000),
+    });
+    const body = (await response.text()).trim();
+
+    if (response.status !== 200) {
+      return `answered HTTP ${response.status}`;
+    }
+
+    if (body !== challenge) {
+      return `answered ${
+        JSON.stringify(body.slice(0, 80))
+      } instead of the challenge`;
+    }
+  } catch (error) {
+    return error instanceof DOMException && error.name === "TimeoutError"
+      ? "no answer within 6 seconds"
+      : `unreachable: ${error instanceof Error ? error.message : error}`;
+  }
+}
+
 /** Whether the app already gets the WABA's webhooks. A failed read answers
  * no: the app is subscribed then, as signup always did. */
 async function isSubscribed(
