@@ -137,6 +137,18 @@ https://web.openbsp.dev/onboard/whatsapp/<id>
 (`callback_url`/`verify_token` are optional — omit them to keep messages flowing
 through OpenBSP instead.)
 
+Your `callback_url` must be live before the customer opens the link. When they
+connect, Meta checks it with a GET carrying `hub.mode=subscribe`,
+`hub.verify_token` (yours) and `hub.challenge`, and expects a 200 whose body is
+exactly the `hub.challenge` value, within about 6 seconds. Anything else (a 403,
+a login page, a timeout) fails the signup at its last step; the error, with
+Meta's reason, lands in `logs` (category `signup`), and the link stays active
+for another try. Check it yourself first; this must print `123`:
+
+```bash
+curl 'https://your-app.com/acme/whatsapp?hub.mode=subscribe&hub.verify_token=a-long-random-secret&hub.challenge=123'
+```
+
 ## 6. The customer connects
 
 They open the link and complete Embedded Signup (no OpenBSP account, no Meta
@@ -195,12 +207,10 @@ messages and statuses **directly to your app's URL** (verified with your
 from OpenBSP via the `organizations_addresses` / `logs` channels. OpenBSP does
 **not** store these messages.
 
-Meta checks the URL when the link is used: a GET with your `verify_token` that
-must answer 200 with `hub.challenge`. If it doesn't, the signup fails, and a
-number that was already connected keeps the callback it had. Meta signs the
-POSTs with the secret of OpenBSP's Meta app, which can't be shared: on hosted
-OpenBSP, make the URL the secret (an unguessable path per tenant) and drop
-requests to any other path.
+If Meta's check of the URL fails (step 5), a number that was already connected
+keeps the callback it had. Meta signs the POSTs with the secret of OpenBSP's
+Meta app, which can't be shared: on hosted OpenBSP, make the URL the secret (an
+unguessable path per tenant) and drop requests to any other path.
 
 **Sending** — two options:
 
