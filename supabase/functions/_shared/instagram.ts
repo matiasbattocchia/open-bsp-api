@@ -11,8 +11,8 @@ import type { OrganizationAddressIssue } from "./types/extra_types.ts";
  * attempts tokens within 10 days of expiry, so a token revoked mid-life
  * (password change, forced session invalidation) would otherwise fail
  * silently for weeks. The row stays connected: webhooks keep flowing after a
- * password change, and the account keeps its place under the connections cap
- * for the re-login. Flagging it again is a no-op for the email (see
+ * password change. It gives its place under the connections cap back until the
+ * re-login. Flagging it again is a no-op for the email (see
  * notify_address_issue).
  */
 export async function flagExpiredToken(

@@ -76,7 +76,7 @@ execute function billing.update_storage_usage();
 
 -- Track connected accounts (and check the cap for new ones)
 create trigger update_billing_account_usage
-after insert or update of status or delete
+after insert or update of status, issue or delete
 on public.organizations_addresses
 for each row
 execute function billing.update_account_usage();

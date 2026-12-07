@@ -36,8 +36,9 @@ create table public.organizations_addresses (
   --               move_account)
   -- `detail` is the provider's own word for it, e.g. a violation's type
   -- (SCAM). Usually on a disconnected row; a token that died, a restriction
-  -- and a lock keep theirs connected, since messages still arrive and the
-  -- account keeps its place under the connections cap. An issue whose `until`
+  -- and a lock keep theirs connected, since messages still arrive. A
+  -- restriction and a lock keep the account's place under the connections
+  -- cap; a dead token frees it, as a disconnect does. An issue whose `until`
   -- has passed is over: it warns of nothing, and stays until the account
   -- reconnects or a new issue replaces it.
   issue jsonb,

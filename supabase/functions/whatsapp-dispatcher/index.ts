@@ -23,6 +23,7 @@ import { Json } from "../_shared/db_types.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 import { markdownToWhatsApp } from "../_shared/markdown.ts";
 import { syncTemplates } from "../_shared/whatsapp_templates.ts";
+import { clearDeadToken } from "../_shared/connections.ts";
 
 const API_VERSION = "v24.0";
 const DEFAULT_ACCESS_TOKEN = Deno.env.get("META_SYSTEM_USER_ACCESS_TOKEN") ||
@@ -601,11 +602,15 @@ async function dispatch(
       // A send that went through: the lock a send last found is over, and so
       // is a dead token, when the send was on the account's own.
       const issue = account.issue as OrganizationAddressIssue | null;
-      if (
-        issue?.reason === "locked" ||
-        (issue?.reason === "expired" && account.access_token)
-      ) {
+      if (issue?.reason === "locked") {
         await updateAccount({ issue: null });
+      } else if (issue?.reason === "expired" && account.access_token) {
+        await clearDeadToken(
+          client,
+          message.organization_id,
+          "whatsapp",
+          message.organization_address,
+        );
       }
     } catch (error) {
       const isWhatsAppError = error instanceof WhatsAppError;
@@ -658,8 +663,9 @@ async function dispatch(
       //           verification PIN that doesn't match.
       //   100/33  its number doesn't exist: deleted, or, on the fallback
       //           token, no longer shared with us.
-      // The first two keep it connected — webhooks keep arriving, and it
-      // keeps its place under the connections cap.
+      // The first two keep it connected, as webhooks keep arriving. A lock
+      // keeps its place under the connections cap; a dead token gives it back
+      // until the account is reconnected.
       if (metaCode === 190 && account.access_token) {
         await updateAccount({ issue: { reason: "expired" } });
       } else if (metaCode === 131031) {
