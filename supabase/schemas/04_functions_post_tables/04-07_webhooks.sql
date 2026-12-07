@@ -248,18 +248,25 @@ security definer
 set search_path = ''
 as $$
 declare
-  _secret text;
+  _secret text := 'whsec_' || encode(extensions.gen_random_bytes(32), 'base64');
+  _id uuid;
 begin
   update public.webhooks w
   set
-    previous_signing_secret = w.signing_secret,
-    signing_secret = 'whsec_' || encode(extensions.gen_random_bytes(32), 'base64'),
+    vault = jsonb_build_object(
+      'signing_secret', _secret,
+      'previous_signing_secret', (
+        select s.decrypted_secret::jsonb -> 'signing_secret'
+        from vault.decrypted_secrets s
+        where s.id = w.vault_id
+      )
+    ),
     signing_secret_rotated_at = now()
   where w.id = rotate_webhook_secret.webhook_id
     and w.organization_id in (select public.get_authorized_orgs('owner'))
-  returning w.signing_secret into _secret;
+  returning w.id into _id;
 
-  if _secret is null then
+  if _id is null then
     raise exception using
       errcode = 'insufficient_privilege',
       message = 'No such webhook in an organization you own';

@@ -225,9 +225,9 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 | table_name | webhook_table | deprecated, to be removed: the table of a webhook with one, null with several; writing it sets \`tables\` |
 | operations | webhook_operation[] | insert, update; for every table listed (logs: inserts) |
 | url | varchar | https (http only to localhost) |
-| token | varchar | sent as \`authorization: Bearer <token>\` |
-| signing_secret | text | read-only: \`whsec_…\`, signs every delivery (see Signing); generated at insert, replaced by \`rotate_webhook_secret\` |
-| previous_signing_secret | text | read-only: the secret before the last rotation, still signing for 24 hours |
+| vault | jsonb | its secrets, kept encrypted: write the token, \`{"token": "<token>"}\` (null removes it), sent as \`authorization: Bearer <token>\`; reads \`true\` for each one held |
+| decrypted_vault | jsonb | not in \`*\`, select it: \`select=*,decrypted_vault\` (a write's return takes it beside named columns, not \`*\`: \`select=id,decrypted_vault\`). \`token\`; \`signing_secret\`, \`whsec_…\`, which signs every delivery (see Signing), generated at insert and replaced by \`rotate_webhook_secret\`; \`previous_signing_secret\`, the one before the last rotation, still signing for 24 hours |
+| token | varchar | deprecated, removed on 2027-01-06: write \`vault\`, read \`decrypted_vault\` |
 | signing_secret_rotated_at | timestamptz | read-only |
 | paused_at | timestamptz | set it to pause the deliveries, clear it to resume; set by OpenBSP when the endpoint is gone (410) or failed every delivery for 3 days |
 | last_delivered_at | timestamptz | read-only |
@@ -239,7 +239,7 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 
 At most 3 webhooks per organization (a fourth is refused, 400); one lists several tables.
 
-**Signing** ([Standard Webhooks](https://www.standardwebhooks.com)): every delivery carries \`webhook-id\` (the envelope's \`id\`), \`webhook-timestamp\` (Unix seconds of this attempt) and \`webhook-signature\`: \`v1,\` and the base64 HMAC-SHA256 of \`<webhook-id>.<webhook-timestamp>.<raw body>\`, keyed with the base64-decoded part of \`signing_secret\` after \`whsec_\`. Check it on the raw body, before parsing it, and refuse a timestamp more than 5 minutes off; a Standard Webhooks library does both: \`new Webhook(signing_secret).verify(rawBody, headers)\`. \`POST /rest/v1/rpc/rotate_webhook_secret\` \`{"webhook_id"}\` (owners) returns a new secret; for 24 hours both sign, space-separated in \`webhook-signature\`, so switch any time that day.
+**Signing** ([Standard Webhooks](https://www.standardwebhooks.com)): every delivery carries \`webhook-id\` (the envelope's \`id\`), \`webhook-timestamp\` (Unix seconds of this attempt) and \`webhook-signature\`: \`v1,\` and the base64 HMAC-SHA256 of \`<webhook-id>.<webhook-timestamp>.<raw body>\`, keyed with the base64-decoded part of the \`signing_secret\` in \`decrypted_vault\` after \`whsec_\`. Check it on the raw body, before parsing it, and refuse a timestamp more than 5 minutes off; a Standard Webhooks library does both: \`new Webhook(signing_secret).verify(rawBody, headers)\`. \`POST /rest/v1/rpc/rotate_webhook_secret\` \`{"webhook_id"}\` (owners) returns a new secret; for 24 hours both sign, space-separated in \`webhook-signature\`, so switch any time that day.
 
 **Delivery:** each change to a listed table is POSTed to the url as \`{"id": "<uuid>", "entity": "<table>", "action": "insert" | "update", "data": <the row after the change>}\` (an account's \`data.extra\` carries its access_token, and refresh_token where it has one, read from its vault as it goes out; never a member's personal account's), with \`authorization: Bearer <token>\` when the webhook has a token (check it on arrival). Inserts and updates are sent (\`logs\`: inserts), deletes are not. Any 2xx is success; anything else (a redirect too: none is followed), or no answer within 10 s, is tried again after 1, 2, 4, 8 and 16 minutes, then every 30, for 12 hours, or when a 429 or 503's \`Retry-After\` says. So a change can arrive more than once, always with the same \`id\`: drop one already seen. Changes to a row still waiting go out as one delivery of its latest state, an insert staying \`insert\`; \`data.updated_at\` tells two updates of one row apart. Order is not kept. A webhook gets up to 50 deliveries at a time, 10 at once. A 410, or 3 days of failures, pauses it and writes a log (category \`webhook\`). After a pause, or for what was given up, catch up by reading the rows created since the last one seen, \`GET /rest/v1/messages?organization_id=eq.<org>&created_at=gt.<its created_at>&order=created_at\`, and a message's current status by its id.
 
@@ -280,8 +280,11 @@ Read-only, owners: the changes waiting to go to a webhook, and those given up (k
 | id | uuid | PK, default: gen_random_uuid() |
 | organization_id | uuid | FK → organizations.id |
 | name | text | required |
-| key | text | required |
 | role | role | default: member |
+| key_hash | text | the key's sha256, in hex: find a key's row with \`key_hash=eq.<sha256>\` |
+| vault | jsonb | \`{"key": true}\`: the key is OpenBSP's, made at insert, and never changes (to replace one, create another and delete it) |
+| decrypted_vault | jsonb | \`{"key": "sk_…"}\`, for owners; not in \`*\`, select it: \`select=*,decrypted_vault\` (a write's return takes it beside named columns: \`select=id,name,role,decrypted_vault\`) |
+| key | text | deprecated, to be removed: read \`decrypted_vault\` |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
@@ -365,6 +368,7 @@ A WhatsApp conversation takes free-form text only within 24h of the contact's la
 \`\`\`
 A template with named variables (\`{{first_name}}\`) takes each value with its name, in any order: \`{"type": "text", "parameter_name": "first_name", "text": "Ana"}\`.
 At insert the template is checked against the account's templates (it must exist, be approved, get one value per variable and, if it is marketing, go to a contact who has not stopped the account's marketing messages; a 400 says what is wrong) and filled in: the body goes into \`text\`, beside \`header\`, \`footer\` and \`buttons\`. \`GET /rest/v1/whatsapp_templates\` lists the account's templates and their variables.
+**How sends go out:** within a second of their insert (a scheduled one, of its \`timestamp\`), each account's at most so many a second: whatsapp 80 (20 on a number shared with the WhatsApp Business app), instagram 10, other services 50; \`extra.max_per_second\` on the account sets its own. An answer to a contact who wrote in the last 10 minutes goes first, a template last. A send the service turns away for a while (a rate limit, an outage) is tried again for 12 hours, then stamped \`status.failed\` with the last error. Until it goes, a message reads \`status.pending\`. An account holds at most 100,000 messages waiting: an insert that would leave more is refused whole with a 429 (\`PT429\`, its hint saying how long the account takes to send them). A message counts only what waits ahead of it or beside it: a template counts everything, any other message all but the templates, so a campaign's templates never refuse a person's message; an answer to a contact who wrote in the last 10 minutes is never refused. A marketing message WhatsApp holds back to keep a contact's engagement healthy (error 131049) goes again a day later, once: it reads \`pending\` again, \`status.rescheduled\` saying when, with the error kept in \`status.errors\`.
 Note: The \`reply\` tool is easier: it takes a conversation_id and fills in the rest.
 
 **Publish a post (Instagram, TikTok):** a post is a publication - a conversation of type \`publication\` - whose first message is the post; the dispatcher publishes it at the message's \`timestamp\` (now by default; a later one schedules it, published within about a minute of it). Create the publication, then its post:

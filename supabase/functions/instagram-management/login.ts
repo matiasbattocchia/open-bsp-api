@@ -7,6 +7,7 @@ import { ContentfulStatusCode } from "jsr:@hono/hono/utils/http-status";
 import { decodeBase64Url } from "@std/encoding/base64url";
 import {
   canConnect,
+  clearDeadToken,
   isQuotaError,
   recordRefusedConnection,
 } from "../_shared/connections.ts";
@@ -546,12 +547,18 @@ export async function refreshTokens(client: Client) {
           vault: {
             access_token: longLived.access_token,
           } satisfies OrganizationAddressVault,
-          // A token that refreshes is alive.
-          issue: null,
         })
         .eq("organization_id", row.organization_id)
         .eq("address", row.address)
         .throwOnError();
+
+      // A token that refreshes is alive.
+      await clearDeadToken(
+        client,
+        row.organization_id,
+        "instagram",
+        row.address,
+      );
 
       refreshed++;
     } catch (error) {

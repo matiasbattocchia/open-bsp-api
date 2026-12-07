@@ -1,16 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
 import {
-  createUnsecureClient,
+  type Client,
+  serveDispatcher,
+  type Verdict,
+} from "../_shared/dispatch_queue.ts";
+import {
   type EndpointMessage,
   type EndpointMessageResponse,
   type EndpointStatus,
   type EndpointStatusResponse,
   type IncomingStatus,
-  isServiceRole,
   type MessageRow,
   type OutgoingMessage,
-  type WebhookPayload,
 } from "../_shared/supabase.ts";
 import { downloadFromStorage } from "../_shared/media.ts";
 import {
@@ -21,6 +23,7 @@ import { Json } from "../_shared/db_types.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 import { markdownToWhatsApp } from "../_shared/markdown.ts";
 import { syncTemplates } from "../_shared/whatsapp_templates.ts";
+import { clearDeadToken } from "../_shared/connections.ts";
 
 const API_VERSION = "v24.0";
 const DEFAULT_ACCESS_TOKEN = Deno.env.get("META_SYSTEM_USER_ACCESS_TOKEN") ||
@@ -450,15 +453,10 @@ async function postPayloadToWhatsAppEndpoint({
   return await response.json();
 }
 
-Deno.serve(async (req) => {
-  if (!isServiceRole(req.headers.get("Authorization"))) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  const client = createUnsecureClient();
-
-  const message = ((await req.json()) as WebhookPayload<MessageRow>).record!;
-
+async function dispatch(
+  client: Client,
+  message: MessageRow,
+): Promise<void> {
   log.info(`Dispatching message ${message.id}`, message);
 
   // The recipient is the conversation's peer. WhatsApp Cloud only has direct
@@ -469,7 +467,7 @@ Deno.serve(async (req) => {
     );
   }
 
-  if (await refuseDisconnected(client, message)) return new Response();
+  if (await refuseDisconnected(client, message)) return;
 
   const { data: account } = await client
     .from("organizations_addresses")
@@ -604,11 +602,15 @@ Deno.serve(async (req) => {
       // A send that went through: the lock a send last found is over, and so
       // is a dead token, when the send was on the account's own.
       const issue = account.issue as OrganizationAddressIssue | null;
-      if (
-        issue?.reason === "locked" ||
-        (issue?.reason === "expired" && account.access_token)
-      ) {
+      if (issue?.reason === "locked") {
         await updateAccount({ issue: null });
+      } else if (issue?.reason === "expired" && account.access_token) {
+        await clearDeadToken(
+          client,
+          message.organization_id,
+          "whatsapp",
+          message.organization_address,
+        );
       }
     } catch (error) {
       const isWhatsAppError = error instanceof WhatsAppError;
@@ -642,7 +644,7 @@ Deno.serve(async (req) => {
           .eq("id", message.id)
           .throwOnError();
 
-        // Rethrow so the function returns 500 and the cron retries.
+        // Rethrow: the dispatch queue tries it again.
         throw error;
       }
 
@@ -663,6 +665,9 @@ Deno.serve(async (req) => {
       //           token, no longer shared with us.
       // The first two keep it connected - webhooks keep arriving, and it
       // keeps its place under the connections cap.
+      // The first two keep it connected, as webhooks keep arriving. A lock
+      // keeps its place under the connections cap; a dead token gives it back
+      // until the account is reconnected.
       if (metaCode === 190 && account.access_token) {
         await updateAccount({ issue: { reason: "expired" } });
       } else if (metaCode === 131031) {
@@ -716,7 +721,7 @@ Deno.serve(async (req) => {
     );
 
     if (!readReceipt && !typingIndicator) {
-      return new Response();
+      return;
     }
 
     if (!message.external_id) {
@@ -742,6 +747,32 @@ Deno.serve(async (req) => {
       access_token,
     });
   }
+}
 
-  return new Response();
-});
+/**
+ * WhatsApp's codes for waiting, in an error a send threw: the account's
+ * throughput or availability stops its batch (2 overloaded, 4 app rate
+ * limit, 80007 WABA rate limit, 130429 throughput, 131048 spam rate limit,
+ * 131057 maintenance, 133004 unavailable); 131056, too many messages to one
+ * recipient, holds that conversation a minute.
+ */
+const STOP_META_CODES = new Set([
+  2,
+  4,
+  80007,
+  130429,
+  131048,
+  131057,
+  133004,
+]);
+
+function judge(error: unknown): Verdict | undefined {
+  if (!(error instanceof WhatsAppError)) return undefined;
+  const code = (error.cause as { error?: { code?: number } } | undefined)
+    ?.error?.code;
+  if (code === 131056) return { retry_after: 60 };
+  if (code != null && STOP_META_CODES.has(code)) return { stop: true };
+  return undefined;
+}
+
+serveDispatcher({ dispatch, judge });

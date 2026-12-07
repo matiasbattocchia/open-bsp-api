@@ -26,6 +26,7 @@ import { METRICS_HELP } from "../_shared/metrics.ts";
 import type { PostOptions } from "../_shared/supabase.ts";
 import { authBaseUrl, functionsBaseUrl } from "../_shared/urls.ts";
 import * as log from "../_shared/logger.ts";
+import { apiKeyHash } from "../_shared/crypto.ts";
 import * as tools from "./tools.ts";
 import type { Caller, Key } from "./caller.ts";
 import { callApi } from "./api.ts";
@@ -104,7 +105,7 @@ app.use("*", async (c, next) => {
       const { data: key, error: apiKeyError } = await supabase
         .from("api_keys")
         .select("organization_id, role, name")
-        .eq("key", apiKey)
+        .eq("key_hash", await apiKeyHash(apiKey))
         .maybeSingle();
 
       if (apiKeyError || !key) {

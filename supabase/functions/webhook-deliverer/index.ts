@@ -3,6 +3,7 @@ import { createUnsecureClient, isServiceRole } from "../_shared/supabase.ts";
 import * as log from "../_shared/logger.ts";
 import { signatureHeaders, signingKeys } from "./signature.ts";
 import { withCredentials } from "./credentials.ts";
+import type { WebhookVault } from "../_shared/types/extra_types.ts";
 
 /**
  * Webhook deliverer.
@@ -47,11 +48,9 @@ export type Delivery = {
 type Webhook = {
   id: string;
   url: string;
-  token: string | null;
   paused_at: string | null;
-  signing_secret: string;
-  previous_signing_secret: string | null;
   signing_secret_rotated_at: string | null;
+  decrypted_vault: WebhookVault | null;
 };
 
 /** The url's host: what an error may name of it, since a url can carry a secret. */
@@ -94,7 +93,8 @@ async function post(
     "user-agent": "OpenBSP-Webhooks",
     ...(await signatureHeaders(keys, delivery.event_id, body)),
   };
-  if (webhook.token) headers.authorization = `Bearer ${webhook.token}`;
+  const token = webhook.decrypted_vault?.token;
+  if (token) headers.authorization = `Bearer ${token}`;
 
   try {
     const response = await fetch(webhook.url, {
@@ -160,7 +160,12 @@ async function deliverBatch(
     }));
   }
 
-  const keys = await signingKeys(webhook);
+  const keys = await signingKeys({
+    signing_secret: webhook.decrypted_vault?.signing_secret ?? "",
+    previous_signing_secret: webhook.decrypted_vault?.previous_signing_secret ??
+      null,
+    signing_secret_rotated_at: webhook.signing_secret_rotated_at,
+  });
   const results: Result[] = [];
   let stopped: { retry_after?: number } | undefined;
   let next = 0;
@@ -210,9 +215,7 @@ async function deliver(claimedAt: string): Promise<void> {
 
   const { data: webhooks } = await client
     .from("webhooks")
-    .select(
-      "id, url, token, paused_at, signing_secret, previous_signing_secret, signing_secret_rotated_at",
-    )
+    .select("id, url, paused_at, signing_secret_rotated_at, decrypted_vault")
     .in("id", [...batches.keys()])
     .throwOnError();
 

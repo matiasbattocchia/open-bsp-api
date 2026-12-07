@@ -11,6 +11,8 @@ execute function billing.initialize_subscription();
 -- Only sendable rows are capped - the same three facts that arm
 -- handle_outgoing_message_to_dispatcher (account-authored, pending, not
 -- record-only). Inbound is what the org's CONTACTS sent: blocking it loses
+-- Only sendable rows are capped — the same three facts queue_dispatches
+-- queues by (account-authored, pending, not record-only). Inbound is what the org's CONTACTS sent: blocking it loses
 -- data and 500s the shared Meta webhook, so it never trips the cap (usage
 -- still counts it). The status conditions also exempt receipt merges and
 -- history/echo imports, which carry an explicit final status.
@@ -77,7 +79,7 @@ execute function billing.update_storage_usage();
 
 -- Track connected accounts (and check the cap for new ones)
 create trigger update_billing_account_usage
-after insert or update of status or delete
+after insert or update of status, issue or delete
 on public.organizations_addresses
 for each row
 execute function billing.update_account_usage();

@@ -14,12 +14,11 @@
 // the echo lands first, commitDispatchedMessage folds the duplicate).
 import * as log from "../_shared/logger.ts";
 import {
-  createUnsecureClient,
-  isServiceRole,
-  type MessageRow,
-  type OutgoingMessage,
-  type WebhookPayload,
-} from "../_shared/supabase.ts";
+  type Client,
+  serveDispatcher,
+  type Verdict,
+} from "../_shared/dispatch_queue.ts";
+import { type MessageRow, type OutgoingMessage } from "../_shared/supabase.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Json } from "../_shared/db_types.ts";
 import {
@@ -40,9 +39,10 @@ import { shortcodeFromEmoji } from "../_shared/emoji.ts";
 import type { OrganizationAddressVault } from "../_shared/types/extra_types.ts";
 
 /**
- * Transient Slack errors worth retrying (the retry cron re-fires pending
- * messages when we respond 500). HTTP 429 is already retried inside slackApi;
- * `ratelimited` covers the give-up case.
+ * Transient Slack errors worth retrying (the dispatch queue tries a message
+ * again when its dispatch throws). HTTP 429 is already retried inside
+ * slackApi; `ratelimited` covers the give-up case, and holds the account's
+ * batch back (judge).
  */
 const RETRYABLE_SLACK_ERRORS = new Set([
   "ratelimited",
@@ -336,24 +336,20 @@ async function send(
   }
 }
 
-Deno.serve(async (req) => {
-  if (!isServiceRole(req.headers.get("Authorization"))) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  const client = createUnsecureClient();
-  const message = ((await req.json()) as WebhookPayload<MessageRow>).record!;
-
+async function dispatch(
+  client: Client,
+  message: MessageRow,
+): Promise<void> {
   log.info(`Dispatching message ${message.id}`, message);
 
   // Read receipts / typing indicators have no Slack Web API for user tokens -
   // the mark-as-read trigger also excludes Slack by name, so this is belt
   // and suspenders.
   if (message.sender_address !== null) {
-    return new Response();
+    return;
   }
 
-  if (await refuseDisconnected(client, message)) return new Response();
+  if (await refuseDisconnected(client, message)) return;
 
   let used: SlackConnection | undefined;
 
@@ -420,8 +416,8 @@ Deno.serve(async (req) => {
       : !(error instanceof PermanentError) && !slackCode;
 
     if (isRetryable && !(slackCode && DEAD_TOKEN_ERRORS.has(slackCode))) {
-      // Transient: surface the error but keep status.pending so the retry
-      // cron re-fires; rethrow so this invocation returns 500.
+      // Transient: surface the error but keep status.pending; rethrow so the
+      // dispatch queue tries it again.
       log.warn("Dispatch failed (transient, will retry)", {
         message_id: message.id,
         code: slackCode,
@@ -457,6 +453,15 @@ Deno.serve(async (req) => {
       .eq("id", message.id)
       .throwOnError();
   }
+}
 
-  return new Response();
-});
+/** Slack's `ratelimited`, in an error a send threw, stops the account's
+ * batch. */
+function judge(error: unknown): Verdict | undefined {
+  const code = error instanceof SlackError
+    ? (error.cause as { error?: string } | undefined)?.error
+    : undefined;
+  return code === "ratelimited" ? { stop: true } : undefined;
+}
+
+serveDispatcher({ dispatch, judge });

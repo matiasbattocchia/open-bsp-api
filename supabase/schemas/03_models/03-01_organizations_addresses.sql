@@ -36,8 +36,9 @@ create table public.organizations_addresses (
   --               move_account)
   -- `detail` is the provider's own word for it, e.g. a violation's type
   -- (SCAM). Usually on a disconnected row; a token that died, a restriction
-  -- and a lock keep theirs connected, since messages still arrive and the
-  -- account keeps its place under the connections cap. An issue whose `until`
+  -- and a lock keep theirs connected, since messages still arrive. A
+  -- restriction and a lock keep the account's place under the connections
+  -- cap; a dead token frees it, as a disconnect does. An issue whose `until`
   -- has passed is over: it warns of nothing, and stays until the account
   -- reconnects or a new issue replaces it.
   issue jsonb,
@@ -76,6 +77,12 @@ check (
   )
 );
 
+-- Every member of the organization reads extra: the credentials are in the
+-- vault, never here.
+alter table only public.organizations_addresses
+add constraint organizations_addresses_no_tokens_in_extra
+check (not coalesce(extra ?| array['access_token', 'refresh_token'], false));
+
 alter table only public.organizations_addresses
 add constraint organizations_addresses_organization_id_fkey
 foreign key (organization_id)
@@ -91,13 +98,7 @@ when (
 )
 execute function public.merge_update('extra');
 
-create trigger set_tokens
-before insert or update
-on public.organizations_addresses
-for each row
-execute function public.copy_tokens_to_vault();
-
--- After set_extra and set_tokens, which fire before it by name.
+-- After set_extra, which fires before it by name.
 create trigger set_vault
 before insert or update
 on public.organizations_addresses

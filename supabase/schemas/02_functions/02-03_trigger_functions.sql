@@ -267,7 +267,7 @@ begin
   -- message (a phone/BSUID, a Slack workspace member - ties to
   -- contacts_addresses), or null when the account itself spoke. Deliverable
   -- vs record-only is decided by status.pending + content.internal, not by
-  -- authorship (see the dispatch trigger).
+  -- authorship (see queue_dispatches).
   -- conversation_address is the peer the conversation is with.
 
   -- Internal rows (tool traces, agent errors) are record-only and are born
@@ -276,9 +276,9 @@ begin
   -- carrying it is also how history-synced rows pass through without waking
   -- any automation.
 
-  -- created_at is when the row arrived here, never the writer's word: the
-  -- dispatch sweep tells a scheduled row (timestamp after created_at, which
-  -- the dispatch trigger left for later) from one the trigger already sent.
+  -- created_at is when the row arrived here, never the writer's word: API
+  -- clients poll new rows by it, and a scheduled row's timestamp is ahead of
+  -- it.
   new.created_at := now();
 
   -- A number a member typed is filed as WhatsApp names its user (see
@@ -936,25 +936,305 @@ begin
 end;
 $$;
 
--- The signing secret is OpenBSP's to make: generated at insert, replaced by
--- rotate_webhook_secret. A client's write leaves it as it was.
+-- The signing secret is OpenBSP's to make: generated into the vault at
+-- insert, replaced by rotate_webhook_secret. A client's write leaves it as it
+-- was; a client's null for the whole vault removes only the token.
 create function public.keep_webhook_signing_secret() returns trigger
 language plpgsql
 set search_path = ''
 as $$
+declare
+  _client boolean := current_user in ('anon', 'authenticated');
+  _secret text;
 begin
-  if current_user in ('anon', 'authenticated') then
-    if tg_op = 'INSERT' then
-      new.signing_secret := 'whsec_' || encode(extensions.gen_random_bytes(32), 'base64');
-      new.previous_signing_secret := null;
-      new.signing_secret_rotated_at := null;
-    else
-      new.signing_secret := old.signing_secret;
-      new.previous_signing_secret := old.previous_signing_secret;
+  if _client then
+    if tg_op = 'INSERT' or new.vault is distinct from old.vault then
+      new.vault := coalesce(
+        new.vault,
+        case when tg_op = 'UPDATE' then '{"token": null}'::jsonb end
+      ) - 'signing_secret' - 'previous_signing_secret';
+    end if;
+
+    if tg_op = 'UPDATE' then
       new.signing_secret_rotated_at := old.signing_secret_rotated_at;
     end if;
   end if;
 
+  if tg_op = 'INSERT'
+    and (_client or not coalesce(new.vault ? 'signing_secret', false))
+  then
+    _secret := 'whsec_' || encode(extensions.gen_random_bytes(32), 'base64');
+    new.vault := coalesce(new.vault, '{}')
+      || jsonb_build_object('signing_secret', _secret);
+    new.signing_secret_rotated_at := null;
+  end if;
+
   return new;
+end;
+$$;
+
+-- A webhook's token is kept in its vault, and copied to the deprecated `token`
+-- column for clients that read it there. A write to either sets both: the
+-- vault's when both are written.
+create function public.mirror_webhook_token() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if jsonb_typeof(new.vault -> 'token') in ('string', 'null') then
+    new.token := new.vault ->> 'token';
+  elsif new.token is distinct from (
+    case when tg_op = 'UPDATE' then old.token end
+  ) then
+    new.vault := coalesce(new.vault, '{}')
+      || jsonb_build_object('token', new.token);
+  end if;
+
+  return new;
+end;
+$$;
+
+-- An API key's sha256, in hex: what api_keys.key_hash holds, so a request's
+-- `api-key` header finds its row while the key itself stays in the vault.
+create function public.api_key_hash(key text) returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select encode(sha256(convert_to(key, 'UTF8')), 'hex');
+$$;
+
+-- An API key is OpenBSP's to make, at insert, and the client reads it back
+-- from decrypted_vault; the functions (service role) may bring their own. It
+-- never changes: to replace a key, make another and delete it.
+--
+-- The deprecated `key` column holds a copy, and a client written before the
+-- vault may still bring its own there at insert.
+create function public.keep_api_key() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  _key text;
+begin
+  if tg_op = 'UPDATE' then
+    new.key := old.key;
+    new.key_hash := old.key_hash;
+    new.vault := old.vault;
+    return new;
+  end if;
+
+  _key := coalesce(
+    new.key,
+    case
+      when current_user not in ('anon', 'authenticated')
+        and jsonb_typeof(new.vault -> 'key') = 'string'
+      then new.vault ->> 'key'
+    end,
+    'sk_' || encode(extensions.gen_random_bytes(16), 'hex')
+  );
+
+  new.vault := jsonb_build_object('key', _key);
+  new.key := _key;
+  new.key_hash := public.api_key_hash(_key);
+
+  return new;
+end;
+$$;
+
+-- A queued send's priority, fixed when queued: engaged when the contact
+-- wrote in the last 10 minutes (a conversation going on), else bulk for a
+-- template (what a campaign sends), else normal.
+create function public.dispatch_priority_of(
+  organization_id uuid,
+  conversation_id uuid,
+  content jsonb
+) returns public.dispatch_priority
+language plpgsql
+stable
+set search_path = ''
+as $$
+begin
+  if exists (
+    select 1
+    from public.messages m
+    where m.organization_id = dispatch_priority_of.organization_id
+      and m.conversation_id = dispatch_priority_of.conversation_id
+      and m.timestamp > now() - interval '10 minutes'
+      and m.sender_address is not null
+  ) then
+    return 'engaged';
+  end if;
+
+  if dispatch_priority_of.content ->> 'kind' = 'template' then
+    return 'bulk';
+  end if;
+
+  return 'normal';
+end;
+$$;
+
+-- Queues what a statement inserted to send (dispatch_queue). Sendable is
+-- three facts: the account wrote it (sender null), it is armed (pending, and
+-- a scheduled one is due at its timestamp) and it is not record-only
+-- (content.internal: tool traces, agent errors, internal notes). There is
+-- deliberately no kind filter: a kind no service encodes fails loudly at its
+-- dispatcher. `local` has no service to send to (deliver_local_message).
+--
+-- Per statement, so a bulk insert queues in one go. An account holds up to
+-- 100,000 waiting sends at a priority or above: a statement that leaves more
+-- is refused whole (429, PostgREST's PT429). Each row counts what waits at
+-- its priority or ahead of it, so a campaign's templates (bulk) never refuse
+-- a person's message (normal), and answers to a contact who is writing
+-- (engaged) are never refused.
+create function public.queue_dispatches() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  _limit constant integer := 100000;
+  _full record;
+  _rate integer;
+begin
+  insert into public.dispatch_queue (
+    message_id,
+    organization_id,
+    service,
+    organization_address,
+    priority,
+    armed_at,
+    due_at
+  )
+  select
+    n.id,
+    n.organization_id,
+    n.service,
+    n.organization_address,
+    public.dispatch_priority_of(n.organization_id, n.conversation_id, n.content),
+    greatest(n.timestamp, now()),
+    greatest(n.timestamp, now())
+  from changed_rows n
+  where n.sender_address is null
+    and n.service <> 'local'
+    and n.status ->> 'pending' is not null
+    and n.status ->> 'failed' is null
+    and n.content ->> 'internal' is null
+  on conflict (message_id) do nothing;
+
+  select a.service, a.organization_address, oa.extra
+  into _full
+  from (
+    select distinct
+      q.organization_id,
+      q.service,
+      q.organization_address,
+      q.priority
+    from changed_rows n
+    join public.dispatch_queue q on q.message_id = n.id
+    where q.priority <> 'engaged'
+  ) a
+  left join public.organizations_addresses oa
+    on oa.organization_id = a.organization_id
+    and oa.service = a.service
+    and oa.address = a.organization_address
+  where (
+    select count(*)
+    from (
+      select 1
+      from public.dispatch_queue w
+      where w.organization_id = a.organization_id
+        and w.service = a.service
+        and w.organization_address = a.organization_address
+        and w.priority <= a.priority
+      limit _limit + 1
+    ) waiting
+  ) > _limit
+  limit 1;
+
+  if found then
+    _rate := public.dispatch_rate(_full.service, _full.extra);
+    raise exception using
+      errcode = 'PT429',
+      message = format(
+        'The %s account %s has more than %s messages waiting to go out',
+        _full.service,
+        _full.organization_address,
+        to_char(_limit, 'FM999,999')
+      ),
+      hint = format(
+        'Insert these later, or fewer at a time: it sends up to %s a second, so %s take about %s minutes.',
+        _rate,
+        to_char(_limit, 'FM999,999'),
+        ceil(_limit::numeric / _rate / 60)
+      );
+  end if;
+
+  return null;
+end;
+$$;
+
+-- Queues a message armed again (a retry, a rescheduling), as new: due at its
+-- timestamp, or at `status.rescheduled` when that is later (a send the
+-- service held back, to go again then: see whatsapp-webhook's reschedule.ts).
+create function public.requeue_dispatch() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  _due timestamptz := greatest(
+    new.timestamp,
+    now(),
+    case
+      when pg_input_is_valid(new.status ->> 'rescheduled', 'timestamptz')
+      then (new.status ->> 'rescheduled')::timestamptz
+    end
+  );
+begin
+  insert into public.dispatch_queue (
+    message_id,
+    organization_id,
+    service,
+    organization_address,
+    priority,
+    armed_at,
+    due_at
+  )
+  values (
+    new.id,
+    new.organization_id,
+    new.service,
+    new.organization_address,
+    public.dispatch_priority_of(new.organization_id, new.conversation_id, new.content),
+    _due,
+    _due
+  )
+  on conflict (message_id) do update
+  set
+    priority = excluded.priority,
+    armed_at = excluded.armed_at,
+    due_at = excluded.due_at,
+    claimed_at = null,
+    attempts = 0,
+    last_error = null;
+
+  return null;
+end;
+$$;
+
+-- An account's own `local` message is delivered as it is written: there is
+-- no service between it and the members who read it.
+create function public.deliver_local_message() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.messages
+  set status = jsonb_build_object('delivered', now())
+  where id = new.id;
+
+  return null;
 end;
 $$;

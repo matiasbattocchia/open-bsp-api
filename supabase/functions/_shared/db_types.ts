@@ -754,29 +754,39 @@ export type Database = {
           created_at: string
           id: string
           key: string
+          key_hash: string
           name: string
           organization_id: string
           role: Database["public"]["Enums"]["role"]
           updated_at: string
+          vault: Json | null
+          vault_id: string | null
+          decrypted_vault: Json | null
         }
-        ComputedFields: never
+        ComputedFields: "decrypted_vault"
         Insert: {
           created_at?: string
           id?: string
           key: string
+          key_hash: string
           name: string
           organization_id: string
           role?: Database["public"]["Enums"]["role"]
           updated_at?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Update: {
           created_at?: string
           id?: string
           key?: string
+          key_hash?: string
           name?: string
           organization_id?: string
           role?: Database["public"]["Enums"]["role"]
           updated_at?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Relationships: [
           {
@@ -954,6 +964,54 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      dispatch_queue: {
+        Row: {
+          armed_at: string
+          attempts: number
+          claimed_at: string | null
+          due_at: string
+          last_error: string | null
+          message_id: string
+          organization_address: string
+          organization_id: string
+          priority: Database["public"]["Enums"]["dispatch_priority"]
+          service: Database["public"]["Enums"]["service"]
+        }
+        ComputedFields: never
+        Insert: {
+          armed_at: string
+          attempts?: number
+          claimed_at?: string | null
+          due_at: string
+          last_error?: string | null
+          message_id: string
+          organization_address: string
+          organization_id: string
+          priority: Database["public"]["Enums"]["dispatch_priority"]
+          service: Database["public"]["Enums"]["service"]
+        }
+        Update: {
+          armed_at?: string
+          attempts?: number
+          claimed_at?: string | null
+          due_at?: string
+          last_error?: string | null
+          message_id?: string
+          organization_address?: string
+          organization_id?: string
+          priority?: Database["public"]["Enums"]["dispatch_priority"]
+          service?: Database["public"]["Enums"]["service"]
+        }
+        Relationships: [
+          {
+            foreignKeyName: "dispatch_queue_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: true
+            referencedRelation: "messages"
             referencedColumns: ["id"]
           },
         ]
@@ -1412,16 +1470,17 @@ export type Database = {
           operations: Database["public"]["Enums"]["webhook_operation"][]
           organization_id: string
           paused_at: string | null
-          previous_signing_secret: string | null
-          signing_secret: string
           signing_secret_rotated_at: string | null
           table_name: Database["public"]["Enums"]["webhook_table"] | null
           tables: Database["public"]["Enums"]["webhook_table"][]
           token: string | null
           updated_at: string
           url: string
+          vault: Json | null
+          vault_id: string | null
+          decrypted_vault: Json | null
         }
-        ComputedFields: never
+        ComputedFields: "decrypted_vault"
         Insert: {
           created_at?: string
           failing_since?: string | null
@@ -1432,14 +1491,14 @@ export type Database = {
           operations: Database["public"]["Enums"]["webhook_operation"][]
           organization_id: string
           paused_at?: string | null
-          previous_signing_secret?: string | null
-          signing_secret?: string
           signing_secret_rotated_at?: string | null
           table_name?: Database["public"]["Enums"]["webhook_table"] | null
           tables: Database["public"]["Enums"]["webhook_table"][]
           token?: string | null
           updated_at?: string
           url: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Update: {
           created_at?: string
@@ -1451,14 +1510,14 @@ export type Database = {
           operations?: Database["public"]["Enums"]["webhook_operation"][]
           organization_id?: string
           paused_at?: string | null
-          previous_signing_secret?: string | null
-          signing_secret?: string
           signing_secret_rotated_at?: string | null
           table_name?: Database["public"]["Enums"]["webhook_table"] | null
           tables?: Database["public"]["Enums"]["webhook_table"][]
           token?: string | null
           updated_at?: string
           url?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Relationships: [
           {
@@ -1537,22 +1596,56 @@ export type Database = {
         Args: { p_id: string; p_organization_id: string; p_user_id: string }
         Returns: boolean
       }
+      api_key_hash: { Args: { key: string }; Returns: string }
       commit_dispatched_message: {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean
       }
-      decrypted_vault: {
-        Args: {
-          "": Database["public"]["Tables"]["organizations_addresses"]["Row"]
-        }
-        Returns: {
-          error: true
-        } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
-      }
+      decrypted_vault:
+        | {
+            Args: { "": Database["public"]["Tables"]["api_keys"]["Row"] }
+            Returns: {
+              error: true
+            } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+          }
+        | {
+            Args: {
+              "": Database["public"]["Tables"]["organizations_addresses"]["Row"]
+            }
+            Returns: {
+              error: true
+            } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+          }
+        | {
+            Args: { "": Database["public"]["Tables"]["webhooks"]["Row"] }
+            Returns: {
+              error: true
+            } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+          }
       deliver_webhooks: { Args: Record<PropertyKey, never>; Returns: undefined }
+      dispatch_messages: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
+      dispatch_priority_of: {
+        Args: {
+          content: Json
+          conversation_id: string
+          organization_id: string
+        }
+        Returns: Database["public"]["Enums"]["dispatch_priority"]
+      }
+      dispatch_rate: {
+        Args: { extra: Json; service: Database["public"]["Enums"]["service"] }
+        Returns: number
+      }
       fill_template_text: {
         Args: { _part: string; _template: string; _text: string; _values: Json }
         Returns: string
+      }
+      finish_dispatches: {
+        Args: { claimed_at: string; results: Json }
+        Returns: undefined
       }
       finish_webhook_deliveries: {
         Args: { claimed_at: string; results: Json; webhook_id: string }
@@ -1599,6 +1692,13 @@ export type Database = {
         Returns: boolean
       }
       is_media_visible: { Args: { object_name: string }; Returns: boolean }
+      may_read_vault: {
+        Args: {
+          least_role: Database["public"]["Enums"]["role"]
+          organization_id: string
+        }
+        Returns: boolean
+      }
       merge_update_jsonb: {
         Args: { object: Json; path: string[]; target: Json }
         Returns: Json
@@ -1625,6 +1725,10 @@ export type Database = {
         Args: { service: Database["public"]["Enums"]["service"]; type: string }
         Returns: number
       }
+      tidy_dispatch_queue: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       tidy_webhook_deliveries: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -1632,6 +1736,7 @@ export type Database = {
       whatsapp_number: { Args: { typed: string }; Returns: string }
     }
     Enums: {
+      dispatch_priority: "engaged" | "normal" | "bulk"
       log_level: "info" | "warning" | "error"
       role: "owner" | "admin" | "member"
       service:
@@ -1657,6 +1762,63 @@ export type Database = {
   }
   storage: {
     Tables: {
+      bucket_lifecycle_states: {
+        Row: {
+          bucket_id: string
+          claim_id: string | null
+          claim_until: string | null
+          continuation: Json | null
+          failure_count: number
+          generation: string | null
+          last_completed_at: string | null
+          last_error: Json | null
+          last_result: Json | null
+          last_started_at: string | null
+          last_success_at: string | null
+          next_run_at: string | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          bucket_id: string
+          claim_id?: string | null
+          claim_until?: string | null
+          continuation?: Json | null
+          failure_count?: number
+          generation?: string | null
+          last_completed_at?: string | null
+          last_error?: Json | null
+          last_result?: Json | null
+          last_started_at?: string | null
+          last_success_at?: string | null
+          next_run_at?: string | null
+          updated_at?: string
+        }
+        Update: {
+          bucket_id?: string
+          claim_id?: string | null
+          claim_until?: string | null
+          continuation?: Json | null
+          failure_count?: number
+          generation?: string | null
+          last_completed_at?: string | null
+          last_error?: Json | null
+          last_result?: Json | null
+          last_started_at?: string | null
+          last_success_at?: string | null
+          next_run_at?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "bucket_lifecycle_states_bucket_id_fkey"
+            columns: ["bucket_id"]
+            isOneToOne: true
+            referencedRelation: "buckets"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       buckets: {
         Row: {
           allowed_mime_types: string[] | null
@@ -1664,12 +1826,15 @@ export type Database = {
           created_at: string | null
           file_size_limit: number | null
           id: string
+          lifecycle_configuration: Json | null
+          lifecycle_configuration_generation: string | null
           name: string
           owner: string | null
           owner_id: string | null
           public: boolean | null
           type: Database["storage"]["Enums"]["buckettype"]
           updated_at: string | null
+          versioning_status: string
         }
         ComputedFields: never
         Insert: {
@@ -1678,12 +1843,15 @@ export type Database = {
           created_at?: string | null
           file_size_limit?: number | null
           id: string
+          lifecycle_configuration?: Json | null
+          lifecycle_configuration_generation?: string | null
           name: string
           owner?: string | null
           owner_id?: string | null
           public?: boolean | null
           type?: Database["storage"]["Enums"]["buckettype"]
           updated_at?: string | null
+          versioning_status?: string
         }
         Update: {
           allowed_mime_types?: string[] | null
@@ -1691,12 +1859,15 @@ export type Database = {
           created_at?: string | null
           file_size_limit?: number | null
           id?: string
+          lifecycle_configuration?: Json | null
+          lifecycle_configuration_generation?: string | null
           name?: string
           owner?: string | null
           owner_id?: string | null
           public?: boolean | null
           type?: Database["storage"]["Enums"]["buckettype"]
           updated_at?: string | null
+          versioning_status?: string
         }
         Relationships: []
       }
@@ -1850,6 +2021,31 @@ export type Database = {
           },
         ]
       }
+      lifecycle_abandoned_artifacts: {
+        Row: {
+          attempted_at: string
+          bucket_id: string
+          key: string
+          name: string
+          version: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          attempted_at?: string
+          bucket_id: string
+          key: string
+          name: string
+          version?: string | null
+        }
+        Update: {
+          attempted_at?: string
+          bucket_id?: string
+          key?: string
+          name?: string
+          version?: string | null
+        }
+        Relationships: []
+      }
       migrations: {
         Row: {
           executed_at: string | null
@@ -1874,9 +2070,12 @@ export type Database = {
       }
       objects: {
         Row: {
+          archived_at: string | null
           bucket_id: string | null
           created_at: string | null
           id: string
+          is_delete_marker: boolean
+          is_versioned: boolean
           last_accessed_at: string | null
           metadata: Json | null
           name: string | null
@@ -1889,9 +2088,12 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          archived_at?: string | null
           bucket_id?: string | null
           created_at?: string | null
           id?: string
+          is_delete_marker?: boolean
+          is_versioned?: boolean
           last_accessed_at?: string | null
           metadata?: Json | null
           name?: string | null
@@ -1903,9 +2105,12 @@ export type Database = {
           version?: string | null
         }
         Update: {
+          archived_at?: string | null
           bucket_id?: string | null
           created_at?: string | null
           id?: string
+          is_delete_marker?: boolean
+          is_versioned?: boolean
           last_accessed_at?: string | null
           metadata?: Json | null
           name?: string | null
@@ -2091,6 +2296,14 @@ export type Database = {
         Args: { bucketid: string; metadata: Json; name: string; owner: string }
         Returns: undefined
       }
+      delete_lifecycle_objects: {
+        Args: { object_ids: string[] }
+        Returns: {
+          id: string
+          is_delete_marker: boolean
+          metadata: Json
+        }[]
+      }
       extension: { Args: { name: string }; Returns: string }
       filename: { Args: { name: string }; Returns: string }
       foldername: { Args: { name: string }; Returns: string[] }
@@ -2099,7 +2312,7 @@ export type Database = {
         Returns: string
       }
       get_size_by_bucket: {
-        Args: Record<PropertyKey, never>
+        Args: { delete_markers?: string; noncurrent_versions?: string }
         Returns: {
           bucket_id: string
           size: number
@@ -2113,6 +2326,7 @@ export type Database = {
           next_key_token?: string
           next_upload_token?: string
           prefix_param: string
+          raw_prefix_param?: string
         }
         Returns: {
           created_at: string
@@ -2123,28 +2337,42 @@ export type Database = {
       list_objects_with_delimiter: {
         Args: {
           _bucket_id: string
+          delete_markers?: string
           delimiter_param: string
           max_keys?: number
           next_token?: string
+          next_token_archived_at?: string
+          next_token_version?: string
+          noncurrent_versions?: string
           prefix_param: string
           sort_order?: string
           start_after?: string
         }
         Returns: {
+          archived_at: string
           created_at: string
           id: string
+          is_delete_marker: boolean
+          is_versioned: boolean
           last_accessed_at: string
           metadata: Json
           name: string
           updated_at: string
+          version: string
         }[]
       }
       operation: { Args: Record<PropertyKey, never>; Returns: string }
+      reconcile_lifecycle_state: {
+        Args: { policy_changed: boolean; target_bucket_id: string }
+        Returns: undefined
+      }
       search: {
         Args: {
           bucketname: string
+          delete_markers?: string
           levels?: number
           limits?: number
+          noncurrent_versions?: string
           offsets?: number
           prefix: string
           search?: string
@@ -2152,16 +2380,22 @@ export type Database = {
           sortorder?: string
         }
         Returns: {
+          archived_at: string
           created_at: string
           id: string
+          is_delete_marker: boolean
+          is_versioned: boolean
           last_accessed_at: string
           metadata: Json
           name: string
           updated_at: string
+          version: string
         }[]
       }
       search_by_timestamp: {
         Args: {
+          delete_markers?: string
+          noncurrent_versions?: string
           p_bucket_id: string
           p_level: number
           p_limit: number
@@ -2170,36 +2404,50 @@ export type Database = {
           p_sort_column_after: string
           p_sort_order: string
           p_start_after: string
+          p_start_after_version?: string
         }
         Returns: {
+          archived_at: string
           created_at: string
           id: string
+          is_delete_marker: boolean
+          is_versioned: boolean
           key: string
           last_accessed_at: string
           metadata: Json
           name: string
           updated_at: string
+          version: string
         }[]
       }
       search_v2: {
         Args: {
           bucket_name: string
+          delete_markers?: string
           levels?: number
           limits?: number
+          noncurrent_versions?: string
           prefix: string
           sort_column?: string
           sort_column_after?: string
           sort_order?: string
           start_after?: string
+          start_after_archived_at?: string
+          start_after_is_continuation?: boolean
+          start_after_version?: string
         }
         Returns: {
+          archived_at: string
           created_at: string
           id: string
+          is_delete_marker: boolean
+          is_versioned: boolean
           key: string
           last_accessed_at: string
           metadata: Json
           name: string
           updated_at: string
+          version: string
         }[]
       }
     }
@@ -2332,6 +2580,7 @@ export const Constants = {
   },
   public: {
     Enums: {
+      dispatch_priority: ["engaged", "normal", "bulk"],
       log_level: ["info", "warning", "error"],
       role: ["owner", "admin", "member"],
       service: [

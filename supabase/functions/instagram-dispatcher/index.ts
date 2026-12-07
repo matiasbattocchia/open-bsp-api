@@ -1,7 +1,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
 import {
-  createUnsecureClient,
+  type Client,
+  serveDispatcher,
+  type Verdict,
+} from "../_shared/dispatch_queue.ts";
+import {
   type IgAttachmentType,
   type IgEndpointMessage,
   type IgEndpointMessageResponse,
@@ -11,10 +15,8 @@ import {
   type IgRecipient,
   type IgSenderAction,
   type IncomingStatus,
-  isServiceRole,
   type MessageRow,
   type OutgoingMessage,
-  type WebhookPayload,
 } from "../_shared/supabase.ts";
 import { resolveMediaUrl } from "../_shared/media.ts";
 import {
@@ -313,15 +315,10 @@ async function postPayloadToInstagramEndpoint({
   return await response.json();
 }
 
-Deno.serve(async (req) => {
-  if (!isServiceRole(req.headers.get("Authorization"))) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
-  const client = createUnsecureClient();
-
-  const message = ((await req.json()) as WebhookPayload<MessageRow>).record!;
-
+async function dispatch(
+  client: Client,
+  message: MessageRow,
+): Promise<void> {
   log.info(`Dispatching message ${message.id}`, message);
 
   // The recipient is the conversation's peer - Instagram only has direct
@@ -332,7 +329,7 @@ Deno.serve(async (req) => {
     );
   }
 
-  if (await refuseDisconnected(client, message)) return new Response();
+  if (await refuseDisconnected(client, message)) return;
 
   const { data: account } = await client
     .from("organizations_addresses")
@@ -369,7 +366,7 @@ Deno.serve(async (req) => {
             access_token,
           });
 
-          return new Response();
+          return;
       }
 
       if (content.kind === "comment") {
@@ -385,7 +382,7 @@ Deno.serve(async (req) => {
           status: { accepted: new Date().toISOString() },
         });
 
-        return new Response();
+        return;
       }
 
       const payloads = await outgoingMessageToPayloads({
@@ -448,7 +445,7 @@ Deno.serve(async (req) => {
           .eq("id", message.id)
           .throwOnError();
 
-        // Rethrow so the function returns 500 and the cron retries.
+        // Rethrow: the dispatch queue tries it again.
         throw error;
       }
 
@@ -512,7 +509,7 @@ Deno.serve(async (req) => {
     );
 
     if (!readReceipt && !typingIndicator) {
-      return new Response();
+      return;
     }
 
     // Instagram sender actions must be sent one at a time, each carrying only
@@ -559,6 +556,20 @@ Deno.serve(async (req) => {
       throw error;
     }
   }
+}
 
-  return new Response();
-});
+/**
+ * Instagram's codes for waiting, in an error a send threw: they stop the
+ * account's batch (2 service overloaded, 4 app rate limit, 613 calls limit,
+ * 80007 rate limit).
+ */
+const STOP_META_CODES = new Set([2, 4, 613, 80007]);
+
+function judge(error: unknown): Verdict | undefined {
+  if (!(error instanceof InstagramError)) return undefined;
+  const code = (error.cause as IgErrorResponse | undefined)?.error?.code;
+  if (code != null && STOP_META_CODES.has(code)) return { stop: true };
+  return undefined;
+}
+
+serveDispatcher({ dispatch, judge });

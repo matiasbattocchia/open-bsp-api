@@ -81,14 +81,19 @@ export type IncomingStatus = {
 export type OutgoingStatus = {
   pending?: string | null; // as IncomingStatus: null retracts the arm bit
   held_for_quality_assessment?: string;
-  accepted?: string;
-  sent?: string;
+  // accepted, sent and failed: null retracts them when a message is armed
+  // again (a rescheduling).
+  accepted?: string | null;
+  sent?: string | null;
   delivered?: Receipt; // per-participant map on external group messages
   read?: Receipt; // per-participant map on external group messages
   played?: Receipt; // past read: a voice note heard, a view-once medium opened (whatsapp-web)
   edited?: string; // sender edited the message (Instagram, WhatsApp coexistence)
   deleted?: string; // sender deleted/revoked the message (Instagram, WhatsApp coexistence)
-  failed?: string;
+  failed?: string | null;
+  // When a message the service held back goes again (WhatsApp's 131049,
+  // whatsapp-webhook/reschedule.ts); the dispatch queue waits for it.
+  rescheduled?: string;
   preprocessing?: string;
   preprocessed?: string;
   // A post being published (_shared/publish.ts): when the run publishing it

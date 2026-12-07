@@ -11,18 +11,22 @@ create table public.webhooks (
   -- For every table it lists; logs only has inserts.
   operations public.webhook_operation[] not null,
   url character varying not null,
-  -- Sent as is, `authorization: Bearer <token>`.
+  -- Its secrets, kept in Supabase Vault (see store_vault) and read from
+  -- decrypted_vault:
+  -- - `token`, the owner's, sent as is: `authorization: Bearer <token>`;
+  -- - `signing_secret`, which signs every delivery (Standard Webhooks:
+  --   webhook-id, webhook-timestamp, webhook-signature), so the endpoint can
+  --   tell it is OpenBSP's and unchanged. OpenBSP's to make: generated at
+  --   insert, replaced by rotate_webhook_secret;
+  -- - `previous_signing_secret`, the one before the last rotation, which
+  --   still signs beside the new one for 24 hours, so the endpoint can switch
+  --   without missing deliveries.
+  vault jsonb,
+  vault_id uuid,
+  -- Deprecated, to be removed on 2027-01-06: a copy of the vault's token,
+  -- for clients written before the vault. Writing it sets the vault's
+  -- (mirror_webhook_token).
   token character varying,
-  -- Signs every delivery (Standard Webhooks: webhook-id, webhook-timestamp,
-  -- webhook-signature), so the endpoint can tell it is OpenBSP's and
-  -- unchanged. OpenBSP's to make: generated at insert, replaced by
-  -- rotate_webhook_secret.
-  signing_secret text default (
-    'whsec_' || encode(extensions.gen_random_bytes(32), 'base64')
-  ) not null,
-  -- The secret before the last rotation, which still signs beside the new
-  -- one for 24 hours, so the endpoint can switch without missing deliveries.
-  previous_signing_secret text,
   signing_secret_rotated_at timestamp with time zone,
   -- Set by an owner to stop the deliveries, or by the deliverer when the
   -- endpoint says it is gone (410) or has failed every delivery for 3 days.
@@ -98,3 +102,24 @@ before insert or update
 on public.webhooks
 for each row
 execute function public.keep_webhook_signing_secret();
+
+create trigger set_token
+before insert or update
+on public.webhooks
+for each row
+execute function public.mirror_webhook_token();
+
+-- After keep_webhook_signing_secret and set_token, which fire before it by
+-- name.
+create trigger set_vault
+before insert or update
+on public.webhooks
+for each row
+execute function public.store_vault();
+
+create trigger delete_vault
+after delete
+on public.webhooks
+for each row
+when (old.vault_id is not null)
+execute function public.store_vault();

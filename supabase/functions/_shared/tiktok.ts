@@ -7,6 +7,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "./logger.ts";
 import { retrying } from "./media.ts";
+import { clearDeadToken } from "./connections.ts";
 import type { Json } from "./db_types.ts";
 import type {
   OrganizationAddressIssue,
@@ -321,6 +322,11 @@ export type TikTokAccount = {
  * are told to connect it again. The row stays connected and keeps its place
  * under the connections cap for the re-login. Flagging it again is a no-op for
  * the email (see notify_address_issue).
+ * Flags a connected account whose authorization died — the refresh token
+ * expired after a year, or the owner revoked it — so the account's members
+ * are told to connect it again. The row stays connected, and gives its place
+ * under the connections cap back until the re-login. Flagging it again is a
+ * no-op for the email (see notify_address_issue).
  */
 export async function flagExpiredToken(
   client: SupabaseClient,
@@ -368,15 +374,18 @@ export async function ensureFreshToken(
   try {
     const token = await refreshToken(refresh_token);
 
-    // extra and vault merge: the untouched keys stay. A token that refreshes
-    // is alive.
+    // extra and vault merge: the untouched keys stay. Kept whatever the
+    // flag's fate: the refresh token may be spent.
     await client
       .from("organizations_addresses")
-      .update({ ...tokenFields(token, refresh_token), issue: null })
+      .update(tokenFields(token, refresh_token))
       .eq("organization_id", organization_id)
       .eq("service", "tiktok")
       .eq("address", address)
       .throwOnError();
+
+    // A token that refreshes is alive.
+    await clearDeadToken(client, organization_id, "tiktok", address);
 
     return token.access_token;
   } catch (error) {

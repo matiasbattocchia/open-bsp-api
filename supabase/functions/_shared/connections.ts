@@ -23,6 +23,12 @@ export function isQuotaError(error: unknown): boolean {
  * connected - nothing new is being connected, a refresh never fails - and
  * otherwise the tier's connections cap decides, by billing.check_limit: the
  * same check the database runs when the row turns connected.
+ * Whether the organization may connect this account. True when it already
+ * holds a place: connected, with a live token — nothing new is being
+ * connected, a refresh never fails. Otherwise, a dead token included (it gave
+ * its place back), the tier's connections cap decides, by
+ * billing.check_limit: the same check the database runs when the account
+ * starts counting.
  *
  * Flows call it before any step outside the database, so a refusal leaves
  * nothing half-done at the provider (a WhatsApp number subscribed to our app,
@@ -41,7 +47,8 @@ export async function canConnect(
       .select("address")
       .eq("organization_id", organization_id)
       .eq("service", service)
-      .eq("status", "connected");
+      .eq("status", "connected")
+      .or("issue.is.null,issue->>reason.neq.expired");
 
     query = match.address
       ? query.eq("address", match.address)
@@ -59,6 +66,37 @@ export async function canConnect(
   if (!error) return true;
   if (isQuotaError(error)) return false;
   throw error;
+}
+
+/**
+ * Clears a dead token's flag once the token works again, where nobody would
+ * see a refusal: a send that went through, a refresh. A dead token gave the
+ * account's place under the connections cap back, and taking it again is
+ * checked like any connection: over the cap the flag stays, until someone
+ * frees a place and reconnects it.
+ */
+export async function clearDeadToken(
+  client: SupabaseClient,
+  organization_id: string,
+  service: Service,
+  address: string,
+): Promise<void> {
+  const { error } = await client
+    .from("organizations_addresses")
+    .update({ issue: null })
+    .eq("organization_id", organization_id)
+    .eq("service", service)
+    .eq("address", address)
+    .eq("issue->>reason", "expired");
+
+  if (!error) return;
+  if (!isQuotaError(error)) throw error;
+
+  log.warn("Token alive again, but over the connections cap", {
+    organization_id,
+    service,
+    address,
+  });
 }
 
 /**

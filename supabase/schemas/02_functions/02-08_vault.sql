@@ -74,29 +74,3 @@ begin
   return new;
 end;
 $$;
-
--- An account's tokens, written into `extra` by code from before the vault,
--- go to the vault too, so that code can run beside the vault while it is
--- replaced. It goes once the tokens have left `extra`.
-create function public.copy_tokens_to_vault() returns trigger
-language plpgsql
-set search_path = ''
-as $$
-declare
-  key text;
-  written jsonb;
-begin
-  foreach key in array array['access_token', 'refresh_token'] loop
-    written := new.extra -> key;
-
-    if written is distinct from (
-      case when tg_op = 'UPDATE' then old.extra -> key end
-    ) then
-      new.vault := coalesce(new.vault, '{}')
-        || jsonb_build_object(key, coalesce(written, 'null'::jsonb));
-    end if;
-  end loop;
-
-  return new;
-end;
-$$;

@@ -244,8 +244,19 @@ $$;
 -- an existing row going from disconnected to connected, which is how a
 -- re-onboarding lands (an upsert onto the old row takes the update path). A
 -- row that stays connected is not checked: refreshing a token never fails.
+-- An account counts while it is connected and its token is alive: a dead
+-- token (the `expired` issue) frees its place like a disconnect, though the
+-- row stays connected for the messages that still arrive. `local` (the org
+-- itself) and `slack` (members' own identities) never count. Disconnecting
+-- keeps the row, since conversations hang off it, so the gauge follows status
+-- and issue transitions, not only inserts and deletes.
+-- Any account starting to count is checked against the cap — a new one, an
+-- existing row going from disconnected to connected, which is how a
+-- re-onboarding lands (an upsert onto the old row takes the update path), and
+-- a dead token coming back. One that keeps counting is not checked:
+-- refreshing a live token never fails.
 -- Writers that cannot surface an error to a person (provider webhooks, the
--- bridge's session events) catch the PT402 and record the refusal instead.
+-- bridge's session events, a token refresh) catch the PT402 instead.
 create function billing.update_account_usage() returns trigger
 language plpgsql
 security definer
@@ -257,11 +268,19 @@ declare
   _new int := 0;
 begin
   if tg_op <> 'INSERT' then
-    _old := (old.service not in ('local', 'slack') and old.status = 'connected')::int;
+    _old := (
+      old.service not in ('local', 'slack')
+      and old.status = 'connected'
+      and coalesce(old.issue ->> 'reason', '') <> 'expired'
+    )::int;
   end if;
 
   if tg_op <> 'DELETE' then
-    _new := (new.service not in ('local', 'slack') and new.status = 'connected')::int;
+    _new := (
+      new.service not in ('local', 'slack')
+      and new.status = 'connected'
+      and coalesce(new.issue ->> 'reason', '') <> 'expired'
+    )::int;
   end if;
 
   if _new = _old then

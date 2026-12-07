@@ -86,7 +86,7 @@ curl -X POST 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/webhooks' \
     "tables": ["organizations_addresses", "logs"],
     "operations": ["insert", "update"],
     "url": "https://your-app.com/openbsp/accounts",
-    "token": "<your shared secret>"
+    "vault": { "token": "<your shared secret>" }
   }'
 ```
 
@@ -98,9 +98,11 @@ see step 7). One webhook lists several tables, and an organization has at most
 3. OpenBSP `POST`s `{ id, entity, action, data: <row> }` to your `url`, with
 `Authorization: Bearer <token>` if you set one. A delivery your endpoint fails
 is tried again for 12 hours, with the same `id`: drop one already seen. Each
-delivery is also signed with the webhook's `signing_secret` (in the response to
-the POST above), the [Standard Webhooks](https://www.standardwebhooks.com) way:
-verify `webhook-signature` with one of its libraries before trusting the body.
+delivery is also signed with the webhook's `signing_secret`, the
+[Standard Webhooks](https://www.standardwebhooks.com) way: verify
+`webhook-signature` with one of its libraries before trusting the body. The
+secret is in the webhook's `decrypted_vault`: add `?select=id,decrypted_vault`
+and `-H 'Prefer: return=representation'` to the POST above to get it back.
 
 ## 5. Mint an onboarding link (API key)
 
