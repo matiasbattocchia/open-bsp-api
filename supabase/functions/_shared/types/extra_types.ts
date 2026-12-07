@@ -206,6 +206,12 @@ export type WebhookVault = {
   previous_signing_secret?: string;
 };
 
+// api_keys.decrypted_vault: the key, which OpenBSP makes at insert and never
+// changes.
+export type ApiKeyVault = {
+  key?: string;
+};
+
 export type OrganizationAddressVault = {
   // WhatsApp: the Meta system-user token (absent: ours, the fallback).
   // Instagram: the account's long-lived token (60 days). TikTok: 24 hours.

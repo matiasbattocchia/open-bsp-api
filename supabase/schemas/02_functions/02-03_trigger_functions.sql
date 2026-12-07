@@ -994,6 +994,54 @@ begin
 end;
 $$;
 
+-- An API key's sha256, in hex: what api_keys.key_hash holds, so a request's
+-- `api-key` header finds its row while the key itself stays in the vault.
+create function public.api_key_hash(key text) returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select encode(sha256(convert_to(key, 'UTF8')), 'hex');
+$$;
+
+-- An API key is OpenBSP's to make, at insert, and the client reads it back
+-- from decrypted_vault; the functions (service role) may bring their own. It
+-- never changes: to replace a key, make another and delete it.
+--
+-- The deprecated `key` column holds a copy, and a client written before the
+-- vault may still bring its own there at insert.
+create function public.keep_api_key() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  _key text;
+begin
+  if tg_op = 'UPDATE' then
+    new.key := old.key;
+    new.key_hash := old.key_hash;
+    new.vault := old.vault;
+    return new;
+  end if;
+
+  _key := coalesce(
+    new.key,
+    case
+      when current_user not in ('anon', 'authenticated')
+        and jsonb_typeof(new.vault -> 'key') = 'string'
+      then new.vault ->> 'key'
+    end,
+    'sk_' || encode(extensions.gen_random_bytes(16), 'hex')
+  );
+
+  new.vault := jsonb_build_object('key', _key);
+  new.key := _key;
+  new.key_hash := public.api_key_hash(_key);
+
+  return new;
+end;
+$$;
+
 -- A queued send's priority, fixed when queued: engaged when the contact
 -- wrote in the last 10 minutes (a conversation going on), else bulk for a
 -- template (what a campaign sends), else normal.

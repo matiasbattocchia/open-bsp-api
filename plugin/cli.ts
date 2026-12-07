@@ -36,6 +36,7 @@ import {
 } from "./org.ts";
 import { describeSession, publishPost, sendReply } from "./core.ts";
 import { API_REFERENCE } from "../supabase/functions/_shared/api_reference.ts";
+import { apiKeyHash } from "../supabase/functions/_shared/crypto.ts";
 import {
   METRICS_DAYS,
   readMetrics,
@@ -117,7 +118,7 @@ async function signedIn(): Promise<Session> {
     const { data: key } = await supabase
       .from("api_keys")
       .select("name, organization_id, role, organizations(name)")
-      .eq("key", apiKey)
+      .eq("key_hash", await apiKeyHash(apiKey))
       .maybeSingle()
       .throwOnError();
     if (!key) throw new Error("OPENBSP_API_KEY is not a key OpenBSP knows");

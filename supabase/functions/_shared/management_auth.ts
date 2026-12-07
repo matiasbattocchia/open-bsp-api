@@ -9,6 +9,7 @@ import { createApiClient, createClient } from "./supabase.ts";
 import type { ApiKeyRow } from "./types/database_types.ts";
 import type { Database } from "./db_types.ts";
 import * as log from "./logger.ts";
+import { apiKeyHash } from "./crypto.ts";
 
 type Service = Database["public"]["Enums"]["service"];
 type Role = Database["public"]["Enums"]["role"];
@@ -65,7 +66,7 @@ export const authenticate: Middleware = async (c, next) => {
   const { data: apiKey, error } = await client
     .from("api_keys")
     .select()
-    .eq("key", token)
+    .eq("key_hash", await apiKeyHash(token))
     .maybeSingle();
 
   if (error || !apiKey) {

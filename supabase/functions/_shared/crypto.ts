@@ -13,3 +13,19 @@ export function timingSafeEqual(a: string, b: string): boolean {
   }
   return diff === 0;
 }
+
+/**
+ * An API key's sha256, in hex: what `api_keys.key_hash` holds (the database's
+ * api_key_hash), so a request's key finds its row while the key itself stays
+ * in the vault.
+ */
+export async function apiKeyHash(key: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(key),
+  );
+  return Array.from(
+    new Uint8Array(digest),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+}

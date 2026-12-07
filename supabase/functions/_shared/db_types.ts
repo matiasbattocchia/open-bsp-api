@@ -754,29 +754,39 @@ export type Database = {
           created_at: string
           id: string
           key: string
+          key_hash: string
           name: string
           organization_id: string
           role: Database["public"]["Enums"]["role"]
           updated_at: string
+          vault: Json | null
+          vault_id: string | null
+          decrypted_vault: Json | null
         }
-        ComputedFields: never
+        ComputedFields: "decrypted_vault"
         Insert: {
           created_at?: string
           id?: string
           key: string
+          key_hash: string
           name: string
           organization_id: string
           role?: Database["public"]["Enums"]["role"]
           updated_at?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Update: {
           created_at?: string
           id?: string
           key?: string
+          key_hash?: string
           name?: string
           organization_id?: string
           role?: Database["public"]["Enums"]["role"]
           updated_at?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Relationships: [
           {
@@ -1586,11 +1596,18 @@ export type Database = {
         Args: { p_id: string; p_organization_id: string; p_user_id: string }
         Returns: boolean
       }
+      api_key_hash: { Args: { key: string }; Returns: string }
       commit_dispatched_message: {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean
       }
       decrypted_vault:
+        | {
+            Args: { "": Database["public"]["Tables"]["api_keys"]["Row"] }
+            Returns: {
+              error: true
+            } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+          }
         | {
             Args: {
               "": Database["public"]["Tables"]["organizations_addresses"]["Row"]
@@ -1675,6 +1692,13 @@ export type Database = {
         Returns: boolean
       }
       is_media_visible: { Args: { object_name: string }; Returns: boolean }
+      may_read_vault: {
+        Args: {
+          least_role: Database["public"]["Enums"]["role"]
+          organization_id: string
+        }
+        Returns: boolean
+      }
       merge_update_jsonb: {
         Args: { object: Json; path: string[]; target: Json }
         Returns: Json

@@ -13,6 +13,7 @@ import type { IncomingStatus, OutgoingStatus } from "./status_types.ts";
 import type { ConversationType } from "./conversation_types.ts";
 import type {
   AIAgentExtra,
+  ApiKeyVault,
   ContactAddressExtra,
   ConversationExtra,
   HumanAgentExtra,
@@ -72,6 +73,19 @@ export type Database = MergeDeep<
           };
           Update: {
             vault?: VaultWrite<Pick<WebhookVault, "token">> | null;
+          };
+        };
+        api_keys: {
+          Row: {
+            vault: VaultKeys<ApiKeyVault> | null;
+            // Only when selected: `select("*, decrypted_vault")`.
+            decrypted_vault: ApiKeyVault | null;
+          };
+          // The key is OpenBSP's, made at insert (keep_api_key).
+          Insert: {
+            key?: string;
+            key_hash?: never;
+            vault?: never;
           };
         };
         conversations: {

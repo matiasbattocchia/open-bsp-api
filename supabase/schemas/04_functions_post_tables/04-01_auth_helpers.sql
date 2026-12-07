@@ -52,7 +52,7 @@ begin
   if api_key is not null then
     select a.organization_id into org_id
     from public.api_keys a
-    where a.key = api_key
+    where a.key_hash = public.api_key_hash(api_key)
     and (
       case (a.role::text)
         when 'owner' then 3

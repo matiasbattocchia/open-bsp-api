@@ -7,6 +7,25 @@
 -- is read again by its key: the function trusts no other field of the row it
 -- is given.
 
+-- Whether the caller reads the vault of an organization's row whose values
+-- are read from the role given up: the functions (service role) always, and
+-- nobody else when the role is null. Each table's decrypted_vault names its
+-- role.
+create function public.may_read_vault(
+  organization_id uuid,
+  least_role public.role
+) returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+  select (select auth.role()) = 'service_role'
+    or (
+      least_role is not null
+      and organization_id in (select public.get_authorized_orgs(least_role))
+    );
+$$;
+
 -- An account's credentials: the functions' (service role) and its
 -- organization's owners', except a member's personal account's (agent_id
 -- set, e.g. their Slack identity), whose credentials are the member's: the
@@ -23,12 +42,9 @@ as $$
   where a.organization_id = $1.organization_id
     and a.service = $1.service
     and a.address = $1.address
-    and (
-      (select auth.role()) = 'service_role'
-      or (
-        a.agent_id is null
-        and a.organization_id in (select public.get_authorized_orgs('owner'))
-      )
+    and public.may_read_vault(
+      a.organization_id,
+      case when a.agent_id is null then 'owner'::public.role end
     );
 $$;
 
@@ -44,8 +60,20 @@ as $$
   from public.webhooks w
   join vault.decrypted_secrets s on s.id = w.vault_id
   where w.id = $1.id
-    and (
-      (select auth.role()) = 'service_role'
-      or w.organization_id in (select public.get_authorized_orgs('owner'))
-    );
+    and public.may_read_vault(w.organization_id, 'owner');
+$$;
+
+-- An API key's key: the functions' and its organization's owners', who alone
+-- manage API keys.
+create function public.decrypted_vault(public.api_keys) returns jsonb
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  select s.decrypted_secret::jsonb
+  from public.api_keys k
+  join vault.decrypted_secrets s on s.id = k.vault_id
+  where k.id = $1.id
+    and public.may_read_vault(k.organization_id, 'owner');
 $$;

@@ -234,8 +234,8 @@ insert into public.invitations (organization_id, email, role, invited_by) values
 ;
 
 -- API Keys (for Mountain Peaks)
-insert into public.api_keys (organization_id, key, role, name) values
-  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '1234567890', 'member', 'Default')
+insert into public.api_keys (organization_id, vault, role, name) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '{"key": "1234567890"}', 'member', 'Default')
 ;
 
 -- Onboarding Tokens (for Mountain Peaks - created by Goat)

@@ -280,8 +280,11 @@ Read-only, owners: the changes waiting to go to a webhook, and those given up (k
 | id | uuid | PK, default: gen_random_uuid() |
 | organization_id | uuid | FK → organizations.id |
 | name | text | required |
-| key | text | required |
 | role | role | default: member |
+| key_hash | text | the key's sha256, in hex: find a key's row with \`key_hash=eq.<sha256>\` |
+| vault | jsonb | \`{"key": true}\`: the key is OpenBSP's, made at insert, and never changes (to replace one, create another and delete it) |
+| decrypted_vault | jsonb | \`{"key": "sk_…"}\`, for owners; not in \`*\`, select it: \`select=*,decrypted_vault\` (a write's return takes it beside named columns: \`select=id,name,role,decrypted_vault\`) |
+| key | text | deprecated, to be removed: read \`decrypted_vault\` |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 

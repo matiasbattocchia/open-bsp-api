@@ -3,6 +3,7 @@ import { Hono } from "@hono/hono";
 import { cors } from "jsr:@hono/hono/cors";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import * as log from "../_shared/logger.ts";
+import { apiKeyHash } from "../_shared/crypto.ts";
 import { canConnect } from "../_shared/connections.ts";
 import { Json } from "../_shared/db_types.ts";
 import {
@@ -116,7 +117,7 @@ app.use("*", async (c, next) => {
   const { data: apiKey, error: apiKeyError } = await client
     .from("api_keys")
     .select()
-    .eq("key", token)
+    .eq("key_hash", await apiKeyHash(token))
     .maybeSingle();
 
   if (apiKeyError || !apiKey) {
