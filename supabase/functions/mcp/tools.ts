@@ -1,5 +1,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { contactName } from "../_shared/supabase.ts";
+import {
+  contactEntries,
+  type ContactEntry,
+  contactNames,
+} from "../_shared/inbox.ts";
 import type {
   Database,
   IncomingStatus,
@@ -219,6 +224,21 @@ export async function listConversations(params: ListConversationsParams) {
     .throwOnError();
 
   const contactByAddress = new Map(contactRows.map((r) => [r.address, r]));
+  // A name a member gave, in a contact, goes first.
+  const kept = await contactNames(
+    params.supabase,
+    params.orgId,
+    conversations.map((c) =>
+      contactEntries(
+        "whatsapp",
+        c.address,
+        contactByAddress.get(c.address)?.extra,
+      )
+    ),
+  );
+  const keptByAddress = new Map(
+    conversations.map((c, i) => [c.address, kept[i]]),
+  );
 
   // Sort by the original order from query 1
   const idOrder = new Map(conversationIds.map((id, i) => [id, i]));
@@ -236,7 +256,8 @@ export async function listConversations(params: ListConversationsParams) {
 
       return {
         contact: {
-          name: contactName(contactAddress?.extra) || "Unknown",
+          name: keptByAddress.get(c.address) ||
+            contactName(contactAddress?.extra) || "Unknown",
           phone: c.address,
         },
         unread: countUnread(c.messages),
@@ -319,6 +340,11 @@ export async function fetchConversation(params: FetchConversationParams) {
     .maybeSingle()
     .throwOnError();
 
+  // A name a member gave, in a contact, goes first.
+  const [kept] = await contactNames(params.supabase, params.orgId, [
+    contactEntries("whatsapp", contactPhone, contactAddressRow?.extra),
+  ]);
+
   // Service Window Logic
   // Messages come newest first, so the first contact-authored one is the
   // latest. Uses only the fetched messages (limited by `limit` param),
@@ -356,7 +382,7 @@ export async function fetchConversation(params: FetchConversationParams) {
   return {
     account: { name: account.name, phone: account.phone },
     contact: {
-      name: contactName(contactAddressRow?.extra),
+      name: kept || contactName(contactAddressRow?.extra),
       phone: contactPhone,
     },
     service_window: serviceWindow,
@@ -402,18 +428,51 @@ export async function searchContacts(params: SearchContactsParams) {
     );
   }
 
-  const { data: contacts } = await query.limit(params.limit || 10)
-    .throwOnError();
+  const limit = params.limit || 10;
+  const { data: rows } = await query.limit(limit).throwOnError();
 
-  // A contact known through several of the org's numbers is one row per
-  // account — collapse to one result per phone.
-  const byPhone = new Map(
-    contacts.map((
-      c,
-    ) => [c.phone, { name: contactName(c.extra), phone: c.phone }]),
+  // The organization's contacts first, by the name a member gave them: those
+  // the name matches (all of them without filters), by their numbers.
+  const found = new Map<string, { name: string | undefined; phone: string }>();
+  if (params.name || !number) {
+    let kept = params.supabase
+      .from("contacts")
+      .select("name, addresses")
+      .eq("organization_id", params.orgId);
+    if (params.name) kept = kept.ilike("name", `%${params.name}%`);
+    const { data: contacts } = await kept.order("name").limit(limit)
+      .throwOnError();
+    for (const contact of contacts) {
+      for (const { phone } of contact.addresses as ContactEntry[]) {
+        if (
+          phone && !found.has(phone) &&
+          (!number || phone.includes(number)) &&
+          (!allowedContacts.length || allowedContacts.includes(phone))
+        ) {
+          found.set(phone, { name: contact.name, phone });
+        }
+      }
+    }
+  }
+
+  // Then the address book's: a contact known through several of the org's
+  // numbers is one row per account, collapsed to one result per phone, with
+  // the name a member gave first.
+  const kept = await contactNames(
+    params.supabase,
+    params.orgId,
+    rows.map((row) => contactEntries("whatsapp", row.phone, row.extra)),
   );
+  rows.forEach((row, i) => {
+    if (!found.has(row.phone)) {
+      found.set(row.phone, {
+        name: kept[i] ?? contactName(row.extra),
+        phone: row.phone,
+      });
+    }
+  });
 
-  return { contacts: [...byPhone.values()] };
+  return { contacts: [...found.values()].slice(0, limit) };
 }
 
 interface ListAccountsParams {

@@ -1261,9 +1261,13 @@ This event-driven flow ensures that each component is decoupled and scalable.
   reached at (e.g. a phone number for WhatsApp), with its display name in
   `extra`. Each row is an entry in one connection's address book — it belongs to
   an `organization_address`, and its visibility follows that account's (a
-  personal connection's contacts are the owner's). There is deliberately no
-  cross-service contact identity: openbsp is a comm layer, and who-is-who across
-  services belongs to the consumer.
+  personal connection's contacts are the owner's). The services write them;
+  members don't.
+- **contacts**: The people an organization's members keep: a name, notes, and
+  the addresses they are reached at (`addresses`: phone numbers, a service's
+  ids, handles). Who-is-who across services is what a member says: nothing links
+  a contact to `contacts_addresses`, an address matches by its value, and the
+  same address may be in two contacts.
 - **conversations**: A channel between an `organization_address` and an
   `address` (a phone number, a WhatsApp group JID, a Slack channel id) for a
   given service; belongs to an `organization`. Its `type` says which shape it

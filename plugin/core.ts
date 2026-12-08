@@ -71,13 +71,17 @@ export async function sendReply(
   );
 
   if (approve) {
+    // A name the organization gave (a contact, the address book) wins over
+    // the chat's own: a group's subject, the profile name it was opened with.
+    const peer = await createLookup(supabase).contact(
+      { ...conv, organization_id: org.orgId },
+      conv.address,
+    );
     const to = content.kind === "comment"
       ? "everyone (a public comment)"
-      : conv.name ??
-        (await createLookup(supabase).contact(
-          { ...conv, organization_id: org.orgId },
-          conv.address,
-        )).name;
+      : peer.saved
+      ? peer.name
+      : conv.name ?? peer.name;
     await approve(`${to} on ${conv.service}`, text);
   }
 

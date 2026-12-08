@@ -536,7 +536,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
     {
       ...shown("Search contacts", READS),
       description:
-        "Find contacts by name or phone number. Returns all contacts if no filters provided.",
+        "Find contacts by name or phone number: the organization's contacts first, by the names members gave them, then the WhatsApp address book. Returns all contacts if no filters provided.",
       inputSchema: {
         name: z.string().optional().describe(
           "Name to search (case-insensitive, partial match)",

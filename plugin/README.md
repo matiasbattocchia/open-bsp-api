@@ -118,7 +118,7 @@ example queries.
 query: GET /rest/v1/organizations_addresses?select=service,address,status,extra
 
 # Search contacts by name
-query: GET /rest/v1/contacts_addresses?extra->>name=ilike.*john*&select=service,address,extra
+query: GET /rest/v1/contacts?name=ilike.*john*&select=name,addresses,notes
 
 # Recent conversations
 query: GET /rest/v1/conversations?select=id,service,address,name,updated_at&order=updated_at.desc&limit=10
