@@ -58,6 +58,21 @@ alter table only public.agents
 add constraint agents_pkey
 primary key (id);
 
+-- Every member of the organization reads extra: the provider key and the
+-- tools' headers, password and token are in the vault, never here.
+alter table only public.agents
+add constraint agents_no_secrets_in_extra
+check (
+  not coalesce(extra ? 'api_key', false)
+  and not coalesce(
+    jsonb_path_exists(
+      extra,
+      '$.tools[*].config ? (exists(@.headers) || exists(@.password) || exists(@.token))'
+    ),
+    false
+  )
+);
+
 alter table only public.agents
 add constraint agents_organization_id_fkey
 foreign key (organization_id)
@@ -120,22 +135,14 @@ on public.agents
 for each row
 execute function public.moddatetime('updated_at');
 
--- After set_extra, which fires before them by name: both read the merged
--- extra. copy_agent_secrets_to_vault serves clients that write the secrets
--- in extra.
-create trigger set_secrets
-before insert or update
-on public.agents
-for each row
-execute function public.copy_agent_secrets_to_vault();
-
+-- After set_extra, which fires before it by name: it reads the merged extra.
 create trigger set_tools
 before insert or update
 on public.agents
 for each row
 execute function public.keep_agent_tool_secrets();
 
--- After set_secrets and set_tools, which fire before it by name.
+-- After set_tools, which fires before it by name.
 create trigger set_vault
 before insert or update
 on public.agents

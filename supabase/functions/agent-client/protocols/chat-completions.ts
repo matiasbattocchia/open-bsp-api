@@ -482,7 +482,9 @@ export class ChatCompletionsHandler
 
     let provider = agent.extra.api_url;
     let baseURL = agent.extra.api_url;
-    let apiKey = agent.extra.api_key;
+    // The customer's own key, kept in the agent's vault.
+    const ownKey = agent.decrypted_vault?.api_key;
+    let apiKey = ownKey;
     let model = agent.extra.model;
 
     switch (baseURL) {
@@ -516,7 +518,7 @@ export class ChatCompletionsHandler
     }
     // Note: for Bedrock, the base URL is https://${bedrock-runtime-endpoint}/openai/v1
 
-    const billable = !agent.extra.api_key;
+    const billable = !ownKey;
 
     // Fetch cost pricing before the LLM call
     const { data: row } = await this.client

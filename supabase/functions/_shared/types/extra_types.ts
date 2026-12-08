@@ -18,8 +18,6 @@ export type PreprocessingConfig = {
    * resolved it to today at yesterday's rate. Unset, gemini-3.8-flash.
    */
   model?: string;
-  // Read from the vault (OrganizationVault), where a write here is copied.
-  api_key?: string;
   language?: string;
   extra_prompt?: string;
 };
@@ -425,6 +423,8 @@ export type LocalMCPToolConfig = {
   config: {
     url: string;
     product?: "calendar" | "sheets";
+    // Kept in the agent's vault under the label (AgentVault), as extra
+    // refuses them: agent-client puts them here to run the tool.
     headers?: Record<string, string>;
     allowed_tools?: string[];
     files?: string[];
@@ -444,6 +444,8 @@ export type LocalHTTPToolConfig = {
   type: "http";
   label: string; // client label
   config: {
+    // Kept in the agent's vault under the label (AgentVault), as extra
+    // refuses them: agent-client puts them here to run the tool.
     headers?: Record<string, string>;
     url?: string;
     methods?: string[];
@@ -494,9 +496,6 @@ export type AIAgentExtra = {
   welcome_message?: string;
   description?: string;
   api_url?: string;
-  // Read from the vault (AgentVault), where a write here is copied, like the
-  // tools' headers, password and token.
-  api_key?: string;
   model?: string;
   protocol?: "chat_completions" | "responses";
   max_messages?: number;

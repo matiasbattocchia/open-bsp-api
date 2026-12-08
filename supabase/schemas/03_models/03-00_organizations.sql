@@ -18,6 +18,12 @@ alter table only public.organizations
 add constraint organizations_pkey
 primary key (id);
 
+-- Every member of the organization reads extra: the media preprocessing key
+-- is in the vault, never here.
+alter table only public.organizations
+add constraint organizations_no_secrets_in_extra
+check (not coalesce(extra -> 'media_preprocessing' ? 'api_key', false));
+
 alter table only public.organizations
 add constraint organizations_domain_check
 check (
@@ -45,16 +51,6 @@ on public.organizations
 for each row
 execute function public.moddatetime('updated_at');
 
--- After set_extra, which fires before it by name: it reads the merged extra.
--- copy_organization_secrets_to_vault serves clients that write the key in
--- extra.
-create trigger set_secrets
-before insert or update
-on public.organizations
-for each row
-execute function public.copy_organization_secrets_to_vault();
-
--- After set_secrets, which fires before it by name.
 create trigger set_vault
 before insert or update
 on public.organizations

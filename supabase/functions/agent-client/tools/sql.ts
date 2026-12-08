@@ -21,6 +21,10 @@
  * or, for libsql/Turso: "config": { "driver": "libsql", "url": "libsql://…",
  * "token": "…" }.
  *
+ * The password and the token are kept in the agent's vault under the entry's
+ * label (`vault.tools.<label>`), as extra refuses them: agent-client puts them
+ * in the config it runs with.
+ *
  * Every SQL entry gives the agent the whole SQLTools set, labeled with the
  * entry's label: getDbSchema, executeSql, bulkInsert, selectAsCsv and
  * sampleTableRows. executeSql and selectAsCsv run the SQL the model writes,

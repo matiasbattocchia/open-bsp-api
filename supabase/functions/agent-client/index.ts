@@ -47,30 +47,24 @@ const sanitizeLabel = (label: string) => {
     .replace(/[^a-z0-9_-]/g, "_");
 };
 
-// An agent's config as its tools use it: extra with the secrets its vault
-// keeps, which are the ones that count: the provider key, and each tool's
-// headers, password and token, found by its label.
+// An agent's tools as they run: each with the secrets the agent's vault keeps
+// under its label (headers, password, token).
 const withSecrets = (
   extra: AIAgentExtra,
   vault: AgentVault | null,
-): AIAgentExtra => {
-  const { api_key: _, ...rest } = extra;
-  return {
-    ...rest,
-    ...(vault?.api_key && { api_key: vault.api_key }),
-    ...(extra.tools && {
-      tools: extra.tools.map((tool) => {
-        if (!("label" in tool)) return tool;
-        const { headers: _h, password: _p, token: _t, ...config } = tool
-          .config as Record<string, unknown>;
-        return {
+): AIAgentExtra => ({
+  ...extra,
+  ...(extra.tools && {
+    tools: extra.tools.map((tool) =>
+      "label" in tool
+        ? {
           ...tool,
-          config: { ...config, ...vault?.tools?.[tool.label] },
-        } as typeof tool;
-      }),
-    }),
-  };
-};
+          config: { ...tool.config, ...vault?.tools?.[tool.label] },
+        } as typeof tool
+        : tool
+    ),
+  }),
+});
 
 export type AgentTool = {
   provider: "local";

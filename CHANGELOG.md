@@ -48,11 +48,11 @@
   `key_hash` (its sha256, in hex) finds a key's row.
 - `contacts_addresses` is read-only (an insert is refused, an update or delete
   changes nothing): the services file contacts, and a message reaches a new one.
-- An agent's tool secrets and provider key are deprecated in `extra` (`api_key`,
-  a tool's `config.headers`, `password` and `token`), and so is
-  `organizations.extra.media_preprocessing.api_key`: write them in `vault` (a
-  tool's under its label), and admins and owners read them from
-  `decrypted_vault`.
+- `agents.extra` no longer holds the provider key (`api_key`) or a tool's
+  `config.headers`, `password` and `token`, nor
+  `organizations.extra.media_preprocessing` its `api_key` (a write with one is
+  refused): write them in `vault` (a tool's under its label), and admins and
+  owners read them from `decrypted_vault`.
 - An agent's tools have labels of their own: a write with two alike (case,
   accents and symbols aside) is refused (409). Alike labels were renumbered
   (`<label> 2`).

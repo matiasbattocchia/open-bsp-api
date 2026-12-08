@@ -1715,7 +1715,6 @@ export type Database = {
         Returns: boolean
       }
       is_media_visible: { Args: { object_name: string }; Returns: boolean }
-      jsonb_overlay: { Args: { a: Json; b: Json }; Returns: Json }
       may_read_vault: {
         Args: {
           least_role: Database["public"]["Enums"]["role"]
