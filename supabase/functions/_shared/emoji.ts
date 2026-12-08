@@ -2036,3 +2036,14 @@ export function shortcodeFromEmoji(emoji: string): string | undefined {
     SHORTCODE_BY_EMOJI[emoji.replaceAll("\uFE0F", "")] ??
     SHORTCODE_BY_EMOJI[emoji + "\uFE0F"];
 }
+
+/** An emoji as it is drawn in color: a lone pictograph that is text by
+ * default (❤ U+2764, ☺ U+263A) gets the variation selector asking for the
+ * emoji (U+FE0F), which Instagram's reactions leave out. Anything else is
+ * kept as it is. */
+export function emojiPresentation(emoji: string): string {
+  return /^\p{Extended_Pictographic}$/u.test(emoji) &&
+      !/\p{Emoji_Presentation}/u.test(emoji)
+    ? `${emoji}\uFE0F`
+    : emoji;
+}

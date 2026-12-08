@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
+import { emojiPresentation } from "../_shared/emoji.ts";
 import { timingSafeEqual } from "../_shared/crypto.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import {
@@ -1254,6 +1255,8 @@ async function processMessage(request: Request): Promise<Response> {
 
       // ---- Reaction (insert new row, mirroring WA reaction model)
       if (event.reaction) {
+        const emoji = event.reaction.emoji &&
+          emojiPresentation(event.reaction.emoji);
         messages.push({
           organization_id,
           external_id: `${event.reaction.mid}#reaction#${event.timestamp}`,
@@ -1272,8 +1275,8 @@ async function processMessage(request: Request): Promise<Response> {
               ? { action: "removed" }
               : {
                 action: "added",
-                name: event.reaction.emoji,
-                unicode: event.reaction.emoji,
+                name: emoji,
+                unicode: emoji,
               },
             re_message_id: event.reaction.mid,
           },
