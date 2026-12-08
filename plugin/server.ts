@@ -221,7 +221,7 @@ const NO_ORG =
   "No organization yet — the `setup` tool creates one or joins an invitation";
 
 const mcp = new Server(
-  { name: "openbsp", version: "0.10.1" },
+  { name: "openbsp", version: "0.11.0" },
   {
     capabilities: { tools: { listChanged: true }, resources: {} },
     instructions: [
