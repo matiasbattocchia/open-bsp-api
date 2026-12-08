@@ -1,6 +1,6 @@
 {
   "name": "@openbsp/cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Read and answer WhatsApp, Instagram, TikTok and Slack messages, and reach the whole OpenBSP API, from the terminal.",
   "keywords": [
     "whatsapp",
