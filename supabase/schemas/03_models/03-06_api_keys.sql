@@ -3,9 +3,6 @@ create table public.api_keys (
   organization_id uuid not null,
   role public.role default 'member'::public.role not null,
   name text not null,
-  -- Deprecated, to be removed: a copy of the vault's key, for clients written
-  -- before the vault.
-  key text not null,
   -- The key's sha256, in hex (api_key_hash): how a request's `api-key`
   -- header finds its row.
   key_hash text not null,
@@ -16,10 +13,6 @@ create table public.api_keys (
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null
 );
-
-alter table only public.api_keys
-add constraint api_keys_key_key
-unique (key);
 
 alter table only public.api_keys
 add constraint api_keys_key_hash_key

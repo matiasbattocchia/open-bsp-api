@@ -44,5 +44,7 @@
   `refresh_token` (a write with one is refused): owners read them from
   `decrypted_vault`, and an account webhook's delivery still carries them in
   `data.extra`.
+- `api_keys.key` is dropped: owners read the key from `decrypted_vault`, and
+  `key_hash` (its sha256, in hex) finds a key's row.
 - `contacts_addresses` is read-only (an insert is refused, an update or delete
   changes nothing): the services file contacts, and a message reaches a new one.

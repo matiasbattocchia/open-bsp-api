@@ -992,9 +992,6 @@ $$;
 -- An API key is OpenBSP's to make, at insert, and the client reads it back
 -- from decrypted_vault; the functions (service role) may bring their own. It
 -- never changes: to replace a key, make another and delete it.
---
--- The deprecated `key` column holds a copy, and a client written before the
--- vault may still bring its own there at insert.
 create function public.keep_api_key() returns trigger
 language plpgsql
 set search_path = ''
@@ -1003,14 +1000,12 @@ declare
   _key text;
 begin
   if tg_op = 'UPDATE' then
-    new.key := old.key;
     new.key_hash := old.key_hash;
     new.vault := old.vault;
     return new;
   end if;
 
   _key := coalesce(
-    new.key,
     case
       when current_user not in ('anon', 'authenticated')
         and jsonb_typeof(new.vault -> 'key') = 'string'
@@ -1020,7 +1015,6 @@ begin
   );
 
   new.vault := jsonb_build_object('key', _key);
-  new.key := _key;
   new.key_hash := public.api_key_hash(_key);
 
   return new;
