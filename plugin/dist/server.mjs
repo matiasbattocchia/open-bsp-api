@@ -170,6 +170,7 @@ Addresses are the service's own ids: a phone number or a group JID (\`\u2026@g.u
 | updated_at | timestamptz | default: now() |
 
 ### contacts_addresses
+Read only: each account's address book as its service tells it, kept by the webhooks and syncs. A contact is filed when the service names them: a message from or to them, or an entry of an address book the service syncs (\`extra.synced\`: the one a WhatsApp number shares with the WhatsApp Business app, a Slack workspace's directory). To reach a new contact, send them a message: its conversation is created with it.
 | Column | Type | Notes |
 |--------|------|-------|
 | organization_id | uuid | PK, FK \u2192 organizations.id |
@@ -434,9 +435,6 @@ Connecting accounts runs through the MCP server's own tools (WhatsApp Business, 
 
 **List AI agents:** (an agent with no user is an AI agent)
 \`GET /rest/v1/agents?user_id=is.null&deleted_at=is.null&select=id,name,extra\`
-
-**Create a contact address:**
-\`POST /rest/v1/contacts_addresses\` with body \`{"organization_id": "<uuid>", "organization_address": "<org_phone_number_id>", "service": "whatsapp", "address": "<contact_phone>", "extra": {"name": "John Doe"}}\` and header \`Prefer: return=representation\`
 
 **Send a message (via insert):** the conversation's service, organization_address and address say where it goes \u2014 any service.
 \`POST /rest/v1/messages\` with body:

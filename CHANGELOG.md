@@ -44,3 +44,5 @@
   `refresh_token` (a write with one is refused): owners read them from
   `decrypted_vault`, and an account webhook's delivery still carries them in
   `data.extra`.
+- `contacts_addresses` is read-only (an insert is refused, an update or delete
+  changes nothing): the services file contacts, and a message reaches a new one.

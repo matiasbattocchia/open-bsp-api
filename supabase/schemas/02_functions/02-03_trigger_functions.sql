@@ -597,21 +597,6 @@ $$;
 -- BEFORE INSERT: a number a member typed is filed as WhatsApp names its user
 -- (see whatsapp_number), so the contact is the one its messages reach. The
 -- rows functions write carry WhatsApp's own word.
-create function public.before_insert_on_contacts_addresses() returns trigger
-language plpgsql
-set search_path = ''
-as $$
-begin
-  if current_setting('role', true) in ('authenticated', 'anon')
-    and new.service = 'whatsapp'
-  then
-    new.address := public.whatsapp_number(new.address);
-  end if;
-
-  return new;
-end;
-$$;
-
 create function public.before_insert_on_conversations() returns trigger
 language plpgsql
 set search_path = ''

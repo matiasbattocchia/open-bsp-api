@@ -1,7 +1,3 @@
--- FRONTEND NOTE: PostgreSQL checks INSERT policy BEFORE conflict detection.
--- A member upsert whose payload carries synced.action='add' fails even if the
--- row exists — use .update() to touch a synced row.
-
 create table public.contacts_addresses (
   organization_id uuid not null,
   organization_address text not null,
@@ -13,8 +9,10 @@ create table public.contacts_addresses (
   updated_at timestamp with time zone default now() not null
 );
 
--- A row is an entry in ONE connection's address book, so the account key
--- (organization_id, service, organization_address) is part of the PK:
+-- A row is an entry in ONE connection's address book, mirrored from the
+-- service: its webhooks and syncs write it, members only read it (05-02).
+-- The account key (organization_id, service, organization_address) is part of
+-- the PK:
 --
 --   * service: the same canonical address (e.g. bare phone digits shared by
 --     'whatsapp' and 'whatsapp-web') is a separate row per service.
@@ -45,12 +43,6 @@ add constraint contacts_addresses_organization_id_fkey
 foreign key (organization_id)
 references public.organizations(id)
 on delete cascade;
-
-create trigger handle_new_contact_address
-before insert
-on public.contacts_addresses
-for each row
-execute function public.before_insert_on_contacts_addresses();
 
 create trigger set_extra
 before update
