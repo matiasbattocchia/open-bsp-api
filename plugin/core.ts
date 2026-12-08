@@ -5,7 +5,7 @@
  * permission mode, while the CLI's user is the one who ran the command.
  */
 
-import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -140,12 +140,22 @@ async function uploadPostFile(
   }
 
   const bytes = await readFile(path);
-  const key = `organizations/${org.orgId}/attachments/${randomUUID()}`;
+  // Named by its SHA-256, as every attachment is: one already stored is this
+  // same file, so it isn't uploaded again (409: another upload got there
+  // first).
+  const hash = createHash("sha256").update(bytes).digest("base64url");
+  const key = `organizations/${org.orgId}/attachments/${hash}`;
+  const media = supabase.storage.from("media");
 
-  const { error } = await supabase.storage
-    .from("media")
-    .upload(key, bytes, { contentType: mime_type });
-  if (error) throw new Error(`Could not upload ${path}: ${error.message}`);
+  const { data: stored } = await media.exists(key);
+  if (!stored) {
+    const { error } = await media.upload(key, bytes, {
+      contentType: mime_type,
+    });
+    if (error && (error as { statusCode?: string }).statusCode !== "409") {
+      throw new Error(`Could not upload ${path}: ${error.message}`);
+    }
+  }
 
   return {
     uri: `internal://media/${key}`,

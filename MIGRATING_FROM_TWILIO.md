@@ -136,7 +136,10 @@ OpenBSP fetches the URL, uploads to Meta, and dispatches — same as Twilio.
 ### OpenBSP — upload once, reference internally
 
 If the bytes are local, you can upload to OpenBSP's Storage first and skip the
-public-URL hop:
+public-URL hop. `<hash>` is the SHA-256 of the bytes in base64url without
+padding, so a file already stored needs no new upload: check with
+`HEAD {SUPABASE_URL}/storage/v1/object/authenticated/media/organizations/<org_id>/attachments/<hash>`
+(200: it's there) and upload only when it isn't:
 
 ```http
 POST {SUPABASE_URL}/storage/v1/object/media/organizations/<org_id>/attachments/<hash>
