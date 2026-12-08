@@ -88,11 +88,51 @@ const THUMBNAIL_TYPES = new Set([
 const MAX_THUMBNAIL_SIZE = 5 * 1000 * 1000;
 
 /**
- * A post's cover, as a stored file: stored once per post. The services link
- * it at a URL that expires, so the first thing to name a post keeps a copy,
- * named after the post, and the ones after it find that copy. Best effort:
- * undefined when there is no cover to keep (no link, or not an image a
- * browser shows) or it could not be stored, and the post goes without one.
+ * An image a browser shows, downloaded from a service's link: undefined, and
+ * logged, when the link fails or it isn't one (another type, too big). The
+ * headers decide before the body is read: a video is not downloaded at all.
+ */
+async function downloadImage(
+  url: string,
+  what: string,
+  details: Record<string, unknown>,
+): Promise<Blob | undefined> {
+  const response = await fetch(url);
+  const type = response.headers.get("content-type")?.split(";")[0].trim();
+  const length = Number(response.headers.get("content-length") ?? 0);
+
+  if (!response.ok) {
+    await response.body?.cancel();
+    log.warn(`Could not download ${what}`, {
+      ...details,
+      status: response.status,
+    });
+    return;
+  }
+
+  if (!type || !THUMBNAIL_TYPES.has(type) || length > MAX_THUMBNAIL_SIZE) {
+    await response.body?.cancel();
+    log.info(
+      `${what[0].toUpperCase()}${what.slice(1)} is not an image to keep`,
+      {
+        ...details,
+        type,
+        length,
+      },
+    );
+    return;
+  }
+
+  const file = new Blob([await response.arrayBuffer()], { type });
+  return file.size > MAX_THUMBNAIL_SIZE ? undefined : file;
+}
+
+/**
+ * A post's cover, as a stored file. The services link it at a URL that
+ * expires, so the post's publication keeps a copy when it is made, named
+ * after its bytes like every stored file. Best effort: undefined when there
+ * is no cover to keep (no link, or not an image a browser shows) or it could
+ * not be stored, and the post goes without one.
  */
 export async function storePostThumbnail(
   client: SupabaseClient,
@@ -100,66 +140,16 @@ export async function storePostThumbnail(
   service: "instagram" | "tiktok",
   item_id: string,
   url: string | undefined,
-): Promise<{ uri: string; mime_type: string; size?: number } | undefined> {
-  const key =
-    `organizations/${organization_id}/attachments/${service}-post-${item_id}`;
+): Promise<{ uri: string; mime_type: string; size: number } | undefined> {
+  if (!url) return;
   const details = { organization_id, service, item_id };
 
   try {
-    const { data: stored } = await client
-      .schema("storage")
-      .from("objects")
-      .select("name, mime_type:metadata->>mimetype, size:metadata->>size")
-      .eq("bucket_id", "media")
-      .eq("name", key)
-      .maybeSingle()
-      .throwOnError();
+    const file = await downloadImage(url, "a post's cover", details);
+    if (!file) return;
 
-    if (stored) {
-      return {
-        uri: `${BASE_URI}/${key}`,
-        mime_type: stored.mime_type ?? "image/jpeg",
-        ...(stored.size && { size: Number(stored.size) }),
-      };
-    }
-    if (!url) return;
-
-    // The headers decide before the body is read: a cover that is a video
-    // is not downloaded at all.
-    const response = await fetch(url);
-    const type = response.headers.get("content-type")?.split(";")[0].trim();
-    const length = Number(response.headers.get("content-length") ?? 0);
-
-    if (!response.ok) {
-      await response.body?.cancel();
-      log.warn("Could not download a post's cover", {
-        ...details,
-        status: response.status,
-      });
-      return;
-    }
-
-    if (!type || !THUMBNAIL_TYPES.has(type) || length > MAX_THUMBNAIL_SIZE) {
-      await response.body?.cancel();
-      log.info("A post's cover is not an image to keep", {
-        ...details,
-        type,
-        length,
-      });
-      return;
-    }
-
-    const file = await response.blob();
-    if (file.size > MAX_THUMBNAIL_SIZE) return;
-
-    const { error } = await client.storage.from("media").upload(key, file, {
-      contentType: type,
-      upsert: true,
-    });
-
-    if (error) throw error;
-
-    return { uri: `${BASE_URI}/${key}`, mime_type: type, size: file.size };
+    const uri = await uploadToStorage(client, organization_id, file);
+    return { uri, mime_type: file.type, size: file.size };
   } catch (error) {
     logUnstored("A post's cover was not stored", error, details);
   }
@@ -184,31 +174,8 @@ export async function storePicture(
   const details = { organization_id, service, address };
 
   try {
-    const response = await fetch(url);
-    const type = response.headers.get("content-type")?.split(";")[0].trim();
-    const length = Number(response.headers.get("content-length") ?? 0);
-
-    if (!response.ok) {
-      await response.body?.cancel();
-      log.warn("Could not download a profile picture", {
-        ...details,
-        status: response.status,
-      });
-      return;
-    }
-
-    if (!type || !THUMBNAIL_TYPES.has(type) || length > MAX_THUMBNAIL_SIZE) {
-      await response.body?.cancel();
-      log.info("A profile picture is not an image to keep", {
-        ...details,
-        type,
-        length,
-      });
-      return;
-    }
-
-    const file = await response.blob();
-    if (file.size > MAX_THUMBNAIL_SIZE) return;
+    const file = await downloadImage(url, "a profile picture", details);
+    if (!file) return;
 
     return await uploadToStorage(client, organization_id, file);
   } catch (error) {
