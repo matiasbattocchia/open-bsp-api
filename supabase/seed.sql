@@ -324,6 +324,311 @@ insert into public.messages (id, conversation_id, organization_id, organization_
 ;
 
 -- ============================================================================
+-- MESSAGE KINDS (for Mountain Peaks): one conversation per service, showing
+-- what each kind of message looks like as its webhook or dispatcher stores
+-- it. Every row states its status: one left to the default (pending) would be
+-- armed, and dispatched or answered by an agent. Text is standard markdown,
+-- as the webhooks convert it; a template's body is WhatsApp's formatting, as
+-- the database fills it in from the account's copy.
+-- ============================================================================
+
+-- The peers: Instagram users by their scoped ids, WhatsApp Web chats by their
+-- numbers (Fox, Ocelot and Bee, on WhatsApp, are above).
+insert into public.contacts_addresses (organization_id, organization_address, service, address, extra) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', 'instagram', '7210000000000001', '{"name": "Steve", "username": "steve.builds"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', 'instagram', '7210000000000002', '{"name": "Alex", "username": "alex.mines"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '5492604237117', 'whatsapp-web', '5491100000001', '{"name": "Villager Bank"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '5492604237117', 'whatsapp-web', '5491100000002', '{"name": "Iron Golem"}')
+;
+
+-- A publication addresses itself (the database sets it to its id); its post
+-- is its external_id, which comments and shares name.
+insert into public.conversations (id, organization_id, organization_address, address, service, type, external_id) values
+  ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525396', 'whatsapp', 'direct', null),
+  ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525399', 'whatsapp', 'direct', null),
+  ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525397', 'whatsapp', 'direct', null),
+  ('d2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '', 'instagram', 'publication', '18040000000000001'),
+  ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '7210000000000001', 'instagram', 'direct', null),
+  ('d4e5f6a7-b8c9-4a0b-9c2d-3e4f5a6b7c8d', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '7210000000000002', 'instagram', 'direct', null),
+  ('d5e6f7a8-b9c0-4b1c-8d3e-4f5a6b7c8d9e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '5492604237117', '5491100000001', 'whatsapp-web', 'direct', null),
+  ('d6e7f8a9-c0d1-4c2d-9e4f-5a6b7c8d9e0f', '3a182d8d-d6d8-44bd-b021-029915476b8c', '5492604237117', '5491100000002', 'whatsapp-web', 'direct', null)
+;
+
+do $$
+declare
+  _goat uuid := (
+    select id from public.agents
+    where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c' and name = 'Goat'
+  );
+  _cartographer uuid := 'b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e';
+  _read jsonb := '{"sent": "2026-12-01T10:00:00Z", "delivered": "2026-12-01T10:00:01Z", "read": "2026-12-01T10:00:02Z"}';
+  _sent jsonb := '{"sent": "2026-12-01T10:00:00Z"}';
+begin
+  -- WhatsApp (Ocelot): a template and a tap on its quick reply, and an
+  -- answer in markdown, as the webhook converts WhatsApp's formatting.
+  insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+    ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', null, _goat, 'wamid.seed.ocelot.01',
+     '{"version": "1", "type": "data", "kind": "template",
+       "data": {"name": "trade_ready", "language": {"code": "en"}, "components": [
+         {"type": "header", "parameters": [{"type": "image", "image": {"link": "https://minecraft.wiki/images/Diamond_Sword_JE3_BE3.png"}}]},
+         {"type": "body", "parameters": [{"type": "text", "text": "Ocelot"}, {"type": "text", "text": "16 emeralds"}]}]},
+       "header": {"type": "image"},
+       "text": "Hi Ocelot! Your trade of *16 emeralds* for a _diamond sword_ is ready. Can you come by tomorrow?",
+       "footer": "Jaspers Market",
+       "buttons": [{"type": "quick_reply", "title": "I''ll come"}, {"type": "quick_reply", "title": "Another day"}]}',
+     _read, now() - interval '180 minutes'),
+    ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '541133525399', null, 'wamid.seed.ocelot.02',
+     '{"version": "1", "type": "data", "kind": "button", "re_message_id": "wamid.seed.ocelot.01",
+       "data": {"text": "Another day", "payload": "another_day"}}',
+     '{}', now() - interval '170 minutes'),
+    ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '541133525399', null, 'wamid.seed.ocelot.03',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Friday works better, **after sunset**."}',
+     '{}', now() - interval '165 minutes')
+  ;
+
+  -- WhatsApp (Fox): the interactive messages, a tap on each, reactions both
+  -- ways and markdown in a text. A message without an agent was sent through
+  -- the API. Ten rows: the UI loads a chat's last ten.
+  insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', null, null, 'wamid.seed.fox.03',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "data": {"type": "list",
+         "header": {"type": "text", "text": "Pick a day"},
+         "body": {"text": "When suits you? The **Armorer** is in on these days."},
+         "footer": {"text": "Overworld time"},
+         "action": {"button": "See days", "sections": [
+           {"title": "This week", "rows": [
+             {"id": "thu-10", "title": "Thursday 10:00", "description": "With the Armorer"},
+             {"id": "fri-16", "title": "Friday 16:00", "description": "With the Toolsmith"}]},
+           {"title": "Next week", "rows": [{"id": "mon-09", "title": "Monday 9:00"}]}]}}}',
+     _read, now() - interval '169 minutes'),
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '541133525396', null, 'wamid.seed.fox.04',
+     '{"version": "1", "type": "data", "kind": "interactive", "re_message_id": "wamid.seed.fox.03",
+       "data": {"type": "list_reply", "list_reply": {"id": "thu-10", "title": "Thursday 10:00", "description": "With the Armorer"}}}',
+     '{}', now() - interval '160 minutes'),
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', null, null, 'wamid.seed.fox.05',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "data": {"type": "button",
+         "header": {"type": "text", "text": "Thursday 10:00"},
+         "body": {"text": "With the Armorer, at the village smithy. Shall I book it?"},
+         "action": {"buttons": [
+           {"type": "reply", "reply": {"id": "confirm", "title": "Confirm"}},
+           {"type": "reply", "reply": {"id": "change", "title": "Change day"}}]}}}',
+     _read, now() - interval '159 minutes'),
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '541133525396', null, 'wamid.seed.fox.06',
+     '{"version": "1", "type": "data", "kind": "interactive", "re_message_id": "wamid.seed.fox.05",
+       "data": {"type": "button_reply", "button_reply": {"id": "confirm", "title": "Confirm"}}}',
+     '{}', now() - interval '150 minutes'),
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', null, _goat, 'wamid.seed.fox.07',
+     '{"version": "1", "type": "data", "kind": "reaction", "re_message_id": "wamid.seed.fox.06",
+       "data": {"action": "added", "unicode": "👍"}}',
+     _sent, now() - interval '149 minutes'),
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', null, _cartographer, 'wamid.seed.fox.08',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "data": {"type": "location_request_message",
+         "body": {"text": "Where should I send the map of your village?"},
+         "action": {"name": "send_location"}}}',
+     _read, now() - interval '148 minutes'),
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '541133525396', null, 'wamid.seed.fox.09',
+     '{"version": "1", "type": "data", "kind": "location", "re_message_id": "wamid.seed.fox.08",
+       "data": {"latitude": -34.6037, "longitude": -58.3816, "name": "Fox Den", "address": "Spruce taiga, by the river"}}',
+     '{}', now() - interval '130 minutes'),
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', null, _cartographer, 'wamid.seed.fox.10',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "data": {"type": "cta_url",
+         "header": {"type": "document", "document": {"link": "https://minecraft.wiki/w/Trading"}},
+         "body": {"text": "Here is how trading works, before Thursday."},
+         "footer": {"text": "Jaspers Market"},
+         "action": {"name": "cta_url", "parameters": {"display_text": "Open the guide", "url": "https://minecraft.wiki/w/Trading"}}}}',
+     _read, now() - interval '129 minutes'),
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '541133525396', null, 'wamid.seed.fox.11',
+     '{"version": "1", "type": "data", "kind": "reaction", "re_message_id": "wamid.seed.fox.10",
+       "data": {"action": "added", "name": "❤️", "unicode": "❤️"}}',
+     '{}', now() - interval '110 minutes'),
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', null, _cartographer, 'wamid.seed.fox.12',
+     '{"version": "1", "type": "text", "kind": "text",
+       "text": "**Booked!** Thursday 10:00 with the Armorer.\n\nBring:\n- 16 emeralds\n- ~~a compass~~ nothing else, the map is on us\n\nYour code is `FOX-1610`. See you _soon_!"}',
+     _read, now() - interval '100 minutes')
+  ;
+
+  -- WhatsApp (Bee): an appointment, reply buttons under an image header, a
+  -- list with descriptions, a guide behind a document, a pickup to locate.
+  insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', null, null, 'wamid.seed.bee.01',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "data": {"type": "button",
+         "header": {"type": "image", "image": {"link": "https://minecraft.wiki/images/Bee_JE1_BE1.png"}},
+         "body": {"text": "Hi Bee! Your appointment is **tomorrow at 9:00**. Can you make it?"},
+         "footer": {"text": "Jaspers Market"},
+         "action": {"buttons": [
+           {"type": "reply", "reply": {"id": "yes", "title": "Confirm"}},
+           {"type": "reply", "reply": {"id": "move", "title": "Reschedule"}},
+           {"type": "reply", "reply": {"id": "no", "title": "Cancel"}}]}}}',
+     _read, now() - interval '480 minutes'),
+    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', '541133525397', null, 'wamid.seed.bee.02',
+     '{"version": "1", "type": "data", "kind": "interactive", "re_message_id": "wamid.seed.bee.01",
+       "data": {"type": "button_reply", "button_reply": {"id": "move", "title": "Reschedule"}}}',
+     '{}', now() - interval '470 minutes'),
+    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', null, null, 'wamid.seed.bee.03',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "data": {"type": "list",
+         "header": {"type": "text", "text": "Available times"},
+         "body": {"text": "Pick the one that suits you."},
+         "footer": {"text": "Times in Buenos Aires"},
+         "action": {"button": "See times", "sections": [
+           {"title": "Monday", "rows": [
+             {"id": "m9", "title": "9:00", "description": "Dr. Pérez"},
+             {"id": "m11", "title": "11:30", "description": "Dr. Gómez"}]},
+           {"title": "Tuesday", "rows": [{"id": "t10", "title": "10:00"}]}]}}}',
+     _read, now() - interval '469 minutes'),
+    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', '541133525397', null, 'wamid.seed.bee.04',
+     '{"version": "1", "type": "data", "kind": "interactive", "re_message_id": "wamid.seed.bee.03",
+       "data": {"type": "list_reply", "list_reply": {"id": "m11", "title": "11:30", "description": "Dr. Gómez"}}}',
+     '{}', now() - interval '460 minutes'),
+    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', null, null, 'wamid.seed.bee.05',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "data": {"type": "cta_url",
+         "header": {"type": "document", "document": {"link": "https://example.com/prep.pdf"}},
+         "body": {"text": "Here''s how to prepare for your visit."},
+         "action": {"name": "cta_url", "parameters": {"display_text": "Open the guide", "url": "https://example.com/prep"}}}}',
+     _read, now() - interval '459 minutes'),
+    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', null, null, 'wamid.seed.bee.06',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "data": {"type": "location_request_message",
+         "body": {"text": "Where should the driver pick you up?"},
+         "action": {"name": "send_location"}}}',
+     _read, now() - interval '458 minutes')
+  ;
+
+  -- Instagram: a post and the comments under it, one answered in public.
+  insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+    ('d2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b', null, null, '18040000000000001',
+     '{"version": "1", "type": "data", "kind": "post",
+       "data": {"url": "https://www.instagram.com/reel/DPickaxe01/"},
+       "text": "⛏️ New in store: enchanted diamond pickaxes. Efficiency V, Unbreaking III.\n\nComment PICK and we will DM you the price!"}',
+     _sent, now() - interval '2 days'),
+    ('d2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b', '7210000000000001', null, '17850000000000001',
+     '{"version": "1", "type": "data", "kind": "comment", "data": {}, "text": "PICK! How many emeralds?"}',
+     '{}', now() - interval '44 hours'),
+    ('d2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b', null, _goat, '17850000000000002',
+     '{"version": "1", "type": "data", "kind": "comment", "data": {}, "re_message_id": "17850000000000001",
+       "text": "Sent you a DM, Steve!"}',
+     _sent, now() - interval '43 hours'),
+    ('d2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b', '7210000000000002', null, '17850000000000003',
+     '{"version": "1", "type": "data", "kind": "comment", "data": {}, "text": "Do you ship to the Nether? 🔥"}',
+     '{}', now() - interval '26 hours')
+  ;
+
+  -- Instagram (Steve): the account's own reel shared back (linked to its post,
+  -- as linkShares does), someone else's post, and reactions both ways.
+  insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+    ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', null, _goat, 'mid.seed.steve.01',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Hi Steve! The pickaxe is **32 emeralds**. Want one?"}',
+     _read, now() - interval '43 hours'),
+    ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', '7210000000000001', null, 'mid.seed.steve.02',
+     '{"version": "1", "type": "data", "kind": "share", "forwarded": true, "re_message_id": "18040000000000001",
+       "data": {"type": "ig_reel", "url": "https://www.instagram.com/reel/DPickaxe01/",
+         "title": "⛏️ New in store: enchanted diamond pickaxes. Efficiency V, Unbreaking III."}}',
+     '{}', now() - interval '42 hours'),
+    ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', '7210000000000001', null, 'mid.seed.steve.03',
+     '{"version": "1", "type": "text", "kind": "text", "text": "This one! Is it still available?"}',
+     '{}', now() - interval '2510 minutes'),
+    ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', null, _goat, 'mid.seed.steve.04',
+     '{"version": "1", "type": "text", "kind": "text", "text": "It is. It ships tomorrow from the village."}',
+     _read, now() - interval '41 hours'),
+    ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', '7210000000000001', null, null,
+     '{"version": "1", "type": "data", "kind": "reaction", "re_message_id": "mid.seed.steve.04",
+       "data": {"action": "added", "name": "❤️", "unicode": "❤️"}}',
+     '{}', now() - interval '40 hours'),
+    ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', '7210000000000001', null, 'mid.seed.steve.05',
+     '{"version": "1", "type": "data", "kind": "share",
+       "data": {"type": "ig_post", "url": "https://www.instagram.com/p/CCastle01/",
+         "title": "Look at this castle 🏰"}}',
+     '{}', now() - interval '3 hours'),
+    ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', null, _goat, null,
+     '{"version": "1", "type": "data", "kind": "reaction", "re_message_id": "mid.seed.steve.05",
+       "data": {"action": "added", "unicode": "😮"}}',
+     _sent, now() - interval '170 minutes'),
+    ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', '7210000000000001', null, 'mid.seed.steve.06',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Can you make a map of it?"}',
+     '{}', now() - interval '165 minutes')
+  ;
+
+  -- Instagram (Alex): a reel that isn't the account's.
+  insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+    ('d4e5f6a7-b8c9-4a0b-9c2d-3e4f5a6b7c8d', '7210000000000002', null, 'mid.seed.alex.01',
+     '{"version": "1", "type": "data", "kind": "share",
+       "data": {"type": "ig_reel", "url": "https://www.instagram.com/reel/DNether02/", "title": "Nether highway tour 🔥"}}',
+     '{}', now() - interval '25 hours'),
+    ('d4e5f6a7-b8c9-4a0b-9c2d-3e4f5a6b7c8d', '7210000000000002', null, 'mid.seed.alex.02',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Like this, but to my base. Do you deliver?"}',
+     '{}', now() - interval '25 hours')
+  ;
+
+  -- WhatsApp Web (Villager Bank): a business bot's menu and its template, as
+  -- the bridge reads them (the body in text, the choices in data), and an
+  -- option pressed, which goes out as a reply to the menu.
+  insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+    ('d5e6f7a8-b9c0-4b1c-8d3e-4f5a6b7c8d9e', null, _goat, 'wmw.5492604237117.5491100000001.5492604237117.3EB0SEED01',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Hi, what is my balance?"}',
+     _read, now() - interval '300 minutes'),
+    ('d5e6f7a8-b9c0-4b1c-8d3e-4f5a6b7c8d9e', '5491100000001', null, 'wmw.5492604237117.5491100000001.5491100000001.BANK02',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "text": "Welcome to **Villager Bank**. What would you like to do?",
+       "data": {"form": "buttons", "footer": "Villager Bank", "options": [
+         {"id": "balance", "title": "Balance"},
+         {"id": "transfer", "title": "Transfer"},
+         {"id": "villager", "title": "Talk to a villager"}]}}',
+     '{}', now() - interval '299 minutes'),
+    ('d5e6f7a8-b9c0-4b1c-8d3e-4f5a6b7c8d9e', null, _goat, 'wmw.5492604237117.5491100000001.5492604237117.3EB0SEED03',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Balance",
+       "re_message_id": "wmw.5492604237117.5491100000001.5491100000001.BANK02"}',
+     _read, now() - interval '298 minutes'),
+    ('d5e6f7a8-b9c0-4b1c-8d3e-4f5a6b7c8d9e', '5491100000001', null, 'wmw.5492604237117.5491100000001.5491100000001.BANK04',
+     '{"version": "1", "type": "text", "kind": "text", "text": "You have **64 emeralds**. Anything else?"}',
+     '{}', now() - interval '297 minutes'),
+    ('d5e6f7a8-b9c0-4b1c-8d3e-4f5a6b7c8d9e', null, _goat, 'wmw.5492604237117.5491100000001.5492604237117.3EB0SEED05',
+     '{"version": "1", "type": "data", "kind": "reaction",
+       "re_message_id": "wmw.5492604237117.5491100000001.5491100000001.BANK04",
+       "data": {"action": "added", "unicode": "🙏"}}',
+     _sent, now() - interval '296 minutes'),
+    ('d5e6f7a8-b9c0-4b1c-8d3e-4f5a6b7c8d9e', '5491100000001', null, 'wmw.5492604237117.5491100000001.5491100000001.BANK06',
+     '{"version": "1", "type": "data", "kind": "interactive",
+       "text": "Get **10% off** your next trade with the code `EMERALD10`.",
+       "data": {"form": "template", "footer": "Villager Bank",
+         "options": [{"id": "stop", "title": "Stop promotions", "index": 0}],
+         "links": [{"title": "Open the app", "url": "https://example.com/villager-bank"},
+                   {"title": "Call us", "phone": "+5491100000001"}]}}',
+     '{}', now() - interval '240 minutes')
+  ;
+
+  -- WhatsApp Web (Iron Golem): reactions on the account's own message, its
+  -- and the contact's. WhatsApp Web reacts to any message; the Cloud API only
+  -- to received ones.
+  insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+    ('d6e7f8a9-c0d1-4c2d-9e4f-5a6b7c8d9e0f', '5491100000002', null, 'wmw.5492604237117.5491100000002.5491100000002.GOLEM01',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Did you get the iron I sent?"}',
+     '{}', now() - interval '60 minutes'),
+    ('d6e7f8a9-c0d1-4c2d-9e4f-5a6b7c8d9e0f', null, _goat, 'wmw.5492604237117.5491100000002.5492604237117.3EB0SEED02',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Got it, thanks! 🙌"}',
+     _read, now() - interval '55 minutes'),
+    ('d6e7f8a9-c0d1-4c2d-9e4f-5a6b7c8d9e0f', null, _goat, 'wmw.5492604237117.5491100000002.5492604237117.3EB0SEED03',
+     '{"version": "1", "type": "data", "kind": "reaction",
+       "re_message_id": "wmw.5492604237117.5491100000002.5492604237117.3EB0SEED02",
+       "data": {"action": "added", "unicode": "❤️"}}',
+     _sent, now() - interval '54 minutes'),
+    ('d6e7f8a9-c0d1-4c2d-9e4f-5a6b7c8d9e0f', '5491100000002', null, 'wmw.5492604237117.5491100000002.5491100000002.GOLEM04',
+     '{"version": "1", "type": "data", "kind": "reaction",
+       "re_message_id": "wmw.5492604237117.5491100000002.5492604237117.3EB0SEED02",
+       "data": {"action": "added", "unicode": "👍"}}',
+     '{}', now() - interval '50 minutes'),
+    ('d6e7f8a9-c0d1-4c2d-9e4f-5a6b7c8d9e0f', '5491100000002', null, 'wmw.5492604237117.5491100000002.5491100000002.GOLEM05',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Next batch on Friday."}',
+     '{}', now() - interval '45 minutes')
+  ;
+end $$;
+
+-- ============================================================================
 -- BILLING USAGE DATA (for Mountain Peaks stats view)
 -- The initialize_subscription trigger already created the subscription and
 -- granted $1 AI credit. Message/conversation triggers already track some usage.
