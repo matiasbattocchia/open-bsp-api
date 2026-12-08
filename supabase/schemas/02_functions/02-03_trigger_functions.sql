@@ -1021,6 +1021,249 @@ begin
 end;
 $$;
 
+-- `b` written over `a` at any depth, its nulls kept: a vault patch (see
+-- store_vault) put together from two.
+create function public.jsonb_overlay(a jsonb, b jsonb) returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  key text;
+  value jsonb;
+begin
+  if b is null then
+    return a;
+  end if;
+
+  if a is null or jsonb_typeof(a) <> 'object' or jsonb_typeof(b) <> 'object' then
+    return b;
+  end if;
+
+  for key, value in select * from jsonb_each(b) loop
+    a := a || jsonb_build_object(key, public.jsonb_overlay(a -> key, value));
+  end loop;
+
+  return a;
+end;
+$$;
+
+-- A tool's label as agent-client names its server (sanitizeLabel): two labels
+-- alike here are one server there.
+create function public.tool_label_key(label text) returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select regexp_replace(
+    regexp_replace(normalize(lower(label), nfd), '[̀-ͯ]', '', 'g'),
+    '[^a-z0-9_-]',
+    '_',
+    'g'
+  );
+$$;
+
+-- An agent's tools keep their secrets by label (vault.tools.<label>), so a
+-- label names one tool: two alike (tool_label_key) are refused. A tool's
+-- secrets go with it: those under a label no tool has any more are dropped in
+-- the same write, so a tool that takes the label later starts with none.
+create function public.keep_agent_tool_secrets() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  labels text[];
+  alike text;
+  label text;
+begin
+  select coalesce(array_agg(t ->> 'label'), '{}') into labels
+  from jsonb_array_elements(
+    case
+      when jsonb_typeof(new.extra -> 'tools') = 'array' then new.extra -> 'tools'
+      else '[]'
+    end
+  ) t
+  where coalesce(t ->> 'label', '') <> '';
+
+  if (new.extra -> 'tools') is distinct from (old.extra -> 'tools') then
+    select string_agg(format('"%s"', l), ', ') into alike
+    from unnest(labels) l
+    where public.tool_label_key(l) in (
+      select public.tool_label_key(l2)
+      from unnest(labels) l2
+      group by 1
+      having count(*) > 1
+    );
+
+    if alike is not null then
+      raise exception 'An agent''s tools need labels of their own: % are alike', alike
+        using errcode = '23505';
+    end if;
+  end if;
+
+  if new.vault is null or jsonb_typeof(new.vault -> 'tools') = 'null' then
+    return new;
+  end if;
+
+  for label in
+    select jsonb_object_keys(old.vault -> 'tools')
+    where jsonb_typeof(old.vault -> 'tools') = 'object'
+    union
+    select jsonb_object_keys(new.vault -> 'tools')
+    where jsonb_typeof(new.vault -> 'tools') = 'object'
+  loop
+    if not label = any(labels) then
+      new.vault := jsonb_set(
+        new.vault,
+        '{tools}',
+        case
+          when jsonb_typeof(new.vault -> 'tools') = 'object' then new.vault -> 'tools'
+          else '{}'
+        end || jsonb_build_object(label, null)
+      );
+    end if;
+  end loop;
+
+  return new;
+end;
+$$;
+
+-- Clients that predate the agents' vault write the secrets in `extra`: the
+-- provider key, and each tool's headers, password and token. What such a
+-- write changes there is copied into the vault (vault.api_key,
+-- vault.tools.<label>). A write that changes the vault itself comes from a
+-- client that keeps the secrets there, and is left as it is. A tool's value
+-- taken out of `extra` stays in the vault: clients that write the vault leave
+-- them out of `extra`.
+create function public.copy_agent_secrets_to_vault() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  copied jsonb := '{}';
+  tool jsonb;
+  before jsonb;
+  secrets jsonb;
+  name text;
+  value jsonb;
+begin
+  if new.vault is distinct from old.vault then
+    return new;
+  end if;
+
+  if (new.extra -> 'api_key') is distinct from (old.extra -> 'api_key') then
+    copied := jsonb_build_object(
+      'api_key',
+      case
+        when coalesce(new.extra ->> 'api_key', '') <> '' then new.extra -> 'api_key'
+        else 'null'::jsonb
+      end
+    );
+  end if;
+
+  for tool in
+    select t from jsonb_array_elements(
+      case
+        when jsonb_typeof(new.extra -> 'tools') = 'array' then new.extra -> 'tools'
+        else '[]'
+      end
+    ) t
+    where coalesce(t ->> 'label', '') <> ''
+  loop
+    before := (
+      select t from jsonb_array_elements(
+        case
+          when jsonb_typeof(old.extra -> 'tools') = 'array' then old.extra -> 'tools'
+          else '[]'
+        end
+      ) t
+      where t ->> 'label' = tool ->> 'label'
+      limit 1
+    );
+    secrets := '{}';
+
+    for name, value in
+      select * from jsonb_each(
+        case
+          when jsonb_typeof(tool #> '{config,headers}') = 'object' then tool #> '{config,headers}'
+          else '{}'
+        end
+      )
+    loop
+      if jsonb_typeof(value) = 'string' and value #>> '{}' <> ''
+        and value is distinct from before #> array['config', 'headers', name]
+      then
+        secrets := jsonb_set(
+          secrets,
+          '{headers}',
+          coalesce(secrets -> 'headers', '{}') || jsonb_build_object(name, value)
+        );
+      end if;
+    end loop;
+
+    foreach name in array array['password', 'token'] loop
+      value := tool -> 'config' -> name;
+
+      if jsonb_typeof(value) = 'string' and value #>> '{}' <> ''
+        and value is distinct from before -> 'config' -> name
+      then
+        secrets := secrets || jsonb_build_object(name, value);
+      end if;
+    end loop;
+
+    if secrets <> '{}' then
+      copied := jsonb_set(
+        copied,
+        '{tools}',
+        coalesce(copied -> 'tools', '{}')
+          || jsonb_build_object(tool ->> 'label', secrets)
+      );
+    end if;
+  end loop;
+
+  if copied <> '{}' then
+    new.vault := public.jsonb_overlay(new.vault, copied);
+  end if;
+
+  return new;
+end;
+$$;
+
+-- The media preprocessing key, for clients that predate the organizations'
+-- vault and write it in `extra`: what such a write changes there is copied
+-- into vault.media_preprocessing.api_key. A write that changes the vault
+-- itself is left as it is.
+create function public.copy_organization_secrets_to_vault() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.vault is distinct from old.vault
+    or (new.extra #> '{media_preprocessing,api_key}')
+      is not distinct from (old.extra #> '{media_preprocessing,api_key}')
+  then
+    return new;
+  end if;
+
+  new.vault := public.jsonb_overlay(
+    new.vault,
+    jsonb_build_object(
+      'media_preprocessing',
+      jsonb_build_object(
+        'api_key',
+        case
+          when coalesce(new.extra #>> '{media_preprocessing,api_key}', '') <> ''
+          then new.extra #> '{media_preprocessing,api_key}'
+          else 'null'::jsonb
+        end
+      )
+    )
+  );
+
+  return new;
+end;
+$$;
+
 -- A queued send's priority, fixed when queued: engaged when the contact
 -- wrote in the last 10 minutes (a conversation going on), else bulk for a
 -- template (what a campaign sends), else normal.

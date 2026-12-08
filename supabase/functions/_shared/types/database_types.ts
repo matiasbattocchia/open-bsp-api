@@ -12,6 +12,7 @@ import type {
 import type { IncomingStatus, OutgoingStatus } from "./status_types.ts";
 import type { ConversationType } from "./conversation_types.ts";
 import type {
+  AgentVault,
   AIAgentExtra,
   ApiKeyVault,
   ContactAddressExtra,
@@ -20,6 +21,7 @@ import type {
   OrganizationAddressExtra,
   OrganizationAddressVault,
   OrganizationExtra,
+  OrganizationVault,
   VaultKeys,
   VaultWrite,
   WebhookVault,
@@ -37,12 +39,17 @@ export type Database = MergeDeep<
         organizations: {
           Row: {
             extra: OrganizationExtra | null;
+            vault: VaultKeys<OrganizationVault> | null;
+            // Only when selected: `select("*, decrypted_vault")`.
+            decrypted_vault: OrganizationVault | null;
           };
           Insert: {
             extra?: OrganizationExtra;
+            vault?: VaultWrite<OrganizationVault> | null;
           };
           Update: {
             extra?: OrganizationExtra;
+            vault?: VaultWrite<OrganizationVault> | null;
           };
         };
         organizations_addresses: {
@@ -132,12 +139,17 @@ export type Database = MergeDeep<
         agents: {
           Row: {
             extra: AgentExtra | null;
+            vault: VaultKeys<AgentVault> | null;
+            // Only when selected: `select("*, decrypted_vault")`.
+            decrypted_vault: AgentVault | null;
           };
           Insert: {
             extra?: AgentExtra;
+            vault?: VaultWrite<AgentVault> | null;
           };
           Update: {
             extra?: AgentExtra;
+            vault?: VaultWrite<AgentVault> | null;
           };
         };
       };

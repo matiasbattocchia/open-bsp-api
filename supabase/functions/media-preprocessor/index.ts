@@ -492,7 +492,7 @@ Deno.serve(async (req) => {
 
   const { data: conv } = await client
     .from("conversations")
-    .select(`*, organizations (*)`)
+    .select(`*, organizations (*, decrypted_vault)`)
     .eq("id", incoming.conversation_id)
     .single()
     .throwOnError();
@@ -520,7 +520,10 @@ Deno.serve(async (req) => {
 
   const language = config.language || "English";
 
-  const apiKey = config.api_key || Deno.env.get("GOOGLE_API_KEY");
+  // The organization's own key, kept in its vault.
+  const ownKey = org.decrypted_vault?.media_preprocessing?.api_key;
+
+  const apiKey = ownKey || Deno.env.get("GOOGLE_API_KEY");
 
   if (!apiKey) {
     return log_update_and_respond(
@@ -568,7 +571,7 @@ Deno.serve(async (req) => {
   }
 
   // Check AI credits balance before touching storage (only when using our API key)
-  const billable = !config.api_key;
+  const billable = !ownKey;
 
   // Fetch cost pricing before the LLM call
   const { data: row } = await client

@@ -713,8 +713,11 @@ export type Database = {
           role: Database["public"]["Enums"]["role"]
           updated_at: string
           user_id: string | null
+          vault: Json | null
+          vault_id: string | null
+          decrypted_vault: Json | null
         }
-        ComputedFields: never
+        ComputedFields: "decrypted_vault"
         Insert: {
           created_at?: string
           deleted_at?: string | null
@@ -726,6 +729,8 @@ export type Database = {
           role?: Database["public"]["Enums"]["role"]
           updated_at?: string
           user_id?: string | null
+          vault?: Json | null
+          vault_id?: string | null
         }
         Update: {
           created_at?: string
@@ -738,6 +743,8 @@ export type Database = {
           role?: Database["public"]["Enums"]["role"]
           updated_at?: string
           user_id?: string | null
+          vault?: Json | null
+          vault_id?: string | null
         }
         Relationships: [
           {
@@ -1317,8 +1324,11 @@ export type Database = {
           id: string
           name: string
           updated_at: string
+          vault: Json | null
+          vault_id: string | null
+          decrypted_vault: Json | null
         }
-        ComputedFields: never
+        ComputedFields: "decrypted_vault"
         Insert: {
           created_at?: string
           domain?: string | null
@@ -1326,6 +1336,8 @@ export type Database = {
           id?: string
           name: string
           updated_at?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Update: {
           created_at?: string
@@ -1334,6 +1346,8 @@ export type Database = {
           id?: string
           name?: string
           updated_at?: string
+          vault?: Json | null
+          vault_id?: string | null
         }
         Relationships: []
       }
@@ -1600,7 +1614,19 @@ export type Database = {
       }
       decrypted_vault:
         | {
+            Args: { "": Database["public"]["Tables"]["agents"]["Row"] }
+            Returns: {
+              error: true
+            } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+          }
+        | {
             Args: { "": Database["public"]["Tables"]["api_keys"]["Row"] }
+            Returns: {
+              error: true
+            } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+          }
+        | {
+            Args: { "": Database["public"]["Tables"]["organizations"]["Row"] }
             Returns: {
               error: true
             } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
@@ -1689,6 +1715,7 @@ export type Database = {
         Returns: boolean
       }
       is_media_visible: { Args: { object_name: string }; Returns: boolean }
+      jsonb_overlay: { Args: { a: Json; b: Json }; Returns: Json }
       may_read_vault: {
         Args: {
           least_role: Database["public"]["Enums"]["role"]
@@ -1698,6 +1725,10 @@ export type Database = {
       }
       merge_update_jsonb: {
         Args: { object: Json; path: string[]; target: Json }
+        Returns: Json
+      }
+      merge_vault: {
+        Args: { held: Json; patch: Json; path?: string }
         Returns: Json
       }
       metrics_accounts: {
@@ -1730,6 +1761,8 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      tool_label_key: { Args: { label: string }; Returns: string }
+      vault_markers: { Args: { held: Json }; Returns: Json }
       whatsapp_number: { Args: { typed: string }; Returns: string }
     }
     Enums: {

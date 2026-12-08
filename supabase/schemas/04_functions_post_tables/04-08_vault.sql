@@ -77,3 +77,33 @@ as $$
   where k.id = $1.id
     and public.may_read_vault(k.organization_id, 'owner');
 $$;
+
+-- An AI agent's secrets: the functions' and its organization's admins' and
+-- owners', who configure agents.
+create function public.decrypted_vault(public.agents) returns jsonb
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  select s.decrypted_secret::jsonb
+  from public.agents a
+  join vault.decrypted_secrets s on s.id = a.vault_id
+  where a.id = $1.id
+    and public.may_read_vault(a.organization_id, 'admin');
+$$;
+
+-- An organization's secrets: the functions' and its admins' and owners', who
+-- configure it.
+create function public.decrypted_vault(public.organizations) returns jsonb
+language sql
+volatile
+security definer
+set search_path = ''
+as $$
+  select s.decrypted_secret::jsonb
+  from public.organizations o
+  join vault.decrypted_secrets s on s.id = o.vault_id
+  where o.id = $1.id
+    and public.may_read_vault(o.id, 'admin');
+$$;

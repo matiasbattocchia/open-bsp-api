@@ -1,13 +1,82 @@
 -- A table's `vault` column holds what must be encrypted at rest. It is written
 -- like `extra` (merge-patch, see merge_update), with string values: a key
 -- written with a string replaces its value, a key written with null loses it,
--- and a key left out stays. The values go to the row's Supabase Vault secret
--- (`vault_id`, one per row), and the column keeps `true` for each key held,
--- so a row read back writes back unchanged: `true` keeps the value held.
--- Unlike `extra`, null for the whole column removes every value.
+-- a key written with an object merges into the object held there, and a key
+-- left out stays. The values go to the row's Supabase Vault secret
+-- (`vault_id`, one per row), and the column keeps `true` for each value held,
+-- at the same place, so a row read back writes back unchanged: `true` keeps
+-- the value held. Unlike `extra`, null for the whole column removes every
+-- value.
 --
 -- Nobody reads the values from the table: whoever may see them selects the
 -- table's `decrypted_vault` (04-08).
+
+-- What a vault holds once `patch` is written over `held` (see above). An
+-- object left with nothing in it goes. `path` names the place for errors.
+create function public.merge_vault(
+  held jsonb,
+  patch jsonb,
+  path text default ''
+) returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $$
+declare
+  key text;
+  value jsonb;
+  merged jsonb;
+begin
+  held := coalesce(held, '{}');
+
+  for key, value in select * from jsonb_each(coalesce(patch, '{}')) loop
+    case
+      when jsonb_typeof(value) = 'string' then
+        held := held || jsonb_build_object(key, value);
+      when jsonb_typeof(value) = 'null' then
+        held := held - key;
+      when value = 'true' and held ? key then
+        null;
+      when jsonb_typeof(value) = 'object' then
+        merged := public.merge_vault(
+          case when jsonb_typeof(held -> key) = 'object' then held -> key end,
+          value,
+          path || key || '.'
+        );
+        held := case
+          when merged = '{}' then held - key
+          else held || jsonb_build_object(key, merged)
+        end;
+      else
+        raise exception 'vault.% must be a string, null, an object, or true for a value held', path || key
+          using errcode = '22023';
+    end case;
+  end loop;
+
+  return held;
+end;
+$$;
+
+-- What the column shows of a vault: `true` for each value held, at its place.
+create function public.vault_markers(held jsonb) returns jsonb
+language plpgsql
+immutable
+set search_path = ''
+as $$
+begin
+  return (
+    select jsonb_object_agg(
+      key,
+      case
+        when jsonb_typeof(value) = 'object' then public.vault_markers(value)
+        else 'true'::jsonb
+      end
+    )
+    from jsonb_each(held)
+  );
+end;
+$$;
+
 create function public.store_vault() returns trigger
 language plpgsql
 security definer
@@ -15,8 +84,6 @@ set search_path = ''
 as $$
 declare
   held jsonb;
-  key text;
-  value jsonb;
 begin
   if tg_op = 'DELETE' then
     delete from vault.secrets where id = old.vault_id;
@@ -39,21 +106,7 @@ begin
     new.vault_id := null;
   end if;
 
-  held := coalesce(held, '{}');
-
-  for key, value in select * from jsonb_each(coalesce(new.vault, '{}')) loop
-    case
-      when jsonb_typeof(value) = 'string' then
-        held := held || jsonb_build_object(key, value);
-      when jsonb_typeof(value) = 'null' then
-        held := held - key;
-      when value = 'true' and held ? key then
-        null;
-      else
-        raise exception 'vault.% must be a string, null, or true for a value held', key
-          using errcode = '22023';
-    end case;
-  end loop;
+  held := public.merge_vault(held, new.vault);
 
   if held = '{}' then
     delete from vault.secrets where id = new.vault_id;
@@ -68,8 +121,7 @@ begin
     perform vault.update_secret(new.vault_id, held::text);
   end if;
 
-  select jsonb_object_agg(k, true) into new.vault
-  from jsonb_object_keys(held) k;
+  new.vault := public.vault_markers(held);
 
   return new;
 end;

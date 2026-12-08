@@ -18,6 +18,7 @@ export type PreprocessingConfig = {
    * resolved it to today at yesterday's rate. Unset, gemini-3.8-flash.
    */
   model?: string;
+  // Read from the vault (OrganizationVault), where a write here is copied.
   api_key?: string;
   language?: string;
   extra_prompt?: string;
@@ -187,12 +188,20 @@ export type SlackOrganizationAddressExtra = {
   scopes?: string; // comma-separated granted user scopes
 };
 
-// A vault column (see store_vault) as it reads: `true` for each key held.
-export type VaultKeys<T> = { [K in keyof T]?: true };
+// A vault column (see store_vault) as it reads: `true` for each value held,
+// at its place.
+export type VaultKeys<T> = {
+  [K in keyof T]?: NonNullable<T[K]> extends string ? true
+    : VaultKeys<NonNullable<T[K]>>;
+};
 
-// A vault column as it is written, merging: a string sets a key, null removes
-// it, `true` keeps the value held. null for the whole column removes them all.
-export type VaultWrite<T> = { [K in keyof T]?: T[K] | null | true };
+// A vault column as it is written, merging: a string sets a value, null
+// removes it, `true` keeps the value held, and an object merges into the one
+// held. null for the whole column removes them all.
+export type VaultWrite<T> = {
+  [K in keyof T]?: NonNullable<T[K]> extends string ? T[K] | null | true
+    : VaultWrite<NonNullable<T[K]>> | null;
+};
 
 // organizations_addresses.vault as decrypted_vault reads it: the account's
 // credentials, kept in Supabase Vault (see store_vault). The column itself
@@ -210,6 +219,30 @@ export type WebhookVault = {
 // changes.
 export type ApiKeyVault = {
   key?: string;
+};
+
+// agents.decrypted_vault: an AI agent's secrets. A tool's are under its
+// label, and go with it.
+export type AgentVault = {
+  // The provider's key (absent: ours, and the agent's use is billed).
+  api_key?: string;
+  tools?: Record<string, AgentToolVault>;
+};
+
+// An agent's tool's secrets, merged into its config by agent-client: the
+// headers of an MCP server or HTTP client, a SQL database's password or token.
+export type AgentToolVault = {
+  headers?: Record<string, string>;
+  password?: string;
+  token?: string;
+};
+
+// organizations.decrypted_vault: the organization's secrets.
+export type OrganizationVault = {
+  media_preprocessing?: {
+    // The Google key (absent: ours, and preprocessing is billed).
+    api_key?: string;
+  };
 };
 
 export type OrganizationAddressVault = {
@@ -461,6 +494,8 @@ export type AIAgentExtra = {
   welcome_message?: string;
   description?: string;
   api_url?: string;
+  // Read from the vault (AgentVault), where a write here is copied, like the
+  // tools' headers, password and token.
   api_key?: string;
   model?: string;
   protocol?: "chat_completions" | "responses";

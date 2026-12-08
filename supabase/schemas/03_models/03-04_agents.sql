@@ -18,6 +18,12 @@ create table public.agents (
   -- user at all (prevent_owner_user_deletion), and a member who leaves is
   -- marked deleted_at, which is the other half of the test.
   extra jsonb,
+  -- An AI agent's secrets, kept in Supabase Vault (see store_vault) and read
+  -- from decrypted_vault by admins and owners: the provider key (`api_key`)
+  -- and each tool's headers, password and token under its label
+  -- (`tools.<label>`, see keep_agent_tool_secrets).
+  vault jsonb,
+  vault_id uuid,
   -- Set by prevent_last_owner_deletion, which cancels the DELETE and marks the
   -- row instead: an agent outlives their membership, because messages name
   -- them as author and local rosters name them in the conversation ADDRESS
@@ -113,6 +119,35 @@ before update
 on public.agents
 for each row
 execute function public.moddatetime('updated_at');
+
+-- After set_extra, which fires before them by name: both read the merged
+-- extra. copy_agent_secrets_to_vault serves clients that write the secrets
+-- in extra.
+create trigger set_secrets
+before insert or update
+on public.agents
+for each row
+execute function public.copy_agent_secrets_to_vault();
+
+create trigger set_tools
+before insert or update
+on public.agents
+for each row
+execute function public.keep_agent_tool_secrets();
+
+-- After set_secrets and set_tools, which fire before it by name.
+create trigger set_vault
+before insert or update
+on public.agents
+for each row
+execute function public.store_vault();
+
+create trigger delete_vault
+after delete
+on public.agents
+for each row
+when (old.vault_id is not null)
+execute function public.store_vault();
 
 -- `user_id is not null`: an owner is a person, and having an auth identity
 -- is what makes one — it holds even for an AI agent that somehow carries the

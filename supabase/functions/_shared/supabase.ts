@@ -107,6 +107,8 @@ export type {
   ToolInfo,
 } from "./types/message_types.ts";
 export type {
+  AgentToolVault,
+  AgentVault,
   AIAgentExtra,
   ContactAddressExtra,
   ConversationExtra,
@@ -122,6 +124,7 @@ export type {
   Memory,
   OrganizationAddressExtra,
   OrganizationExtra,
+  OrganizationVault,
   PreprocessingConfig,
   TikTokContactAddressExtra,
   TikTokOrganizationAddressExtra,

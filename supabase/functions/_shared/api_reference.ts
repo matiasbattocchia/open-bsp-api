@@ -75,6 +75,8 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 | id | uuid | PK, default: gen_random_uuid() |
 | name | text | required |
 | extra | jsonb | org settings (media_preprocessing, error_messages_direction) |
+| vault | jsonb | its secrets, kept encrypted: media preprocessing's Google key, \`{"media_preprocessing": {"api_key": "<key>"}}\` (null removes it; absent, OpenBSP's key is used and billed); reads \`true\` for each one held |
+| decrypted_vault | jsonb | their values, for admins and owners; not in \`*\`, select it: \`select=*,decrypted_vault\` |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
@@ -211,7 +213,9 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 | user_id | uuid | FK → auth.users; null = an AI agent |
 | name | text | required |
 | role | role | owner, admin, member (default: member) |
-| extra | jsonb | AI config (model, api_url, instructions, tools, etc.) |
+| extra | jsonb | AI config (model, api_url, instructions, tools, etc.); a tool's \`label\` is its own among the agent's (two alike, case, accents and symbols aside, are refused) |
+| vault | jsonb | an AI agent's secrets, kept encrypted: the provider's key, \`{"api_key": "<key>"}\` (absent, OpenBSP's is used and billed), and each tool's \`headers\`, \`password\` and \`token\` under its label, \`{"tools": {"<label>": {"headers": {"authorization": "Bearer <token>"}}}}\`. Written like extra (null removes a value); a tool's go with the tool; reads \`true\` for each one held |
+| decrypted_vault | jsonb | their values, for admins and owners; not in \`*\`, select it: \`select=*,decrypted_vault\` |
 | picture | text | |
 | deleted_at | timestamptz | set when the agent left; null = active |
 | created_at | timestamptz | default: now() |

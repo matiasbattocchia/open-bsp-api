@@ -410,8 +410,9 @@ There are no online payments yet: to upgrade, or for higher limits or a special
 feature, [get in touch](#community).
 
 AI Credits apply only when agents use the built-in LLM gateway. Configuring an
-agent with your own provider API key (`AgentExtra.api_key`) bypasses credit
-consumption.
+agent with your own provider API key (`api_key` in the agent's `vault`) bypasses
+credit consumption, and so does media preprocessing with your own Google key
+(the organization's `vault`, `media_preprocessing.api_key`).
 
 ### Data portability
 

@@ -2,6 +2,8 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import * as log from "../_shared/logger.ts";
 import { corsHeaders } from "../_shared/cors.ts";
 import {
+  type AgentVault,
+  type AIAgentExtra,
   contactName,
   type ConversationRow,
   createUnsecureClient,
@@ -43,6 +45,31 @@ const sanitizeLabel = (label: string) => {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .replace(/[^a-z0-9_-]/g, "_");
+};
+
+// An agent's config as its tools use it: extra with the secrets its vault
+// keeps, which are the ones that count: the provider key, and each tool's
+// headers, password and token, found by its label.
+const withSecrets = (
+  extra: AIAgentExtra,
+  vault: AgentVault | null,
+): AIAgentExtra => {
+  const { api_key: _, ...rest } = extra;
+  return {
+    ...rest,
+    ...(vault?.api_key && { api_key: vault.api_key }),
+    ...(extra.tools && {
+      tools: extra.tools.map((tool) => {
+        if (!("label" in tool)) return tool;
+        const { headers: _h, password: _p, token: _t, ...config } = tool
+          .config as Record<string, unknown>;
+        return {
+          ...tool,
+          config: { ...config, ...vault?.tools?.[tool.label] },
+        } as typeof tool;
+      }),
+    }),
+  };
 };
 
 export type AgentTool = {
@@ -228,7 +255,7 @@ Deno.serve(async (req) => {
       .from("conversations")
       .select(`
       *,
-      organizations (*, agents (*))
+      organizations (*, agents (*, decrypted_vault))
     `)
       .eq("id", id)
       .single()
@@ -631,9 +658,7 @@ Deno.serve(async (req) => {
 
   // CONTEXT
 
-  if (!agent.extra) {
-    agent.extra = {};
-  }
+  agent.extra = withSecrets(agent.extra ?? {}, agent.decrypted_vault);
 
   // The posts the chat's comments are on: a comment says which only by the
   // publication it is filed in.

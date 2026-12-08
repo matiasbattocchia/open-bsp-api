@@ -5,6 +5,11 @@ create table public.organizations (
   -- scheme or path. Not unique: a company's several organizations share it.
   domain text,
   extra jsonb,
+  -- Secrets, kept in Supabase Vault (see store_vault) and read from
+  -- decrypted_vault by admins and owners: the media preprocessing key
+  -- (`media_preprocessing.api_key`).
+  vault jsonb,
+  vault_id uuid,
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null
 );
@@ -39,3 +44,26 @@ before update
 on public.organizations
 for each row
 execute function public.moddatetime('updated_at');
+
+-- After set_extra, which fires before it by name: it reads the merged extra.
+-- copy_organization_secrets_to_vault serves clients that write the key in
+-- extra.
+create trigger set_secrets
+before insert or update
+on public.organizations
+for each row
+execute function public.copy_organization_secrets_to_vault();
+
+-- After set_secrets, which fires before it by name.
+create trigger set_vault
+before insert or update
+on public.organizations
+for each row
+execute function public.store_vault();
+
+create trigger delete_vault
+after delete
+on public.organizations
+for each row
+when (old.vault_id is not null)
+execute function public.store_vault();
