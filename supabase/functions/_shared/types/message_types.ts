@@ -9,6 +9,7 @@ import type {
   WhatsAppReferral,
 } from "./whatsapp_webhook_message_types.ts";
 import type { Template } from "./whatsapp_template_types.ts";
+import type { OutgoingInteractiveObject } from "./whatsapp_endpoint_types.ts";
 import type { InstagramReferral } from "./instagram_webhook_payload_types.ts";
 
 //===================================
@@ -250,6 +251,19 @@ type InteractivePart = DataPart<
 >;
 
 type ButtonPart = DataPart<"button", ButtonMessage["button"]>;
+
+/**
+ * An interactive message we send (WhatsApp): reply buttons, a list, a URL
+ * button or a location request. `data` is what Meta receives, the endpoint's
+ * `interactive` object; the dispatcher sends it as written, the body's
+ * markdown in WhatsApp's formatting and a media header's stored file
+ * (internal://) uploaded. Only inside the 24h window. A tap on it comes back
+ * as an InteractivePart: the same kind, the reply's shape, not this one.
+ */
+export type OutgoingInteractivePart = DataPart<
+  "interactive",
+  OutgoingInteractiveObject
+>;
 
 /**
  * A WhatsApp template. `data` is what Meta receives; the rest is the template
@@ -584,6 +598,7 @@ export type OutgoingMessage =
     | ContactsPart
     | LocationPart
     | TemplatePart
+    | OutgoingInteractivePart
     | ReactionPart
     | SharePart
     | CommentPart

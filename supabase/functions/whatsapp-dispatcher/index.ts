@@ -21,6 +21,10 @@ import {
 } from "../_shared/dispatch.ts";
 import { Json } from "../_shared/db_types.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
+import type {
+  InteractiveHeader,
+  InteractiveMediaRef,
+} from "../_shared/types/whatsapp_endpoint_types.ts";
 import { markdownToWhatsApp } from "../_shared/markdown.ts";
 import { syncTemplates } from "../_shared/whatsapp_templates.ts";
 import { clearDeadToken } from "../_shared/connections.ts";
@@ -188,28 +192,29 @@ function isExternalUri(uri: string): boolean {
   return uri.startsWith("http://") || uri.startsWith("https://");
 }
 
-async function uploadMediaItem({
-  message,
-  access_token,
+/**
+ * Uploads a stored file (internal://) to WhatsApp, held to the size limit of
+ * what it is sent as: the media id a message names it by. Its type is the
+ * stored file's own when the message doesn't say.
+ */
+async function uploadToWhatsApp({
   client,
+  uri,
+  kind,
+  mime_type,
+  access_token,
+  phone_number_id,
 }: {
-  message: MessageRow;
-  access_token: string;
   client: SupabaseClient;
-}): Promise<MessageRow> {
-  if (message.content.type !== "file") {
-    return message;
-  }
-
-  // Skip upload for external URLs - they will be sent as 'link' instead of 'id'
-  if (isExternalUri(message.content.file.uri)) {
-    return message;
-  }
-
-  let file = await downloadFromStorage(client, message.content.file.uri);
+  uri: string;
+  kind: string;
+  mime_type?: string;
+  access_token: string;
+  phone_number_id: string;
+}): Promise<string> {
+  let file = await downloadFromStorage(client, uri);
 
   // Validate file size against WhatsApp limits before uploading
-  const kind = message.content.kind;
   const maxSize = WHATSAPP_MAX_FILE_SIZE[kind];
 
   if (maxSize && file.size > maxSize) {
@@ -225,20 +230,18 @@ async function uploadMediaItem({
     );
   }
 
-  let mime_type = message.content.file.mime_type;
+  let type = mime_type || file.type;
 
   // make WA accept text/csv
-  if (mime_type.startsWith("text/")) {
-    mime_type = "text/plain";
+  if (type.startsWith("text/")) {
+    type = "text/plain";
     file = new Blob([file], { type: "text/plain" });
   }
 
   const formData = new FormData();
   formData.append("file", file);
-  formData.append("type", mime_type);
+  formData.append("type", type);
   formData.append("messaging_product", "whatsapp");
-
-  const phone_number_id = message.organization_address;
 
   const response = await fetch(
     `https://graph.facebook.com/${API_VERSION}/${phone_number_id}/media`,
@@ -257,7 +260,72 @@ async function uploadMediaItem({
 
   const mediaMetadata = (await response.json()) as { id: string };
 
-  message.content.file.uri = mediaMetadata.id;
+  return mediaMetadata.id;
+}
+
+/** The file an interactive message's media header shows. */
+function headerMedia(
+  header: Exclude<InteractiveHeader, { type: "text" }>,
+): InteractiveMediaRef {
+  switch (header.type) {
+    case "image":
+      return header.image;
+    case "video":
+      return header.video;
+    case "document":
+      return header.document;
+  }
+}
+
+/**
+ * Uploads what a message sends from storage: a file, or an interactive
+ * message's media header, which then name it by its media id. An external
+ * URL (http/https) is sent as a `link` instead, untouched.
+ */
+async function uploadMediaItem({
+  message,
+  access_token,
+  client,
+}: {
+  message: MessageRow;
+  access_token: string;
+  client: SupabaseClient;
+}): Promise<MessageRow> {
+  const content = message.content as OutgoingMessage;
+  const phone_number_id = message.organization_address;
+
+  if (content.type === "file") {
+    if (!isExternalUri(content.file.uri)) {
+      content.file.uri = await uploadToWhatsApp({
+        client,
+        uri: content.file.uri,
+        kind: content.kind,
+        mime_type: content.file.mime_type,
+        access_token,
+        phone_number_id,
+      });
+    }
+    return message;
+  }
+
+  if (content.type === "data" && content.kind === "interactive") {
+    const header = "header" in content.data ? content.data.header : undefined;
+
+    if (header && header.type !== "text") {
+      const media = headerMedia(header);
+
+      if ("link" in media && !isExternalUri(media.link)) {
+        const id = await uploadToWhatsApp({
+          client,
+          uri: media.link,
+          kind: header.type,
+          access_token,
+          phone_number_id,
+        });
+        Object.assign(header, { [header.type]: { id } });
+      }
+    }
+  }
 
   return message;
 }
@@ -401,6 +469,25 @@ function outgoingMessageToEndpointMessage({
         ...baseMessage,
         type: "template",
         template: content.data,
+      };
+    }
+    case "interactive": {
+      // As Meta receives it (see OutgoingInteractivePart), the body's
+      // markdown in WhatsApp's formatting, as a text's is.
+      const interactive = content.data;
+
+      return {
+        ...baseMessage,
+        type: "interactive",
+        interactive: interactive.body
+          ? {
+            ...interactive,
+            body: {
+              ...interactive.body,
+              text: markdownToWhatsApp(interactive.body.text),
+            },
+          }
+          : interactive,
       };
     }
     default: {

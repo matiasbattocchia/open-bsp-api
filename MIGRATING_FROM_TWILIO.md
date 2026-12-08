@@ -207,6 +207,59 @@ ContentVariables=%7B%221%22%3A%22Acme%22%2C%222%22%3A%22%2450%22%7D
 
 Templates bypass the 24-hour customer-service window in both Twilio and OpenBSP.
 
+## Send buttons or a list
+
+### Twilio
+
+Content of type `twilio/quick-reply`, `twilio/list-picker` or
+`twilio/call-to-action`, sent by `ContentSid` like a template.
+
+### OpenBSP
+
+WhatsApp's interactive message, composed per message with no approval:
+`kind: "interactive"`, and `data` is the Cloud API's
+[`interactive` object](https://developers.facebook.com/docs/whatsapp/cloud-api/messages/interactive-reply-buttons-messages),
+sent as written.
+
+```json
+{
+  "organization_id": "<uuid>",
+  "organization_address": "<phone_number_id>",
+  "conversation_address": "5491155551234",
+  "service": "whatsapp",
+  "content": {
+    "version": "1",
+    "type": "data",
+    "kind": "interactive",
+    "data": {
+      "type": "button",
+      "body": { "text": "Do you want to **confirm** your appointment?" },
+      "action": {
+        "buttons": [
+          { "type": "reply", "reply": { "id": "confirm", "title": "Confirm" } },
+          { "type": "reply", "reply": { "id": "cancel", "title": "Cancel" } }
+        ]
+      }
+    }
+  }
+}
+```
+
+- `data.type` is `button` (up to 3 reply buttons, a title of at most 20
+  characters each), `list` (a button that opens up to 10 rows, in sections),
+  `cta_url` (one button that opens a URL) or `location_request_message`.
+- The body is markdown, converted to WhatsApp's formatting as a text's is.
+- A media header (`image`, `video` or `document`) takes `{ "link": "<uri>" }`: a
+  public URL is passed through, and an `internal://` one is uploaded first, as a
+  file message's is.
+- A tap arrives as an incoming message of kind `interactive`, its `data.type`
+  `button_reply` or `list_reply` with the `id` and title you set, and its
+  `re_message_id` the message tapped.
+
+Interactive messages are free-form: unlike templates, they go out only inside
+the 24-hour customer-service window. WhatsApp Web, Instagram, TikTok and Slack
+refuse them.
+
 ## Status callbacks (delivery state)
 
 ### Twilio
