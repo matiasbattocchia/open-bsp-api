@@ -45,6 +45,12 @@ alter table only public.conversations_agents
 add constraint conversations_agents_pkey
 primary key (conversation_id, agent_id);
 
+-- Members write extra on local conversations: 16 KB, as JSON text, is far more
+-- than a member's state takes, without letting extra become storage.
+alter table only public.conversations_agents
+add constraint conversations_agents_extra_size
+check (octet_length(extra::text) <= 16384);
+
 alter table only public.conversations_agents
 add constraint conversations_agents_organization_id_fkey
 foreign key (organization_id)

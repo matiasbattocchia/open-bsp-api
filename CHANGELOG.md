@@ -56,3 +56,5 @@
 - An agent's tools have labels of their own: a write with two alike (case,
   accents and symbols aside) is refused (409). Alike labels were renumbered
   (`<label> 2`).
+- `extra` has a size cap, as JSON text: `agents` 128 KB, `organizations` 64 KB,
+  `conversations` and `conversations_agents` 16 KB. A larger write is refused.

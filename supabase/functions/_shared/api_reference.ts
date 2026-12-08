@@ -74,7 +74,7 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 |--------|------|-------|
 | id | uuid | PK, default: gen_random_uuid() |
 | name | text | required |
-| extra | jsonb | org settings (media_preprocessing, error_messages_direction); media preprocessing's Google key goes in \`vault\`, refused here |
+| extra | jsonb | org settings (media_preprocessing, error_messages_direction), at most 64 KB as JSON text; media preprocessing's Google key goes in \`vault\`, refused here |
 | vault | jsonb | its secrets, kept encrypted: media preprocessing's Google key, \`{"media_preprocessing": {"api_key": "<key>"}}\` (null removes it; absent, OpenBSP's key is used and billed); reads \`true\` for each one held |
 | decrypted_vault | jsonb | their values, for admins and owners; not in \`*\`, select it: \`select=*,decrypted_vault\` |
 | created_at | timestamptz | default: now() |
@@ -95,6 +95,25 @@ Read only: each account's address book as its service tells it, kept by the webh
 
 **WhatsApp addresses:** a contact's address is their phone number (digits, country code first) or, when WhatsApp hides the number of a user with a username, the user ID it gives instead (a BSUID, e.g. \`US.13491208655302741918\`). \`extra\` keeps \`phone_number\`, \`bsuid\` and \`username\`. Either kind of address sends the same way. An Argentine mobile typed without its 9 (\`54\` and ten digits) is filed as WhatsApp names its user, \`549\` and the ten.
 
+### contacts
+The organization's contacts, kept by its members: a person or an entity, and the addresses that reach them. Nothing links a contact to contacts_addresses: it finds them by what its addresses say, so it can hold an address no account has seen yet, and an address can be in two contacts.
+| Column | Type | Notes |
+|--------|------|-------|
+| id | uuid | PK, default: gen_random_uuid() |
+| organization_id | uuid | FK → organizations.id |
+| name | text | required, at most 200 characters |
+| addresses | jsonb | a list of at most 50, default: [] (see below) |
+| notes | text | at most 4,000 characters |
+| created_at | timestamptz | default: now() |
+| updated_at | timestamptz | default: now() |
+
+**A contact's addresses** are of three kinds, each telling what it is by its keys:
+- \`{"phone": "5491133525396"}\`: a number, which reaches the person on whatsapp and on whatsapp-web. It is kept as digits, country code first (anything else is dropped, and an Argentine mobile without its 9 gets it), and is a contact address whose \`address\` or \`extra.phone_number\` is that number.
+- \`{"service": "instagram", "address": "<id>"}\`: the service's own id, a contact address's \`address\`.
+- \`{"service": "instagram", "username": "baile.y.vino"}\`: a handle, kept lowercase without the @, a contact address's \`extra.username\`. A handle can change, or pass to someone else.
+
+An address given twice is kept once. The contacts holding an address: \`GET /rest/v1/contacts?addresses=cs.[{"phone":"5491133525396"}]\`.
+
 ### conversations
 | Column | Type | Notes |
 |--------|------|-------|
@@ -106,7 +125,7 @@ Read only: each account's address book as its service tells it, kept by the webh
 | external_id | text | a publication's post id on the service, once published |
 | name | text | group/channel name |
 | type | text | direct, group, channel, broadcast, publication (one of the account's posts) |
-| extra | jsonb | |
+| extra | jsonb | at most 16 KB as JSON text |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
@@ -213,7 +232,7 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 | user_id | uuid | FK → auth.users; null = an AI agent |
 | name | text | required |
 | role | role | owner, admin, member (default: member) |
-| extra | jsonb | AI config (model, api_url, instructions, tools, etc.); a tool's \`label\` is its own among the agent's (two alike, case, accents and symbols aside, are refused); the provider key and the tools' headers, password and token go in \`vault\`, refused here |
+| extra | jsonb | AI config (model, api_url, instructions, tools, etc.), at most 128 KB as JSON text; a tool's \`label\` is its own among the agent's (two alike, case, accents and symbols aside, are refused); the provider key and the tools' headers, password and token go in \`vault\`, refused here |
 | vault | jsonb | an AI agent's secrets, kept encrypted: the provider's key, \`{"api_key": "<key>"}\` (absent, OpenBSP's is used and billed), and each tool's \`headers\`, \`password\` and \`token\` under its label, \`{"tools": {"<label>": {"headers": {"authorization": "Bearer <token>"}}}}\`. Written like extra (null removes a value); a tool's go with the tool; reads \`true\` for each one held |
 | decrypted_vault | jsonb | their values, for admins and owners; not in \`*\`, select it: \`select=*,decrypted_vault\` |
 | picture | text | |
@@ -327,10 +346,13 @@ Connecting accounts runs through the MCP server's own tools (WhatsApp Business, 
 **List the organization's accounts, every service:**
 \`GET /rest/v1/organizations_addresses?select=service,address,status,issue,extra&order=service.asc\`
 
-**List contacts (first 10):**
+**Search contacts by name:**
+\`GET /rest/v1/contacts?name=ilike.*john*&select=id,name,addresses,notes&order=name.asc\`
+
+**List contact addresses (first 10):**
 \`GET /rest/v1/contacts_addresses?select=address,extra,status&limit=10&order=address.asc\`
 
-**Search contacts by name:** (name lives in extra — saved address-book name or push name)
+**Search contact addresses by name:** (name lives in extra — saved address-book name or push name)
 \`GET /rest/v1/contacts_addresses?or=(extra->synced->>name.ilike.*john*,extra->>name.ilike.*john*)&select=address,extra\`
 
 **Recent conversations:**

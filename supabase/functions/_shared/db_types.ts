@@ -802,6 +802,45 @@ export type Database = {
           },
         ]
       }
+      contacts: {
+        Row: {
+          addresses: NonNullable<Json>
+          created_at: string
+          id: string
+          name: string
+          notes: string | null
+          organization_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          addresses?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          name: string
+          notes?: string | null
+          organization_id: string
+          updated_at?: string
+        }
+        Update: {
+          addresses?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          name?: string
+          notes?: string | null
+          organization_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contacts_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       contacts_addresses: {
         Row: {
           address: string
@@ -1612,6 +1651,7 @@ export type Database = {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean
       }
+      contact_addresses_valid: { Args: { addresses: Json }; Returns: boolean }
       decrypted_vault:
         | {
             Args: { "": Database["public"]["Tables"]["agents"]["Row"] }

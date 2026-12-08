@@ -111,6 +111,12 @@ check (
   or type in ('direct', 'group', 'channel', 'broadcast', 'publication')
 );
 
+-- Members write extra on local conversations: 16 KB, as JSON text, is far more
+-- than a conversation's settings take, without letting extra become storage.
+alter table only public.conversations
+add constraint conversations_extra_size
+check (octet_length(extra::text) <= 16384);
+
 -- A conversation IS a channel: one row per peer on an account, for the life of
 -- that peer. `id` is a convenience surrogate, not the identity.
 --

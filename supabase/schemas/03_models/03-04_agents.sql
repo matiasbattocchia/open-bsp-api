@@ -73,6 +73,13 @@ check (
   )
 );
 
+-- Members write extra, and the largest an AI agent's instructions have needed is
+-- 50 KB: 128 KB, as JSON text, leaves them room without letting extra become
+-- storage.
+alter table only public.agents
+add constraint agents_extra_size
+check (octet_length(extra::text) <= 131072);
+
 alter table only public.agents
 add constraint agents_organization_id_fkey
 foreign key (organization_id)

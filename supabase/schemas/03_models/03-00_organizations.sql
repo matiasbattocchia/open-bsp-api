@@ -24,6 +24,12 @@ alter table only public.organizations
 add constraint organizations_no_secrets_in_extra
 check (not coalesce(extra -> 'media_preprocessing' ? 'api_key', false));
 
+-- Admins write extra, its settings: 64 KB, as JSON text, is four times the
+-- largest so far, without letting extra become storage.
+alter table only public.organizations
+add constraint organizations_extra_size
+check (octet_length(extra::text) <= 65536);
+
 alter table only public.organizations
 add constraint organizations_domain_check
 check (
