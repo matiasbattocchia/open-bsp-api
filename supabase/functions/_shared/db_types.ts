@@ -686,6 +686,10 @@ export type Database = {
         Args: { _cap: number; _grant: number; _kind: string; _quantity: number }
         Returns: string
       }
+      remaining: {
+        Args: { _organization_id: string; _product_id: string }
+        Returns: number
+      }
       update_usage: {
         Args: {
           _organization_id: string
@@ -798,6 +802,75 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "api_keys_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      campaigns: {
+        Row: {
+          agent_id: string | null
+          content: NonNullable<Json>
+          created_at: string
+          id: string
+          logs: NonNullable<Json>
+          name: string
+          organization_address: string
+          organization_id: string
+          service: Database["public"]["Enums"]["service"]
+          start_at: string | null
+          status: string
+          updated_at: string
+          run_campaign: undefined | null
+        }
+        ComputedFields: "run_campaign"
+        Insert: {
+          agent_id?: string | null
+          content: NonNullable<Json>
+          created_at?: string
+          id?: string
+          logs?: NonNullable<Json>
+          name: string
+          organization_address: string
+          organization_id: string
+          service?: Database["public"]["Enums"]["service"]
+          start_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string | null
+          content?: NonNullable<Json>
+          created_at?: string
+          id?: string
+          logs?: NonNullable<Json>
+          name?: string
+          organization_address?: string
+          organization_id?: string
+          service?: Database["public"]["Enums"]["service"]
+          start_at?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "campaigns_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "agents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "campaigns_organization_address_fkey"
+            columns: ["organization_id", "service", "organization_address"]
+            isOneToOne: false
+            referencedRelation: "organizations_addresses"
+            referencedColumns: ["organization_id", "service", "address"]
+          },
+          {
+            foreignKeyName: "campaigns_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
@@ -1452,6 +1525,51 @@ export type Database = {
           },
         ]
       }
+      recipients: {
+        Row: {
+          address: string
+          campaign_id: string
+          components: Json | null
+          created_at: string
+          message_id: string | null
+          organization_id: string
+          reason: string | null
+          status: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          address: string
+          campaign_id: string
+          components?: Json | null
+          created_at?: string
+          message_id?: string | null
+          organization_id: string
+          reason?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          address?: string
+          campaign_id?: string
+          components?: Json | null
+          created_at?: string
+          message_id?: string | null
+          organization_id?: string
+          reason?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recipients_campaign_id_fkey"
+            columns: ["organization_id", "campaign_id"]
+            isOneToOne: false
+            referencedRelation: "campaigns"
+            referencedColumns: ["organization_id", "id"]
+          },
+        ]
+      }
       webhook_deliveries: {
         Row: {
           action: Database["public"]["Enums"]["webhook_operation"]
@@ -1650,6 +1768,16 @@ export type Database = {
         Returns: boolean
       }
       api_key_hash: { Args: { key: string }; Returns: string }
+      campaign_message_content: {
+        Args: {
+          campaign: Omit<
+            Database["public"]["Tables"]["campaigns"]["Row"],
+            Database["public"]["Tables"]["campaigns"]["ComputedFields"]
+          >
+          components: Json
+        }
+        Returns: Json
+      }
       commit_dispatched_message: {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean
@@ -1708,6 +1836,16 @@ export type Database = {
       fill_template_text: {
         Args: { _part: string; _template: string; _text: string; _values: Json }
         Returns: string
+      }
+      fill_whatsapp_template: {
+        Args: {
+          _content: Json
+          _template: Omit<
+            Database["public"]["Tables"]["whatsapp_templates"]["Row"],
+            Database["public"]["Tables"]["whatsapp_templates"]["ComputedFields"]
+          >
+        }
+        Returns: Json
       }
       finish_dispatches: {
         Args: { claimed_at: string; results: Json }
@@ -1773,6 +1911,11 @@ export type Database = {
         Args: { held: Json; patch: Json; path?: string }
         Returns: Json
       }
+      messaging_limit_count: { Args: { limit_value: string }; Returns: number }
+      messaging_room: {
+        Args: { organization_address: string; organization_id: string }
+        Returns: number
+      }
       metrics_accounts: {
         Args: Record<PropertyKey, never>
         Returns: {
@@ -1788,8 +1931,31 @@ export type Database = {
           service: Database["public"]["Enums"]["service"]
         }[]
       }
+      recipient_address: { Args: { typed: string }; Returns: string }
       reject_invitation: { Args: { invitation_id: string }; Returns: undefined }
       rotate_webhook_secret: { Args: { webhook_id: string }; Returns: string }
+      run_campaign: {
+        Args: {
+          _campaign: Omit<
+            Database["public"]["Tables"]["campaigns"]["Row"],
+            Database["public"]["Tables"]["campaigns"]["ComputedFields"]
+          >
+        }
+        Returns: undefined
+      }
+      run_campaigns: { Args: Record<PropertyKey, never>; Returns: undefined }
+      stopped_marketing: {
+        Args: {
+          address: string
+          organization_address: string
+          organization_id: string
+        }
+        Returns: boolean
+      }
+      template_text_problem: {
+        Args: { _part: string; _template: string; _text: string; _values: Json }
+        Returns: string[]
+      }
       template_value_text: { Args: { _value: Json }; Returns: string }
       text_limit: {
         Args: { service: Database["public"]["Enums"]["service"]; type: string }
@@ -1806,6 +1972,46 @@ export type Database = {
       tool_label_key: { Args: { label: string }; Returns: string }
       vault_markers: { Args: { held: Json }; Returns: Json }
       whatsapp_number: { Args: { typed: string }; Returns: string }
+      whatsapp_template_of: {
+        Args: {
+          language: string
+          name: string
+          organization_address: string
+          organization_id: string
+        }
+        Returns: {
+          category: string | null
+          components: NonNullable<Json>
+          id: string
+          language: string
+          name: string
+          organization_id: string
+          quality_score: string | null
+          status: string
+          updated_at: string
+          waba_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "whatsapp_templates"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      whatsapp_template_problem: {
+        Args: {
+          _content: Json
+          _template: Omit<
+            Database["public"]["Tables"]["whatsapp_templates"]["Row"],
+            Database["public"]["Tables"]["whatsapp_templates"]["ComputedFields"]
+          >
+        }
+        Returns: string[]
+      }
+      whatsapp_templates_known: {
+        Args: { organization_address: string; organization_id: string }
+        Returns: boolean
+      }
     }
     Enums: {
       dispatch_priority: "engaged" | "normal" | "bulk"

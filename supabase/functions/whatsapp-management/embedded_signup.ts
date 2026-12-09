@@ -1,6 +1,6 @@
 import * as log from "../_shared/logger.ts";
 import { syncTemplates } from "../_shared/whatsapp_templates.ts";
-import { readBusinessProfile } from "./profile.ts";
+import { keepReadStanding, readBusinessProfile } from "./profile.ts";
 import { Json } from "../_shared/db_types.ts";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import type {
@@ -586,6 +586,17 @@ export async function performEmbeddedSignup(
         error: error instanceof Error ? error.message : error,
       })
     );
+
+  // Where it stands with Meta (its messaging limit, which campaigns pace by).
+  // Best-effort too: the daily read brings it.
+  await keepReadStanding(
+    client,
+    {
+      organization_id: payload.organization_id,
+      address: payload.phone_number_id!,
+    },
+    business_access_token,
+  );
 
   // App data sync (historical contacts + message-history import) is a
   // coexistence-only, best-effort step: Meta only allows it within 24h of the

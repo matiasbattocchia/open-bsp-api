@@ -719,10 +719,12 @@ Step 4: Configure the WhatsApp Business Account webhook
    marketing messages on its address (`extra.marketing_messages`), and a
    marketing template to one who stopped is refused. The rest keep on the
    account what Meta last said of it: the number's throughput and its
-   portfolio's messaging limit, its display name's review (an approved name
-   becomes its verified name), its PIN and two-step verification, its alerts and
-   its account's review. What changes, a template's status and quality included,
-   is also written to the organization's logs, under the field's name.
+   portfolio's messaging limit (also read daily, with its quality rating:
+   `extra.throughput`, `extra.messaging_limit`, `extra.quality_rating`), its
+   display name's review (an approved name becomes its verified name), its PIN
+   and two-step verification, its alerts and its account's review. What changes,
+   a template's status and quality included, is also written to the
+   organization's logs, under the field's name.
 
 > Optionally, test the configuration so far. In the `messages` subscription
 > section, click **Test**. You should see the request in Supabase > Project >
@@ -1275,6 +1277,15 @@ This event-driven flow ensures that each component is decoupled and scalable.
   mirrors state owned by the external service and is read-only to members.
 - **messages**: Messages within a `conversation`; carry authorship, type,
   payload, status, and timestamps.
+- **campaigns**: A WhatsApp template message sent to many from one account: a
+  draft, then running, paused, done or canceled. A cron sends each minute what
+  the account can, within the plan's messages and the business portfolio's daily
+  messaging limit, and pauses it, saying why, when the account or the template
+  can't send. Its messages carry `content.campaign_id`, which chat lists leave
+  out of a chat's order: no chat moves, and one only a campaign wrote to shows
+  once the contact answers.
+- **recipients**: Who a `campaign` goes to: an address and its template values,
+  and what became of it (its message, or why it was skipped).
 - **agents**: Human or AI agents for an `organization`; optionally linked to an
   auth `user`.
 - **api_keys**: API access keys scoped to an `organization`.

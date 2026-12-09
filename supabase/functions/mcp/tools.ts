@@ -175,6 +175,9 @@ export async function listConversations(params: ListConversationsParams) {
     .eq("organization_address", account.address)
     .eq("service", "whatsapp")
     .is("content->internal", null) // record-only rows are not conversation
+    // A campaign's message dates no chat: one the campaign started shows once
+    // the contact answers.
+    .is("content->campaign_id", null)
     .order("timestamp", { ascending: false })
     .limit(limit * 20); // Fetch extra to account for multiple messages per conversation
 

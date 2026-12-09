@@ -1,16 +1,17 @@
--- Check if a product limit allows usage for an organization.
--- Returns true if allowed, raises exception if blocked.
---  1. No subscription → allow (no billing)
---  2. No tiers_products row → allow (no limit)
---  3. Cap is null → unlimited, allow
---  4. Counter/gauge: usage + amount > cap → block
---  5. Balance: balance - amount < cap → block (cap is a floor, e.g. 0 or negative for debt)
-create function billing.check_limit(
+-- How much of a product an organization may still use: what its plan's cap
+-- leaves of the current period (a balance: what it holds above its floor).
+-- null when nothing limits it:
+--  1. No subscription (no billing)
+--  2. No product (no billing for this resource)
+--  3. No tiers_products row (no limit)
+--  4. Cap is null (unlimited)
+-- Below zero when usage went past the cap.
+create function billing.remaining(
   _organization_id uuid,
-  _product_id text,
-  _amount numeric default 1
-) returns boolean
+  _product_id text
+) returns numeric
 language plpgsql
+stable
 security definer
 set search_path to ''
 as $$
@@ -22,51 +23,38 @@ declare
   _current numeric;
   _period date;
 begin
-  -- Get tier from subscription
   select s.tier_id into _tier_id
   from billing.subscriptions s
   where s.organization_id = _organization_id;
 
-  -- No subscription = no billing = allow
   if not found then
-    return true;
+    return null;
   end if;
 
-  -- Get product kind
   select p.kind into _kind
   from billing.products p
   where p.id = _product_id;
 
-  -- No product = no billing for this resource
   if not found then
-    return true;
+    return null;
   end if;
 
-  -- Get tier cap and interval
   select tp.cap, tp.interval
   into _cap, _interval
   from billing.tiers_products tp
   where tp.tier_id = _tier_id
     and tp.product_id = _product_id;
 
-  -- No tier_product row = no limit for this product
-  if not found then
-    return true;
+  if not found or _cap is null then
+    return null;
   end if;
 
-  -- Cap is null = unlimited
-  if _cap is null then
-    return true;
-  end if;
-
-  -- Determine the period to check
   _period := case _interval
     when 'month' then date_trunc('month', current_date)::date
     when 'day' then current_date
     else '1970-01-01'::date
   end;
 
-  -- Get current value
   select u.quantity into _current
   from billing.usage u
   where u.organization_id = _organization_id
@@ -76,25 +64,46 @@ begin
 
   _current := coalesce(_current, 0);
 
-  -- Balance products: cap is a floor (minimum allowed balance)
-  -- e.g. cap=0 means no debt, cap=-5 allows up to $5 debt
+  -- A balance's cap is a floor (0, or below it for debt); any other's a
+  -- ceiling.
+  if _kind = 'balance' then
+    return _current - _cap;
+  end if;
+
+  return _cap - _current;
+end;
+$$;
+
+-- Check if a product limit allows usage for an organization.
+-- Returns true if allowed, raises exception if blocked: when the amount is
+-- more than what billing.remaining leaves (a balance going below its floor,
+-- a counter or gauge going past its cap). Nothing limiting it, it is allowed.
+create function billing.check_limit(
+  _organization_id uuid,
+  _product_id text,
+  _amount numeric default 1
+) returns boolean
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _remaining numeric := billing.remaining(_organization_id, _product_id);
+begin
+  if _remaining is null or _remaining >= _amount then
+    return true;
+  end if;
+
   -- SQLSTATE PT402: PostgREST maps PTnnn to HTTP status nnn, so every
   -- PostgREST-fronted surface (UI, API keys, RPC callers) answers 402
   -- Payment Required instead of a generic 400.
-  if _kind = 'balance' then
-    if _current - _amount < _cap then
-      raise exception 'Insufficient balance for %', _product_id
-        using errcode = 'PT402';
-    end if;
-  else
-    -- Counter/gauge: cap is a ceiling
-    if _current + _amount > _cap then
-      raise exception 'Usage limit reached for %', _product_id
-        using errcode = 'PT402';
-    end if;
+  if (select p.kind from billing.products p where p.id = _product_id) = 'balance' then
+    raise exception 'Insufficient balance for %', _product_id
+      using errcode = 'PT402';
   end if;
 
-  return true;
+  raise exception 'Usage limit reached for %', _product_id
+    using errcode = 'PT402';
 end;
 $$;
 

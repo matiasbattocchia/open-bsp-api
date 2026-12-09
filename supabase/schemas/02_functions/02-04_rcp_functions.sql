@@ -26,6 +26,10 @@ begin
   -- per conversation plus p_limit short ones on messages_org_conv_timestamp_idx.
   -- A window over the org's messages reads every row it has, and at 64k
   -- messages that runs past the statement timeout.
+  --
+  -- A campaign's messages (content.campaign_id) don't date a conversation: a
+  -- chat keeps its place when one lands in it, and a chat a campaign started
+  -- is left out until the contact answers.
   with latest as (
     select c.id, lm.timestamp
     from public.conversations c
@@ -36,6 +40,7 @@ begin
         and m.conversation_id = c.id
         and (p_since is null or m.timestamp > p_since)
         and (p_until is null or m.timestamp < p_until)
+        and m.content->>'campaign_id' is null
       order by m.timestamp desc
       limit 1
     ) lm

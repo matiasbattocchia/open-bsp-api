@@ -590,6 +590,12 @@ export type OutgoingMessage =
     re_message_id?: string; // replied, reacted or forwarded message id
     forwarded?: boolean;
     mentions?: Mention[];
+    /**
+     * The campaign that sent it (public.campaigns). A chat list leaves these
+     * out of a chat's order: a chat keeps its place when one lands in it, and
+     * a chat a campaign started shows once the contact answers.
+     */
+    campaign_id?: string;
   }
   & TaskInfo
   & (

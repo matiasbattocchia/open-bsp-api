@@ -1,0 +1,713 @@
+-- A recipient's address as typed, filed as WhatsApp names its user: a phone
+-- number in digits (an Argentine mobile with its 9, see whatsapp_number),
+-- anything else (a BSUID) as it is.
+create function public.recipient_address(typed text) returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when btrim(typed) ~ '^\+?[0-9][0-9 ().-]*$'
+    then public.whatsapp_number(regexp_replace(typed, '\D', '', 'g'))
+    else btrim(typed)
+  end
+$$;
+
+-- A campaign's message for one recipient: the campaign's template message,
+-- each of the recipient's components taking the place of the campaign's of
+-- the same type (and, for a button, index), marked with the campaign's id.
+create function public.campaign_message_content(
+  campaign public.campaigns,
+  components jsonb
+) returns jsonb
+language sql
+immutable
+set search_path = ''
+as $$
+  select jsonb_set(
+    campaign.content || jsonb_build_object(
+      'version', coalesce(campaign.content->>'version', '1'),
+      'campaign_id', campaign.id
+    ),
+    '{data,components}',
+    coalesce((
+      select jsonb_agg(m.c order by m.o)
+      from (
+        select x.c, x.o
+        from jsonb_array_elements(
+          coalesce(campaign.content #> '{data,components}', '[]'::jsonb)
+        ) with ordinality as x(c, o)
+        where not exists (
+          select 1
+          from jsonb_array_elements(coalesce(components, '[]'::jsonb)) r
+          where lower(r->>'type') = lower(x.c->>'type')
+            and (r->>'index') is not distinct from (x.c->>'index')
+        )
+        union all
+        select y.c, 1000000 + y.o
+        from jsonb_array_elements(coalesce(components, '[]'::jsonb))
+          with ordinality as y(c, o)
+      ) m
+    ), '[]'::jsonb)
+  )
+$$;
+
+-- A portfolio's daily messaging limit as a count of contacts, from Meta's
+-- word for it (TIER_250, TIER_2K... or a number); null when unlimited. Not
+-- known yet, it is 250: where Meta starts a portfolio.
+create function public.messaging_limit_count(limit_value text) returns bigint
+language sql
+immutable
+set search_path = ''
+as $$
+  select case
+    when limit_value = 'TIER_UNLIMITED' then null
+    when limit_value ~ '^TIER_[0-9]+K$'
+    then substring(limit_value from '^TIER_([0-9]+)K$')::bigint * 1000
+    when limit_value ~ '^TIER_[0-9]+$'
+    then substring(limit_value from '^TIER_([0-9]+)$')::bigint
+    when limit_value ~ '^[0-9]+$' then limit_value::bigint
+    else 250
+  end
+$$;
+
+-- How many more contacts a WhatsApp account's portfolio may start a
+-- conversation with today: its messaging limit (extra.messaging_limit,
+-- shared by every number of the business portfolio) less the contacts its
+-- numbers sent a template to in the last 24 hours. null when unlimited.
+--
+-- Meta counts what it delivered outside a contact's 24-hour window, by when;
+-- this counts every template that did not fail, by when it was made, so it
+-- stops a little early rather than late. A day of an organization's messages
+-- is a short read on messages_org_created_at_idx.
+create function public.messaging_room(
+  organization_id uuid,
+  organization_address text
+) returns bigint
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  with account as (
+    select
+      coalesce(a.extra->>'business_id', a.extra->>'waba_id', a.address) as portfolio,
+      public.messaging_limit_count(a.extra #>> '{messaging_limit,value}') as messaging_limit
+    from public.organizations_addresses a
+    where a.organization_id = messaging_room.organization_id
+      and a.service = 'whatsapp'
+      and a.address = messaging_room.organization_address
+  ),
+  numbers as (
+    select a.organization_id, a.address
+    from public.organizations_addresses a, account
+    where a.service = 'whatsapp'
+      and coalesce(a.extra->>'business_id', a.extra->>'waba_id', a.address)
+        = account.portfolio
+  )
+  select account.messaging_limit - (
+    select count(distinct m.conversation_address)
+    from numbers n
+    join public.messages m
+      on m.organization_id = n.organization_id
+      and m.organization_address = n.address
+    where m.service = 'whatsapp'
+      and m.sender_address is null
+      and m.content->>'kind' = 'template'
+      and m.created_at > now() - interval '24 hours'
+      and m.status->>'failed' is null
+  )
+  from account
+$$;
+
+-- What members may do to a campaign: make it a draft; while it is one, write
+-- its account, content and recipients; start it; pause and resume it while
+-- it runs; cancel it; delete it unless it is running or paused (cancel it
+-- first: its held messages would wait for ever). `logs` is the campaign's own.
+--
+-- A member is the current user: a statement the system's functions make (the
+-- cron, a pause holding what was queued) runs as their owner.
+create function public.guard_campaign() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if current_user not in ('authenticated', 'anon') then
+    return coalesce(new, old);
+  end if;
+
+  if tg_op = 'DELETE' then
+    if old.status in ('running', 'paused') then
+      raise exception using
+        errcode = 'check_violation',
+        message = format('The campaign is %s: cancel it before deleting it', old.status);
+    end if;
+
+    return old;
+  end if;
+
+  if tg_op = 'INSERT' then
+    if new.status <> 'draft' then
+      raise exception using
+        errcode = 'check_violation',
+        message = 'A campaign starts as a draft',
+        hint = 'Add its recipients, then set its status to running.';
+    end if;
+
+    new.logs := '[]';
+    return new;
+  end if;
+
+  new.logs := old.logs;
+
+  if old.status <> 'draft' and (
+    new.organization_address is distinct from old.organization_address
+    or new.content is distinct from old.content
+  ) then
+    raise exception using
+      errcode = 'check_violation',
+      message = format(
+        'The campaign is %s: its account and content stay as they were',
+        old.status
+      );
+  end if;
+
+  if new.status is distinct from old.status and not (
+    (old.status = 'draft' and new.status = 'running')
+    or (old.status = 'running' and new.status = 'paused')
+    or (old.status = 'paused' and new.status = 'running')
+    or (old.status in ('draft', 'running', 'paused') and new.status = 'canceled')
+  ) then
+    raise exception using
+      errcode = 'check_violation',
+      message = format('A campaign can''t go from %s to %s', old.status, new.status),
+      hint = 'draft → running ⇄ paused; draft, running or paused → canceled. done is the campaign''s to say.';
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger guard_campaign
+before insert or update or delete
+on public.campaigns
+for each row
+execute function public.guard_campaign();
+
+-- A status a member set is told in the logs; the cron tells its own, with why.
+create function public.log_campaign_status() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.logs is distinct from old.logs then
+    return new;
+  end if;
+
+  new.logs := new.logs || jsonb_build_array(jsonb_build_object(
+    'at', now(),
+    'event', case
+      when old.status = 'draft' and new.status = 'running' then 'started'
+      when old.status = 'paused' and new.status = 'running' then 'resumed'
+      else new.status
+    end
+  ));
+
+  return new;
+end;
+$$;
+
+-- Named to sort after guard_campaign, which keeps a member's hands off logs.
+create trigger log_campaign_status
+before update of status
+on public.campaigns
+for each row
+when (new.status is distinct from old.status)
+execute function public.log_campaign_status();
+
+-- A campaign stopping holds what was about to go: its sends leave the queue,
+-- but a batch a dispatcher already has, and their messages wait, pending,
+-- their recipients `held` (run_campaign queues them again). Canceling fails
+-- them, and skips who was still to get one. Held rather than deleted:
+-- webhooks tell inserts and updates, not deletes, so a deleted message would
+-- stay pending for a consumer.
+create function public.campaign_status_changed() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if old.status = 'running' then
+    with pulled as (
+      delete from public.dispatch_queue q
+      using public.messages m
+      where q.organization_id = new.organization_id
+        and q.service = new.service
+        and q.organization_address = new.organization_address
+        and q.claimed_at is null
+        and m.id = q.message_id
+        and m.content->>'campaign_id' = new.id::text
+      returning q.message_id
+    )
+    update public.recipients r
+    set status = 'held'
+    from pulled
+    where r.message_id = pulled.message_id
+      and r.campaign_id = new.id;
+  end if;
+
+  if new.status = 'canceled' then
+    with skipped as (
+      update public.recipients r
+      set status = 'skipped', reason = 'The campaign was canceled'
+      where r.campaign_id = new.id
+        and r.status in ('pending', 'held')
+      returning r.message_id
+    )
+    update public.messages m
+    set status = jsonb_build_object(
+      'pending', null,
+      'failed', now(),
+      'errors', jsonb_build_array('The campaign was canceled')
+    )
+    from skipped
+    where m.id = skipped.message_id
+      and m.status->>'pending' is not null
+      and m.status->>'failed' is null;
+  end if;
+
+  return null;
+end;
+$$;
+
+create trigger campaign_status_changed
+after update of status
+on public.campaigns
+for each row
+when (
+  new.status is distinct from old.status
+  and new.status in ('paused', 'canceled')
+)
+execute function public.campaign_status_changed();
+
+-- A recipient is written while its campaign is a draft, by members: its
+-- organization is the campaign's, its address filed as WhatsApp names its
+-- user (recipient_address), and its components must fit the template, when
+-- the account's copy of its templates holds it (run_campaign checks again,
+-- and skips one that no longer fits). Its status, reason and message are the
+-- campaign's to write.
+create function public.guard_recipient() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  _campaign public.campaigns;
+  _template public.whatsapp_templates;
+  _problem text[];
+begin
+  if current_user not in ('authenticated', 'anon') then
+    if tg_op = 'INSERT' then
+      new.address := public.recipient_address(new.address);
+    end if;
+
+    return coalesce(new, old);
+  end if;
+
+  select c.* into _campaign
+  from public.campaigns c
+  where c.id = coalesce(new.campaign_id, old.campaign_id);
+
+  if not found then
+    raise exception using
+      errcode = 'foreign_key_violation',
+      message = format('Campaign %s does not exist', coalesce(new.campaign_id, old.campaign_id));
+  end if;
+
+  if _campaign.status <> 'draft' then
+    raise exception using
+      errcode = 'check_violation',
+      message = format(
+        'The campaign is %s: its recipients are set while it is a draft',
+        _campaign.status
+      );
+  end if;
+
+  if tg_op = 'DELETE' then
+    return old;
+  end if;
+
+  new.organization_id := _campaign.organization_id;
+  new.address := public.recipient_address(new.address);
+
+  if new.address = '' then
+    raise exception using
+      errcode = 'check_violation',
+      message = 'A recipient needs an address';
+  end if;
+
+  if tg_op = 'INSERT' then
+    new.status := 'pending';
+    new.reason := null;
+    new.message_id := null;
+  else
+    new.status := old.status;
+    new.reason := old.reason;
+    new.message_id := old.message_id;
+  end if;
+
+  _template := public.whatsapp_template_of(
+    _campaign.organization_id,
+    _campaign.organization_address,
+    _campaign.content #>> '{data,name}',
+    _campaign.content #>> '{data,language,code}'
+  );
+
+  -- A row is null only with every field null, and not null only with none.
+  if _template.id is not null then
+    _problem := public.whatsapp_template_problem(
+      _template,
+      public.campaign_message_content(_campaign, new.components)
+    );
+
+    if _problem is not null then
+      raise exception using
+        errcode = 'check_violation',
+        message = format('%s: %s', new.address, _problem[1]),
+        hint = coalesce(_problem[2], 'Its components: [{"type": "body", "parameters": [...]}]');
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+create trigger guard_recipient
+before insert or update or delete
+on public.recipients
+for each row
+execute function public.guard_recipient();
+
+-- One minute of a running campaign (see run_campaigns):
+--   1. The account must be connected and able to send, the template approved
+--      and the plan's messages not spent: else the campaign pauses, saying
+--      why, until a member resumes it.
+--   2. What a pause held goes back to the queue, but to who stopped the
+--      account's marketing meanwhile (a marketing template): theirs fails.
+--   3. Recipients become messages, as many as the account sends in a minute
+--      less what it has waiting, the plan's messages and the portfolio's
+--      daily messaging limit allow. One who stopped the account's marketing,
+--      or whose values no longer fit the template, is skipped.
+--   4. The portfolio's limit reached, the campaign waits for the same time
+--      the next day (start_at); nothing left to send, it is done.
+create function public.run_campaign(_campaign public.campaigns) returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  _account public.organizations_addresses;
+  _template public.whatsapp_templates;
+  _name text := _campaign.content #>> '{data,name}';
+  _language text := _campaign.content #>> '{data,language,code}';
+  _start timestamptz := coalesce(_campaign.start_at, now());
+  _marketing boolean;
+  _messages numeric;
+  _room bigint;
+  _count integer;
+  _queued integer;
+  _why text;
+  _next timestamptz;
+begin
+  select a.* into _account
+  from public.organizations_addresses a
+  where a.organization_id = _campaign.organization_id
+    and a.service = _campaign.service
+    and a.address = _campaign.organization_address;
+
+  _template := public.whatsapp_template_of(
+    _campaign.organization_id, _campaign.organization_address, _name, _language
+  );
+
+  _messages := billing.remaining(_campaign.organization_id, 'messages');
+
+  _why := case
+    when _account.status is distinct from 'connected' then
+      'The account is disconnected'
+    when _account.issue->>'reason' in ('expired', 'restricted', 'locked', 'banned')
+      and coalesce(
+        case
+          when pg_input_is_valid(_account.issue->>'until', 'timestamptz')
+          then (_account.issue->>'until')::timestamptz > now()
+        end,
+        true
+      )
+    then format('The account can''t send (%s)', _account.issue->>'reason')
+    when _template is null then
+      format('The account has no template %s in %s', _name, _language)
+    when _template.status <> 'APPROVED' then
+      format('The template %s (%s) is %s', _name, _language, lower(_template.status))
+    when _messages is not null and _messages <= 0 then
+      'The plan''s messages ran out'
+  end;
+
+  if _why is not null then
+    update public.campaigns
+    set
+      status = 'paused',
+      logs = logs || jsonb_build_array(jsonb_build_object(
+        'at', now(), 'event', 'paused', 'reason', _why
+      ))
+    where id = _campaign.id;
+
+    return;
+  end if;
+
+  _marketing := _template.category = 'MARKETING';
+  _room := public.messaging_room(_campaign.organization_id, _campaign.organization_address);
+
+  -- What fits in this minute: the account's minute, less what it has waiting,
+  -- within the plan's messages and the portfolio's limit.
+  _count := least(
+    public.dispatch_rate(_campaign.service, _account.extra) * 60 - (
+      select count(*)
+      from public.dispatch_queue q
+      where q.organization_id = _campaign.organization_id
+        and q.service = _campaign.service
+        and q.organization_address = _campaign.organization_address
+        and q.priority = 'bulk'
+    ),
+    coalesce(_messages, 2147483647),
+    coalesce(_room, 2147483647)
+  );
+
+  -- Held by a pause: theirs fails who stopped the marketing since.
+  if _marketing then
+    with skipped as (
+      update public.recipients r
+      set status = 'skipped', reason = 'The contact stopped the account''s marketing messages'
+      where r.campaign_id = _campaign.id
+        and r.status = 'held'
+        and public.stopped_marketing(
+          _campaign.organization_id, _campaign.organization_address, r.address
+        )
+      returning r.message_id
+    )
+    update public.messages m
+    set status = jsonb_build_object(
+      'pending', null,
+      'failed', now(),
+      'errors', jsonb_build_array('The contact stopped the account''s marketing messages')
+    )
+    from skipped
+    where m.id = skipped.message_id
+      and m.status->>'pending' is not null
+      and m.status->>'failed' is null;
+  end if;
+
+  -- The rest of the held go back to the queue, as requeue_dispatch queues a
+  -- message armed again.
+  if _count > 0 then
+    with picked as (
+      select r.address, r.message_id
+      from public.recipients r
+      where r.campaign_id = _campaign.id
+        and r.status = 'held'
+      limit _count
+      for update
+    ),
+    queued as (
+      insert into public.dispatch_queue (
+        message_id,
+        organization_id,
+        service,
+        organization_address,
+        priority,
+        armed_at,
+        due_at
+      )
+      select
+        m.id,
+        m.organization_id,
+        m.service,
+        m.organization_address,
+        public.dispatch_priority_of(m.organization_id, m.conversation_id, m.content),
+        d.due,
+        d.due
+      from picked p
+      join public.messages m on m.id = p.message_id
+      cross join lateral (
+        select greatest(
+          m.timestamp,
+          now(),
+          case
+            when pg_input_is_valid(m.status->>'rescheduled', 'timestamptz')
+            then (m.status->>'rescheduled')::timestamptz
+          end
+        ) as due
+      ) d
+      where m.status->>'pending' is not null
+        and m.status->>'failed' is null
+      on conflict (message_id) do nothing
+    )
+    update public.recipients r
+    set status = 'queued'
+    from picked p
+    where r.campaign_id = _campaign.id
+      and r.address = p.address;
+
+    get diagnostics _queued = row_count;
+    _count := _count - _queued;
+  end if;
+
+  -- Recipients become messages.
+  if _count > 0 then
+    with picked as (
+      select r.address, r.components
+      from public.recipients r
+      where r.campaign_id = _campaign.id
+        and r.status = 'pending'
+      limit _count
+      for update
+    ),
+    checked as (
+      select
+        p.address,
+        c.content,
+        case
+          when _marketing and public.stopped_marketing(
+            _campaign.organization_id, _campaign.organization_address, p.address
+          )
+          then 'The contact stopped the account''s marketing messages'
+          else (public.whatsapp_template_problem(_template, c.content))[1]
+        end as reason
+      from picked p
+      cross join lateral (
+        select public.campaign_message_content(_campaign, p.components) as content
+      ) c
+    ),
+    skipped as (
+      update public.recipients r
+      set status = 'skipped', reason = k.reason
+      from checked k
+      where r.campaign_id = _campaign.id
+        and r.address = k.address
+        and k.reason is not null
+    ),
+    sent as (
+      insert into public.messages (
+        organization_id,
+        service,
+        organization_address,
+        conversation_address,
+        agent_id,
+        content
+      )
+      select
+        _campaign.organization_id,
+        _campaign.service,
+        _campaign.organization_address,
+        k.address,
+        _campaign.agent_id,
+        k.content
+      from checked k
+      where k.reason is null
+      returning id, conversation_address
+    )
+    update public.recipients r
+    set status = 'queued', message_id = sent.id
+    from sent
+    where r.campaign_id = _campaign.id
+      and r.address = sent.conversation_address;
+  end if;
+
+  if not exists (
+    select 1
+    from public.recipients r
+    where r.campaign_id = _campaign.id
+      and r.status in ('pending', 'held')
+  ) then
+    update public.campaigns
+    set
+      status = 'done',
+      start_at = _start,
+      logs = logs || jsonb_build_array(jsonb_build_object('at', now(), 'event', 'done'))
+    where id = _campaign.id;
+
+    return;
+  end if;
+
+  -- The portfolio's limit reached: the same time tomorrow, or the first one
+  -- of those still ahead.
+  if public.messaging_room(_campaign.organization_id, _campaign.organization_address) <= 0 then
+    _next := _start + ceil(
+      greatest(extract(epoch from now() - _start), 1) / 86400
+    ) * interval '1 day';
+
+    update public.campaigns
+    set
+      start_at = _next,
+      logs = logs || jsonb_build_array(jsonb_build_object(
+        'at', now(),
+        'event', 'stopped',
+        'reason', format(
+          'The portfolio reached its messaging limit (%s contacts a day)',
+          coalesce(_account.extra #>> '{messaging_limit,value}', 'not known yet: 250 taken')
+        ),
+        'until', _next
+      ))
+    where id = _campaign.id;
+
+    return;
+  end if;
+
+  if _campaign.start_at is null then
+    update public.campaigns
+    set start_at = _start
+    where id = _campaign.id;
+  end if;
+end;
+$$;
+
+-- Every minute (cron run-campaigns): runs each running campaign whose
+-- start_at has come (run_campaign). One that fails pauses with the error in
+-- its logs, but for a lock or a conflict with another writer, which the next
+-- minute tries again.
+create function public.run_campaigns() returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  _campaign public.campaigns;
+begin
+  for _campaign in
+    select c.*
+    from public.campaigns c
+    where c.status = 'running'
+      and (c.start_at is null or c.start_at <= now())
+    order by c.start_at nulls first
+    for update skip locked
+  loop
+    begin
+      perform public.run_campaign(_campaign);
+    exception
+      when lock_not_available or deadlock_detected or serialization_failure then
+        null;
+      when others then
+        update public.campaigns
+        set
+          status = 'paused',
+          logs = logs || jsonb_build_array(jsonb_build_object(
+            'at', now(), 'event', 'paused', 'reason', sqlerrm
+          ))
+        where id = _campaign.id;
+    end;
+  end loop;
+end;
+$$;
+
+-- The cron's: a function is born executable by every API role.
+revoke execute on function public.run_campaigns() from public, anon, authenticated;
+revoke execute on function public.run_campaign(public.campaigns) from public, anon, authenticated;
+revoke execute on function public.campaign_status_changed() from public, anon, authenticated;
+revoke execute on function public.messaging_room(uuid, text) from public, anon, authenticated;

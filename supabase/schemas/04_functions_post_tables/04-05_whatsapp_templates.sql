@@ -1,3 +1,171 @@
+-- An account's copy of one of its templates (public.whatsapp_templates), by
+-- its name and language: null when the copy has none.
+create function public.whatsapp_template_of(
+  organization_id uuid,
+  organization_address text,
+  name text,
+  language text
+) returns public.whatsapp_templates
+language sql
+stable
+set search_path to ''
+as $$
+  select t.*
+  from public.whatsapp_templates t
+  join public.organizations_addresses a
+    on a.organization_id = t.organization_id
+    and a.extra->>'waba_id' = t.waba_id
+  where a.organization_id = whatsapp_template_of.organization_id
+    and a.service = 'whatsapp'
+    and a.address = whatsapp_template_of.organization_address
+    and t.name = whatsapp_template_of.name
+    and t.language = whatsapp_template_of.language
+$$;
+
+-- Whether the account's templates were ever read: one whose copy is empty
+-- has nothing to check a template message against.
+create function public.whatsapp_templates_known(
+  organization_id uuid,
+  organization_address text
+) returns boolean
+language sql
+stable
+set search_path to ''
+as $$
+  select exists (
+    select 1
+    from public.whatsapp_templates t
+    join public.organizations_addresses a
+      on a.organization_id = t.organization_id
+      and a.extra->>'waba_id' = t.waba_id
+    where a.organization_id = whatsapp_templates_known.organization_id
+      and a.service = 'whatsapp'
+      and a.address = whatsapp_templates_known.organization_address
+  )
+$$;
+
+-- Whether a contact told WhatsApp to stop the account's marketing messages
+-- (the user_preferences webhook, or a send refused for it), and has not
+-- resumed them since.
+create function public.stopped_marketing(
+  organization_id uuid,
+  organization_address text,
+  address text
+) returns boolean
+language sql
+stable
+set search_path to ''
+as $$
+  select exists (
+    select 1
+    from public.contacts_addresses c
+    where c.organization_id = stopped_marketing.organization_id
+      and c.organization_address = stopped_marketing.organization_address
+      and c.service = 'whatsapp'
+      and c.address = stopped_marketing.address
+      and c.extra #>> '{marketing_messages,value}' = 'stop'
+  )
+$$;
+
+-- What is wrong with a template message's values for the template, as
+-- [message, hint] (see template_text_problem), or null when they fit: what
+-- fill_whatsapp_template would refuse.
+create function public.whatsapp_template_problem(
+  _template public.whatsapp_templates,
+  _content jsonb
+) returns text[]
+language sql
+stable
+set search_path to ''
+as $$
+  with given as (
+    select coalesce(_content #> '{data,components}', '[]'::jsonb) as components
+  )
+  select case
+    when jsonb_typeof(g.components) <> 'array' then
+      array['The template''s data.components is not a list', null]
+    else coalesce(
+      public.template_text_problem(
+        _template.name, 'header',
+        (select c->>'text' from jsonb_array_elements(_template.components) c
+         where c->>'type' = 'HEADER'
+           and coalesce(c->>'format', 'TEXT') = 'TEXT'
+         limit 1),
+        (select c->'parameters' from jsonb_array_elements(g.components) c
+         where c->>'type' = 'header' limit 1)
+      ),
+      public.template_text_problem(
+        _template.name, 'body',
+        (select c->>'text' from jsonb_array_elements(_template.components) c
+         where c->>'type' = 'BODY' limit 1),
+        (select c->'parameters' from jsonb_array_elements(g.components) c
+         where c->>'type' = 'body' limit 1)
+      )
+    )
+  end
+  from given g
+$$;
+
+-- A template message's content filled from the template: its body into
+-- `text`, beside its header (a text, or {"type": "image"} and the like for
+-- media), footer and buttons. The values in data.components must fit the
+-- template's variables (see fill_template_text), or it raises.
+create function public.fill_whatsapp_template(
+  _template public.whatsapp_templates,
+  _content jsonb
+) returns jsonb
+language plpgsql
+stable
+set search_path to ''
+as $$
+declare
+  _name text := _template.name;
+  _components jsonb := coalesce(_content #> '{data,components}', '[]'::jsonb);
+  _header jsonb;
+  _part jsonb;
+begin
+  _part := (
+    select c from jsonb_array_elements(_template.components) c
+    where c->>'type' = 'HEADER' limit 1
+  );
+
+  if coalesce(_part->>'format', 'TEXT') = 'TEXT' then
+    _header := to_jsonb(public.fill_template_text(
+      _name, 'header', _part->>'text',
+      (select c->'parameters' from jsonb_array_elements(_components) c
+       where c->>'type' = 'header' limit 1)
+    ));
+  else
+    _header := jsonb_build_object('type', lower(_part->>'format'));
+  end if;
+
+  return (_content - 'text' - 'header' - 'footer' - 'buttons')
+    || jsonb_strip_nulls(jsonb_build_object(
+      'header', _header,
+      'text', public.fill_template_text(
+        _name, 'body',
+        (select c->>'text' from jsonb_array_elements(_template.components) c
+         where c->>'type' = 'BODY' limit 1),
+        (select c->'parameters' from jsonb_array_elements(_components) c
+         where c->>'type' = 'body' limit 1)
+      ),
+      'footer', (
+        select c->>'text' from jsonb_array_elements(_template.components) c
+        where c->>'type' = 'FOOTER' limit 1
+      ),
+      'buttons', (
+        select jsonb_agg(jsonb_build_object(
+          'type', lower(b->>'type'),
+          'title', b->>'text'
+        ))
+        from jsonb_array_elements(_template.components) c,
+          jsonb_array_elements(c->'buttons') b
+        where c->>'type' = 'BUTTONS'
+      )
+    ));
+end;
+$$;
+
 -- A WhatsApp template message as the contact will see it. Before it is sent,
 -- the template is looked up in the account's copy (public.whatsapp_templates)
 -- and checked: it must exist, be approved, get as many values as it has
@@ -21,8 +189,6 @@ declare
   _components jsonb;
   _key text;
   _template public.whatsapp_templates;
-  _header jsonb;
-  _part jsonb;
 begin
   if new.service <> 'whatsapp' then
     return new;
@@ -56,27 +222,13 @@ begin
       message = 'The template''s data.components is not a list';
   end if;
 
-  select t.* into _template
-  from public.whatsapp_templates t
-  join public.organizations_addresses a
-    on a.organization_id = t.organization_id
-    and a.extra->>'waba_id' = t.waba_id
-  where a.organization_id = new.organization_id
-    and a.service = 'whatsapp'
-    and a.address = new.organization_address
-    and t.name = _name
-    and t.language = _language;
+  _template := public.whatsapp_template_of(
+    new.organization_id, new.organization_address, _name, _language
+  );
 
-  if not found then
-    if not exists (
-      select 1
-      from public.whatsapp_templates t
-      join public.organizations_addresses a
-        on a.organization_id = t.organization_id
-        and a.extra->>'waba_id' = t.waba_id
-      where a.organization_id = new.organization_id
-        and a.service = 'whatsapp'
-        and a.address = new.organization_address
+  if _template is null then
+    if not public.whatsapp_templates_known(
+      new.organization_id, new.organization_address
     ) then
       return new;
     end if;
@@ -99,14 +251,8 @@ begin
   -- The contact told WhatsApp to stop this account's marketing messages
   -- (the user_preferences webhook, or a send refused for it): Meta would not
   -- deliver it.
-  if _template.category = 'MARKETING' and exists (
-    select 1
-    from public.contacts_addresses c
-    where c.organization_id = new.organization_id
-      and c.organization_address = new.organization_address
-      and c.service = 'whatsapp'
-      and c.address = new.conversation_address
-      and c.extra #>> '{marketing_messages,value}' = 'stop'
+  if _template.category = 'MARKETING' and public.stopped_marketing(
+    new.organization_id, new.organization_address, new.conversation_address
   ) then
     raise exception using
       errcode = 'check_violation',
@@ -117,45 +263,7 @@ begin
       hint = 'They can still get utility and authentication templates, and anything within 24h of their last message.';
   end if;
 
-  _part := (
-    select c from jsonb_array_elements(_template.components) c
-    where c->>'type' = 'HEADER' limit 1
-  );
-
-  if coalesce(_part->>'format', 'TEXT') = 'TEXT' then
-    _header := to_jsonb(public.fill_template_text(
-      _name, 'header', _part->>'text',
-      (select c->'parameters' from jsonb_array_elements(_components) c
-       where c->>'type' = 'header' limit 1)
-    ));
-  else
-    _header := jsonb_build_object('type', lower(_part->>'format'));
-  end if;
-
-  new.content := (new.content - 'text' - 'header' - 'footer' - 'buttons')
-    || jsonb_strip_nulls(jsonb_build_object(
-      'header', _header,
-      'text', public.fill_template_text(
-        _name, 'body',
-        (select c->>'text' from jsonb_array_elements(_template.components) c
-         where c->>'type' = 'BODY' limit 1),
-        (select c->'parameters' from jsonb_array_elements(_components) c
-         where c->>'type' = 'body' limit 1)
-      ),
-      'footer', (
-        select c->>'text' from jsonb_array_elements(_template.components) c
-        where c->>'type' = 'FOOTER' limit 1
-      ),
-      'buttons', (
-        select jsonb_agg(jsonb_build_object(
-          'type', lower(b->>'type'),
-          'title', b->>'text'
-        ))
-        from jsonb_array_elements(_template.components) c,
-          jsonb_array_elements(c->'buttons') b
-        where c->>'type' = 'BUTTONS'
-      )
-    ));
+  new.content := public.fill_whatsapp_template(_template, new.content);
 
   return new;
 end;

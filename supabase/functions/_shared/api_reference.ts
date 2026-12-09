@@ -171,6 +171,7 @@ Types: text, file, data. Kinds vary by type (text: text/caption; file: audio/ima
 3. \`GET /rest/v1/messages?conversation_id=in.(<their comments' conversations>)&sender_address=is.null&content->>kind=eq.comment&content->>re_message_id=in.(<their comments' external_ids>)\` (the answers)
 To answer a comment in public, insert a message with \`{"type": "data", "kind": "comment", "data": {}, "text": "...", "re_message_id": "<the comment's external_id>"}\` in the comment's conversation; without \`re_message_id\`, in a publication, it is a comment on the post. On Instagram a comment also opens a window for one DM to its author (7 days): a plain text in their direct conversation, which the dispatcher addresses to their latest comment when their window is closed.
 \`content.internal: true\` marks a record-only row (AI tool traces, errors): never dispatched, not part of the conversation.
+\`content.campaign_id\` marks a campaign's message (see campaigns): it doesn't date its chat, so a chat list leaves it out of the order, and a chat only a campaign wrote to shows once the contact answers.
 
 **Text limits:** an outgoing text (or caption) longer than its service sends is refused at insert — whatsapp 4096 (caption 1024), instagram 1000, tiktok 6000, slack 40000, whatsapp-web 65536 characters; a post's caption 2200. \`POST /rest/v1/rpc/text_limit\` with \`{"service": "...", "type": "text"|"file"|"post"}\` returns it. Split longer texts into several messages.
 
@@ -183,7 +184,7 @@ To answer a comment in public, insert a message with \`{"type": "data", "kind": 
 | service | service | PK |
 | address | text | PK (the account's id on the service) |
 | agent_id | uuid | owner of a personal account; null = the org's shared inbox |
-| extra | jsonb | whatsapp: phone_number, verified_name, waba_id; instagram/tiktok: username, name; slack: team_name |
+| extra | jsonb | whatsapp: phone_number, verified_name, waba_id, and where the number stands with Meta, read daily and on its webhooks, each \`{"value", "timestamp"}\`: quality_rating (GREEN, YELLOW, RED), throughput (STANDARD, HIGH), messaging_limit (TIER_250 … TIER_UNLIMITED: the contacts its business portfolio may start a conversation with a day); instagram/tiktok: username, name; slack: team_name |
 | vault | jsonb | the account's credentials held, as \`true\` per key: access_token, refresh_token |
 | decrypted_vault | jsonb | their values, for owners (null on a member's personal account), when selected: \`select=*,decrypted_vault\` |
 | status | text | connected, disconnected |
@@ -203,8 +204,39 @@ Read only: the templates of each WhatsApp account's WhatsApp Business Account, k
 | status | text | APPROVED, PENDING, REJECTED, PAUSED, DISABLED… |
 | category | text | MARKETING, UTILITY, AUTHENTICATION |
 | components | jsonb | Meta's HEADER, BODY, FOOTER, BUTTONS, with their variables |
-| quality_score | text | GREEN, YELLOW, RED, UNKNOWN; null until Meta rates it |
+| quality_score | text | GREEN, YELLOW, RED, UNKNOWN, as Meta rates it (the sweep and its quality webhook); null until it does |
 | updated_at | timestamptz | |
+
+### campaigns
+A WhatsApp template message sent to many: one account, one template, and its recipients, each with their own values. Write it as a draft, add its recipients, then set \`status\` to \`running\`; every minute it sends what the account can, as long as the plan's messages and the business portfolio's daily messaging limit (the account's \`extra.messaging_limit\`) allow. Reaching that limit, it waits for the same time the next day (\`start_at\` moves). It pauses itself, saying why in \`logs\`, when the account is disconnected or can't send, the template is no longer approved, or the plan's messages ran out; set it \`running\` again to resume. Pausing holds what was about to go; canceling fails it. Its messages carry \`content.campaign_id\`.
+| Column | Type | Notes |
+|--------|------|-------|
+| id | uuid | PK, default: gen_random_uuid() |
+| organization_id | uuid | FK → organizations.id |
+| service | service | whatsapp (default) |
+| organization_address | text | the account it sends from; set while a draft |
+| name | text | 1–200 characters |
+| content | jsonb | the template message each recipient's is made from, as a message's content: \`{"type": "data", "kind": "template", "data": {"name": "...", "language": {"code": "es_AR"}, "components": [...]}}\`; set while a draft |
+| status | text | draft → running ⇄ paused; draft, running or paused → canceled; done once every recipient got their message or was skipped (the campaign's to say). Deleted only when draft, done or canceled |
+| logs | jsonb | read only: what happened, oldest first, \`[{"at", "event", "reason"?, "until"?}]\` — started, paused, resumed, stopped (the daily limit, \`until\` when it goes on), done, canceled |
+| start_at | timestamptz | when it sends; null = as soon as it runs |
+| agent_id | uuid | who made it, FK → agents.id |
+| created_at | timestamptz | default: now() |
+| updated_at | timestamptz | default: now() |
+
+### recipients
+Who a campaign goes to, written while it is a draft (insert in batches of up to 1,000). A number is filed as WhatsApp names its user (digits; an Argentine mobile with its 9). Values that don't fit the template are refused at insert, naming the recipient. How each message went (sent, delivered, read, failed) is its own \`status\`: \`GET /rest/v1/messages?content->>campaign_id=eq.<id>&select=conversation_address,status\`.
+| Column | Type | Notes |
+|--------|------|-------|
+| campaign_id | uuid | PK, FK → campaigns.id (deleted with it) |
+| organization_id | uuid | the campaign's, filled in |
+| address | text | PK, the phone number (or BSUID) |
+| components | jsonb | this recipient's template values, as a template message's \`data.components\`: \`[{"type": "body", "parameters": [{"type": "text", "text": "Ana"}]}]\`; each takes the place of the campaign's of the same type (and, for a button, \`index\`) |
+| status | text | read only: pending, queued (its message was made), held (while the campaign is paused), skipped |
+| reason | text | read only: why it was skipped — the contact stopped the account's marketing messages (a marketing template), its values no longer fit the template, the campaign was canceled |
+| message_id | uuid | read only: the message it became; what happened to it is the message's \`status\` |
+| created_at | timestamptz | default: now() |
+| updated_at | timestamptz | default: now() |
 
 ### metrics
 Read only: what the service tells of an account and of its posts (Instagram, TikTok), one value per row. A post is read 2 and 7 days after it went out (an Instagram story at 23 hours), an account once a day. A day the service still revises is read again into a new row: the newest \`created_at\` is the current value. A post's values: \`GET /rest/v1/metrics?conversation_id=eq.<publication id>&order=created_at.desc\`.

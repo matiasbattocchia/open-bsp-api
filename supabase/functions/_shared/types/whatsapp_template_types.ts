@@ -32,6 +32,8 @@ export type TemplateData = {
   sub_category: "CUSTOM";
   // Named variables ({{first_name}}) or numbered ({{1}}), set at creation.
   parameter_format?: "NAMED" | "POSITIONAL";
+  // GREEN, YELLOW, RED or UNKNOWN, and when Meta rated it (Unix seconds).
+  quality_score?: { score: string; date?: number };
 };
 
 type HeaderComponent = {

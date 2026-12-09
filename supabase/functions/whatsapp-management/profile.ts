@@ -2,6 +2,12 @@ import * as log from "../_shared/logger.ts";
 import { ACCOUNTS_AT_ONCE, allSettledLimited } from "../_shared/concurrency.ts";
 import { graphReason } from "../_shared/graph.ts";
 import { storePicture } from "../_shared/media.ts";
+import {
+  type Changes,
+  type Facts,
+  keepStanding,
+  messagingLimit,
+} from "../_shared/whatsapp_standing.ts";
 import type {
   createClient,
   WhatsAppBusinessProfile,
@@ -89,9 +95,136 @@ export async function readBusinessProfile(
 }
 
 /**
+ * Where the number stands with Meta now: its quality rating, its throughput
+ * and its business portfolio's messaging limit. Meta has no webhook for a
+ * quality rating, and the others' webhooks only tell a change.
+ */
+export async function readStanding(
+  phone_number_id: string,
+  access_token: string,
+): Promise<Facts> {
+  const url = new URL(
+    `https://graph.facebook.com/${API_VERSION}/${phone_number_id}`,
+  );
+  url.searchParams.set(
+    "fields",
+    "quality_rating,throughput,whatsapp_business_manager_messaging_limit",
+  );
+
+  const response = await fetch(url, {
+    headers: { Authorization: `Bearer ${access_token}` },
+  });
+
+  if (!response.ok) {
+    const cause = await response.json().catch(() => ({}));
+
+    throw new Error(
+      `Could not read where the number stands: ${
+        graphReason(cause) ?? `HTTP ${response.status}`
+      }`,
+      { cause },
+    );
+  }
+
+  const answer = await response.json() as {
+    quality_rating?: string;
+    throughput?: { level?: string };
+    whatsapp_business_manager_messaging_limit?: string | number;
+  };
+
+  return {
+    quality_rating: answer.quality_rating || undefined,
+    throughput: answer.throughput?.level || undefined,
+    messaging_limit: messagingLimit(
+      answer.whatsapp_business_manager_messaging_limit,
+    ),
+  };
+}
+
+/**
+ * Reads and keeps where the number stands, and tells the organization's logs
+ * what changed since the last word: a quality rating or a limit going down
+ * as a warning. Best-effort: a failure is logged, and the next read tries
+ * again.
+ */
+export async function keepReadStanding(
+  client: Client,
+  account: { organization_id: string; address: string },
+  access_token: string,
+) {
+  let changes: Changes;
+
+  try {
+    const facts = await readStanding(account.address, access_token);
+    changes = await keepStanding(
+      client,
+      account,
+      facts,
+      new Date().toISOString(),
+    );
+  } catch (error) {
+    log.warn("Could not read where the WhatsApp number stands", {
+      organization_id: account.organization_id,
+      address: account.address,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return;
+  }
+
+  const QUALITY = ["RED", "YELLOW", "GREEN"];
+  const rows = Object.entries(changes)
+    .filter(([, change]) => change.was !== null)
+    .map(([fact, change]) => {
+      const worse = fact === "quality_rating"
+        ? QUALITY.indexOf(change.now) < QUALITY.indexOf(change.was!)
+        : fact === "messaging_limit" &&
+          (limitCount(change.now) ?? Infinity) <
+            (limitCount(change.was) ?? Infinity);
+
+      return {
+        organization_id: account.organization_id,
+        organization_address: account.address,
+        service: "whatsapp" as const,
+        category: fact,
+        level: worse ? "warning" as const : "info" as const,
+        message: `${STANDING_NAMES[fact as keyof typeof STANDING_NAMES]} ${
+          change.was!.toLowerCase()
+        } → ${change.now.toLowerCase()}`,
+        metadata: change,
+      };
+    });
+
+  if (rows.length) {
+    await client.from("logs").insert(rows).then(({ error }) => {
+      if (error) {
+        log.warn("Could not log where the WhatsApp number stands", {
+          organization_id: account.organization_id,
+          address: account.address,
+          error: error.message,
+        });
+      }
+    });
+  }
+}
+
+const STANDING_NAMES = {
+  quality_rating: "Quality rating",
+  throughput: "Throughput",
+  messaging_limit: "The portfolio's messaging limit",
+};
+
+/** A tier (TIER_2K) or a count as a count; unlimited or unknown, null. */
+function limitCount(limit: string | null): number | null {
+  const tier = limit?.match(/^TIER_(\d+)(K?)$/);
+  if (tier) return Number(tier[1]) * (tier[2] ? 1000 : 1);
+  return limit && /^\d+$/.test(limit) ? Number(limit) : null;
+}
+
+/**
  * Reads again the business profile of every connected number last read over a
  * day ago, so the app shows the account as WhatsApp does: Meta has no webhook
- * for a profile edited in WhatsApp Manager. Run by the daily cron. A number
+ * for a profile edited in WhatsApp Manager. Where the number stands is read
+ * with it (keepReadStanding). Run by the daily cron. A number
  * Meta answers doesn't exist is disconnected, as a send finds it; any other
  * failure waits for the next run.
  */
@@ -133,6 +266,12 @@ export async function readProfiles(client: Client) {
           .eq("service", "whatsapp")
           .eq("address", row.address)
           .throwOnError();
+
+        await keepReadStanding(
+          client,
+          { organization_id: row.organization_id, address: row.address },
+          access_token!,
+        );
       } catch (error) {
         log.warn("Could not read the WhatsApp business profile", {
           organization_id: row.organization_id,

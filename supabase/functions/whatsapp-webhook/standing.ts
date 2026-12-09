@@ -1,10 +1,11 @@
 /**
  * Where a number, a template or a contact stands with WhatsApp, as Meta's
- * webhooks last said: a number's throughput, its portfolio's messaging limit,
- * its display name, its security, its alerts and its account's review (on the
- * account's `extra`), a template's status and quality (on the template's
- * copy), and a contact's marketing preference (on the contact's `extra`,
- * which public.render_whatsapp_template reads).
+ * webhooks last said: a number's throughput and its portfolio's messaging
+ * limit (kept flat, see _shared/whatsapp_standing.ts), its display name, its
+ * security, its alerts and its account's review (on the account's `extra`), a
+ * template's status and quality (on the template's copy), and a contact's
+ * marketing preference (on the contact's `extra`, which
+ * public.render_whatsapp_template reads).
  *
  * What changes is also told in the organization's logs, under the webhook
  * field's name, with Meta's value in the metadata: the history, where `extra`
@@ -14,6 +15,11 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
 import { addressType } from "./addresses.ts";
+import {
+  type Facts,
+  keepStanding,
+  messagingLimit,
+} from "../_shared/whatsapp_standing.ts";
 import type { Database, Json } from "../_shared/supabase.ts";
 import type { WhatsAppOrganizationAddressExtra } from "../_shared/types/extra_types.ts";
 import type {
@@ -206,9 +212,16 @@ function limitOf(limit: unknown): number | undefined {
   return Number.isFinite(Number(limit)) ? Number(limit) : undefined;
 }
 
+/** When Meta said it: the entry's time, else now. */
+const saidAt = (time: number | undefined) =>
+  new Date(time ? time * 1000 : Date.now()).toISOString();
+
 /**
- * phone_number_quality_update: a number's throughput, or its portfolio's
- * messaging limit, changed. Meta names the number by its display number.
+ * phone_number_quality_update: a number's throughput was raised, its
+ * portfolio's messaging limit changed, or it is still being registered. Meta
+ * names the number by its display number. The limit and the throughput are
+ * kept on the account (keepStanding); the logs are told what changed, and an
+ * event that keeps nothing each time it comes.
  */
 export async function recordPhoneNumberQuality(
   client: Client,
@@ -227,62 +240,75 @@ export async function recordPhoneNumberQuality(
     return;
   }
 
-  const limit = said.max_daily_conversations_per_business ??
-    said.current_limit;
+  const limit = messagingLimit(
+    said.max_daily_conversations_per_business ?? said.current_limit,
+  );
+  const facts: Facts = {
+    messaging_limit: limit,
+    throughput: said.event === "THROUGHPUT_UPGRADE" ? "HIGH" : undefined,
+  };
+  const keepsNothing = !limit && !facts.throughput;
 
-  await keep(client, {
-    waba_id,
-    accounts,
-    path: ["phone_number_quality_update"],
-    said: replacing(said, [
-      "event",
-      "max_daily_conversations_per_business",
-      "current_limit",
-      "old_limit",
-    ], time),
-    of: "number",
-    tell: () => {
-      switch (said.event) {
-        case "THROUGHPUT_UPGRADE":
-          return { level: "info", message: "Throughput raised" };
-        case "ONBOARDING":
-          return {
-            level: "info",
-            message: "The number is still being registered",
-          };
-        case "UPGRADE":
-          return {
-            level: "info",
-            message: `Messaging limit raised${limit ? ` to ${limit}` : ""}`,
-          };
-        case "DOWNGRADE":
-          return {
-            level: "warning",
-            message: `Messaging limit lowered${limit ? ` to ${limit}` : ""}`,
-          };
-        case "FLAGGED":
-          return {
-            level: "warning",
-            message:
-              "The number was flagged for low quality: its messaging limit may be lowered",
-          };
-        case "UNFLAGGED":
-          return { level: "info", message: "The number is no longer flagged" };
-        default:
-          return {
-            level: "info",
-            message: `Quality update: ${said.event}${
-              limit ? `, limit ${limit}` : ""
-            }`,
-          };
-      }
-    },
-  });
+  const told = ((): Told => {
+    switch (said.event) {
+      case "THROUGHPUT_UPGRADE":
+        return { level: "info", message: "Throughput raised" };
+      case "ONBOARDING":
+        return {
+          level: "info",
+          message: "The number is still being registered",
+        };
+      case "UPGRADE":
+        return {
+          level: "info",
+          message: `Messaging limit raised${limit ? ` to ${limit}` : ""}`,
+        };
+      case "DOWNGRADE":
+        return {
+          level: "warning",
+          message: `Messaging limit lowered${limit ? ` to ${limit}` : ""}`,
+        };
+      case "FLAGGED":
+        return {
+          level: "warning",
+          message:
+            "The number was flagged for low quality: its messaging limit may be lowered",
+        };
+      case "UNFLAGGED":
+        return { level: "info", message: "The number is no longer flagged" };
+      default:
+        return {
+          level: "info",
+          message: `Quality update: ${said.event}${
+            limit ? `, limit ${limit}` : ""
+          }`,
+        };
+    }
+  })();
+
+  const rows: Database["public"]["Tables"]["logs"]["Insert"][] = [];
+
+  for (const account of accounts) {
+    const changes = await keepStanding(client, account, facts, saidAt(time));
+    if (!keepsNothing && !Object.keys(changes).length) continue;
+
+    rows.push({
+      organization_id: account.organization_id,
+      organization_address: account.address,
+      service: "whatsapp",
+      category: "phone_number_quality_update",
+      ...told,
+      metadata: { waba_id, value: said, changes } as unknown as Json,
+    });
+  }
+
+  await writeLogs(client, rows);
 }
 
 /**
  * business_capability_update: the portfolio's messaging limit or its cap on
- * numbers changed. Said of the WABA, so every account of it takes it.
+ * numbers changed. Said of the WABA, so every account of it keeps the limit;
+ * each organization's logs are told once, a limit only when it changed.
  */
 export async function recordBusinessCapability(
   client: Client,
@@ -297,39 +323,47 @@ export async function recordBusinessCapability(
     return;
   }
 
-  const limit = value.max_daily_conversations_per_business ??
-    value.max_daily_conversation_per_phone;
+  const limit = messagingLimit(
+    value.max_daily_conversations_per_business ??
+      value.max_daily_conversation_per_phone,
+  );
+  const rows: Database["public"]["Tables"]["logs"]["Insert"][] = [];
+  const told = new Set<string>();
 
-  await keep(client, {
-    waba_id,
-    accounts,
-    path: ["business_capability_update"],
-    said: replacing(value, [
-      "max_daily_conversations_per_business",
-      "max_phone_numbers_per_business",
-      "max_phone_numbers_per_waba",
-      "max_daily_conversation_per_phone",
-    ], time),
-    of: "waba",
-    tell: (kept) => {
-      const was = kept?.max_daily_conversations_per_business ??
-        kept?.max_daily_conversation_per_phone;
-      const [now, before] = [limitOf(limit), limitOf(was)];
+  for (const account of accounts) {
+    const changes = await keepStanding(
+      client,
+      account,
+      { messaging_limit: limit },
+      saidAt(time),
+    );
+    const changed = changes.messaging_limit;
 
-      if (limit == null || was === limit) {
-        return { level: "info", message: "The portfolio's limits changed" };
-      }
+    if (limit && !changed) continue;
+    if (told.has(account.organization_id)) continue;
+    told.add(account.organization_id);
 
-      return {
-        level: now !== undefined && before !== undefined && now < before
-          ? "warning"
-          : "info",
-        message: `The portfolio's messaging limit is ${limit}${
-          was != null ? ` (was ${was})` : ""
-        }`,
-      };
-    },
-  });
+    const [now, before] = [limitOf(limit), limitOf(changed?.was)];
+
+    rows.push({
+      organization_id: account.organization_id,
+      service: "whatsapp",
+      category: "business_capability_update",
+      ...(changed
+        ? {
+          level: now !== undefined && before !== undefined && now < before
+            ? "warning"
+            : "info",
+          message: `The portfolio's messaging limit is ${changed.now}${
+            changed.was ? ` (was ${changed.was})` : ""
+          }`,
+        }
+        : { level: "info", message: "The portfolio's limits changed" }),
+      metadata: { waba_id, value, changes } as unknown as Json,
+    });
+  }
+
+  await writeLogs(client, rows);
 }
 
 /**

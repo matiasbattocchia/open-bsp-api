@@ -45,24 +45,16 @@ export type WhatsAppOrganizationAddressExtra = {
   // whatsapp-web (also when WhatsApp says the account's picture or about
   // changed).
   profile?: WhatsAppBusinessProfile | WhatsAppWebProfile;
-  // What Meta's webhooks last said, as said, and when: the number's
-  // throughput and its portfolio's messaging limit (TIER_250 ...
-  // TIER_UNLIMITED), and the portfolio's limits.
-  phone_number_quality_update?: {
-    event?: string | null; // ONBOARDING, THROUGHPUT_UPGRADE...
-    max_daily_conversations_per_business?: string | null;
-    current_limit?: string | null;
-    old_limit?: string | null;
-    timestamp: string;
-  };
-  business_capability_update?: {
-    max_daily_conversations_per_business?: string | number | null;
-    max_phone_numbers_per_business?: number | null;
-    max_phone_numbers_per_waba?: number | null;
-    max_daily_conversation_per_phone?: number | null;
-    timestamp: string;
-  };
-  // The display name's review: an approved name is also verified_name.
+  // Where the number stands with Meta, as the daily read or a webhook last
+  // said it (see _shared/whatsapp_standing.ts): its quality rating (GREEN,
+  // YELLOW, RED, UNKNOWN), its throughput (STANDARD, HIGH) and its business
+  // portfolio's messaging limit, shared by the portfolio's numbers (TIER_250
+  // ... TIER_UNLIMITED), which campaigns pace by.
+  quality_rating?: { value: string; timestamp: string };
+  throughput?: { value: string; timestamp: string };
+  messaging_limit?: { value: string; timestamp: string };
+  // What Meta's webhooks last said, as said, and when. The display name's
+  // review: an approved name is also verified_name.
   phone_number_name_update?: {
     decision?: "APPROVED" | "DEFERRED" | "PENDING" | "REJECTED" | null;
     requested_verified_name?: string | null;
