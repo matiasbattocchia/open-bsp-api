@@ -646,6 +646,34 @@ begin
 end $$;
 
 -- ============================================================================
+-- SCHEDULED (for Mountain Peaks): messages written through the API to go out
+-- later, a timestamp ahead of now. They wait pending, queued for their time:
+-- an answer to Dolphin in the WhatsApp window, a reminder to Iron Golem on
+-- WhatsApp Web (no window), and an Instagram post, a publication holding only
+-- its post until it is published. Locally the dispatchers fail them at their
+-- time (the accounts' tokens are fake).
+-- ============================================================================
+
+insert into public.conversations (id, organization_id, organization_address, address, service, type, external_id) values
+  ('d9b0c1d2-e3f4-4a5b-8c6d-9e0f1a2b3c4d', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '', 'instagram', 'publication', null)
+;
+
+insert into public.messages (conversation_id, sender_address, agent_id, content, status, timestamp) values
+  ('e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b', null, null,
+   '{"version": "1", "type": "text", "kind": "text", "text": "Your ocean explorer map is ready. Come by the village before sunset!"}',
+   jsonb_build_object('pending', now()), now() + interval '3 hours'),
+  ('d6e7f8a9-c0d1-4c2d-9e4f-5a6b7c8d9e0f', null,
+   (select id from public.agents where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c' and name = 'Goat'),
+   '{"version": "1", "type": "text", "kind": "text", "text": "Reminder: the iron batch is due today. See you at the forge!"}',
+   jsonb_build_object('pending', now()), now() + interval '2 days'),
+  ('d9b0c1d2-e3f4-4a5b-8c6d-9e0f1a2b3c4d', null, null,
+   '{"version": "1", "type": "file", "kind": "post",
+     "file": {"mime_type": "image/png", "uri": "https://minecraft.wiki/images/Diamond_Sword_JE3_BE3.png"},
+     "text": "⚔️ Diamond swords are back in stock, Sharpness V.\n\nThe first ten buyers get an anvil with theirs.", "data": {}}',
+   jsonb_build_object('pending', now()), now() + interval '1 day 2 hours')
+;
+
+-- ============================================================================
 -- CAMPAIGN (for Mountain Peaks): Jaspers Market's emerald sale, paused by
 -- Meta. Four recipients became messages; Meta refused Camel's for the
 -- WhatsApp Business account's billing (131042, no payment method), so the
