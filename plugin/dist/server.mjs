@@ -165,11 +165,15 @@ Addresses are the service's own ids: a phone number or a group JID (\`\u2026@g.u
 |--------|------|-------|
 | id | uuid | PK, default: gen_random_uuid() |
 | name | text | required |
-| extra | jsonb | org settings (media_preprocessing, error_messages_direction), at most 64 KB as JSON text; media preprocessing's Google key goes in \`vault\`, refused here |
+| extra | jsonb | org settings (media_preprocessing, error_messages_direction, retention_days), at most 64 KB as JSON text; media preprocessing's Google key goes in \`vault\`, refused here |
 | vault | jsonb | its secrets, kept encrypted: media preprocessing's Google key, \`{"media_preprocessing": {"api_key": "<key>"}}\` (null removes it; absent, OpenBSP's key is used and billed); reads \`true\` for each one held |
 | decrypted_vault | jsonb | their values, for admins and owners; not in \`*\`, select it: \`select=*,decrypted_vault\` |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
+
+**Retention:** \`extra.retention_days\` is how many days messages and logs are kept, counted from when each was stored: a whole number from 1 to 3650, and null keeps them. A new organization starts at 90. Only owners change it. Past it, a message is deleted, with its files when nothing else holds them and its conversation when no message is left.
+
+**Deleting** an organization, owners only, \`DELETE /rest/v1/organizations?id=eq.<id>\`: it is gone from the API at once and its accounts disconnect; its data (messages, contacts, members, files) is deleted in the background. Its invoices and payments are kept.
 
 ### contacts_addresses
 Read only: each account's address book as its service tells it, kept by the webhooks and syncs. A contact is filed when the service names them: a message from or to them, or an entry of an address book the service syncs (\`extra.synced\`: the one a WhatsApp number shares with the WhatsApp Business app, a Slack workspace's directory). To reach a new contact, send them a message: its conversation is created with it.

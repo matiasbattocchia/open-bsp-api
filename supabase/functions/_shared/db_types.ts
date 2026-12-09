@@ -1434,6 +1434,7 @@ export type Database = {
       organizations: {
         Row: {
           created_at: string
+          deleted_at: string | null
           domain: string | null
           extra: Json | null
           id: string
@@ -1446,6 +1447,7 @@ export type Database = {
         ComputedFields: "decrypted_vault"
         Insert: {
           created_at?: string
+          deleted_at?: string | null
           domain?: string | null
           extra?: Json | null
           id?: string
@@ -1456,6 +1458,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          deleted_at?: string | null
           domain?: string | null
           extra?: Json | null
           id?: string
@@ -1569,6 +1572,22 @@ export type Database = {
             referencedColumns: ["organization_id", "id"]
           },
         ]
+      }
+      storage_deletions: {
+        Row: {
+          created_at: string
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          name: string
+        }
+        Update: {
+          created_at?: string
+          name?: string
+        }
+        Relationships: []
       }
       webhook_deliveries: {
         Row: {
@@ -1932,6 +1951,11 @@ export type Database = {
           service: Database["public"]["Enums"]["service"]
         }[]
       }
+      organization_retention_unchanged: {
+        Args: { p_extra: Json; p_id: string }
+        Returns: boolean
+      }
+      reap_data: { Args: { budget?: number }; Returns: number }
       recipient_address: { Args: { typed: string }; Returns: string }
       reject_invitation: { Args: { invitation_id: string }; Returns: undefined }
       rotate_webhook_secret: { Args: { webhook_id: string }; Returns: string }
@@ -1953,6 +1977,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      take_storage_deletions: { Args: { n: number }; Returns: string[] }
       template_text_problem: {
         Args: { _part: string; _template: string; _text: string; _values: Json }
         Returns: string[]

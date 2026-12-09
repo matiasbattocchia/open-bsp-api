@@ -113,6 +113,14 @@ for each row
 when (old.vault_id is not null)
 execute function public.store_vault();
 
+-- `a_` so it runs first: the triggers after it see the account as it stays.
+create trigger a_keep_deleted_disconnected
+before insert or update of status
+on public.organizations_addresses
+for each row
+when (new.status = 'connected')
+execute function public.keep_deleted_disconnected();
+
 -- An account connected again has nothing left to warn about, whichever path
 -- brought it back.
 create trigger clear_issue

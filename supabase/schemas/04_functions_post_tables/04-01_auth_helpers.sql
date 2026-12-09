@@ -23,6 +23,9 @@ begin
     -- also have to exclude rows whose invitation was still pending, and every
     -- helper that forgot to was a hole. Invitations are their own table now.
     return query select a.organization_id from public.agents a
+    -- A deleted organization is nobody's (before_delete_on_organizations).
+    join public.organizations o
+      on o.id = a.organization_id and o.deleted_at is null
     where
       a.user_id = auth.uid()
     -- A deleted agent is a former member: this is what makes marking the row
@@ -52,6 +55,8 @@ begin
   if api_key is not null then
     select a.organization_id into org_id
     from public.api_keys a
+    join public.organizations o
+      on o.id = a.organization_id and o.deleted_at is null
     where a.key_hash = public.api_key_hash(api_key)
     and (
       case (a.role::text)
@@ -131,6 +136,27 @@ begin
       and user_id is not distinct from p_user_id
       and organization_id = p_organization_id
       and role = p_role
+  );
+end;
+$$;
+
+-- An organization's retention as stored, for the update policy (05-00):
+-- changing it deletes messages, so it is an owner's change, and WITH CHECK
+-- sees only the new row. As the caller, so it reads only their organizations.
+create function public.organization_retention_unchanged(
+  p_id uuid,
+  p_extra jsonb
+) returns boolean
+language plpgsql
+stable
+set search_path to ''
+as $$
+begin
+  return exists (
+    select 1 from public.organizations
+    where id = p_id
+      and extra -> 'retention_days'
+        is not distinct from p_extra -> 'retention_days'
   );
 end;
 $$;

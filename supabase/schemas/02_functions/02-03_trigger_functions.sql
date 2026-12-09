@@ -1,3 +1,46 @@
+-- A new organization keeps its messages 90 days (organizations' retention_days
+-- check), unless it is created with a retention of its own; null for one keeps
+-- them for ever.
+create function public.before_insert_on_organizations() returns trigger
+language plpgsql
+set search_path to ''
+as $$
+begin
+  if new.extra -> 'retention_days' = 'null'::jsonb then
+    new.extra := new.extra - 'retention_days';
+  elsif new.extra is null or not new.extra ? 'retention_days' then
+    new.extra := coalesce(new.extra, '{}'::jsonb)
+      || '{"retention_days": 90}'::jsonb;
+  end if;
+
+  return new;
+end;
+$$;
+
+-- Deleting an organization marks it instead (deleted_at): its members and keys
+-- lose it at once (get_authorized_orgs), its accounts stop taking messages, and
+-- reap_data removes its data in the background, a cascade too large for one
+-- statement. The row stays, for the billing records that outlive it.
+create function public.before_delete_on_organizations() returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  update public.organizations
+  set deleted_at = now()
+  where id = old.id and deleted_at is null;
+
+  update public.organizations_addresses
+  set status = 'disconnected'
+  where organization_id = old.id
+    and service <> 'local'
+    and status = 'connected';
+
+  return null;
+end;
+$$;
+
 -- Create local address and owner agent after org creation
 create function public.after_insert_on_organizations() returns trigger
 language plpgsql
@@ -18,6 +61,27 @@ begin
 
     insert into public.agents (organization_id, user_id, name, role)
     values (new.id, user_id, user_name, 'owner');
+  end if;
+
+  return new;
+end;
+$$;
+
+-- A deleted organization's account stays disconnected until reap_data
+-- removes it: a service reporting it connected again (Meta's reconnect, a
+-- bridge session coming back) must not let messages in. Definer, to read the
+-- organization whoever reports it.
+create function public.keep_deleted_disconnected() returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  if exists (
+    select 1 from public.organizations
+    where id = new.organization_id and deleted_at is not null
+  ) then
+    new.status := 'disconnected';
   end if;
 
   return new;
@@ -123,10 +187,13 @@ as $$
 declare
   owner_count int;
 begin
-  -- Skip check if org is being deleted (cascade delete)
+  -- Skip the check for an organization being deleted: marked deleted, its
+  -- members going with the rest (reap_data), or its row going (a cascade,
+  -- which holds the row locked).
   if not exists (
     select 1 from public.organizations
     where id = old.organization_id
+      and deleted_at is null
     for update skip locked
   ) then
     return old;
@@ -172,10 +239,12 @@ declare
   owned int;
 begin
   select count(*) into owned
-  from public.agents
-  where user_id = old.id
-    and role = 'owner'
-    and deleted_at is null;
+  from public.agents a
+  join public.organizations o
+    on o.id = a.organization_id and o.deleted_at is null
+  where a.user_id = old.id
+    and a.role = 'owner'
+    and a.deleted_at is null;
 
   if owned > 0 then
     raise exception 'Cannot delete a user who still owns % organization(s)', owned
@@ -201,10 +270,11 @@ $$;
 -- agent row, and preserve_agent_deletion would restore the old deleted_at for
 -- any non-privileged role — including the member deleting themselves.
 --
--- The same organizations probe as above: during an organization cascade the
--- parent row is locked, SKIP LOCKED finds nothing, and the delete is allowed
--- through — otherwise a suppressed cascade would leave the FK unsatisfiable
--- and the organization undeletable.
+-- The same organizations probe as above: an organization marked deleted has
+-- nothing left for its agents to name, and reap_data removes them; during an
+-- organization cascade the parent row is locked, SKIP LOCKED finds nothing,
+-- and the delete is allowed through — otherwise a suppressed cascade would
+-- leave the FK unsatisfiable and the organization undeletable.
 create function public.mark_agent_deleted() returns trigger
 language plpgsql
 security definer
@@ -214,6 +284,7 @@ begin
   if not exists (
     select 1 from public.organizations
     where id = old.organization_id
+      and deleted_at is null
     for update skip locked
   ) then
     return old;

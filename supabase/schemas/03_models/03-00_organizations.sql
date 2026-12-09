@@ -10,6 +10,10 @@ create table public.organizations (
   -- (`media_preprocessing.api_key`).
   vault jsonb,
   vault_id uuid,
+  -- When it was deleted: a deletion marks the row (mark_deleted) and
+  -- reap_data removes the organization's data in the background. The row
+  -- stays, for the billing records that outlive it.
+  deleted_at timestamp with time zone,
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null
 );
@@ -30,11 +34,38 @@ alter table only public.organizations
 add constraint organizations_extra_size
 check (octet_length(extra::text) <= 65536);
 
+-- How many days the organization keeps its messages (`extra.retention_days`,
+-- see reap_data): a whole number from 1 to 3650, counted from when each was
+-- stored; absent, for ever. New organizations start at 90 (set_retention);
+-- owners change it (05-00), since lowering it deletes.
+alter table only public.organizations
+add constraint organizations_retention_days_check
+check (
+  case jsonb_typeof(extra -> 'retention_days')
+    when 'number' then
+      (extra ->> 'retention_days')::numeric between 1 and 3650
+      and (extra ->> 'retention_days')::numeric % 1 = 0
+    else extra -> 'retention_days' is null
+  end
+);
+
 alter table only public.organizations
 add constraint organizations_domain_check
 check (
   domain ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
 );
+
+create trigger set_retention
+before insert
+on public.organizations
+for each row
+execute function public.before_insert_on_organizations();
+
+create trigger mark_deleted
+before delete
+on public.organizations
+for each row
+execute function public.before_delete_on_organizations();
 
 create trigger handle_new_organization
 after insert
@@ -61,11 +92,4 @@ create trigger set_vault
 before insert or update
 on public.organizations
 for each row
-execute function public.store_vault();
-
-create trigger delete_vault
-after delete
-on public.organizations
-for each row
-when (old.vault_id is not null)
 execute function public.store_vault();

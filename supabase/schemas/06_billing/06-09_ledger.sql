@@ -59,3 +59,15 @@ before update
 on billing.ledger
 for each row
 execute function public.moddatetime('updated_at');
+
+-- For deleting a message or an agent: the ledger's references to them are `on
+-- delete set null`, and without these each one deleted read the whole ledger.
+create index ledger_message_id_idx
+on billing.ledger
+using btree (message_id)
+where message_id is not null;
+
+create index ledger_agent_id_idx
+on billing.ledger
+using btree (agent_id)
+where agent_id is not null;

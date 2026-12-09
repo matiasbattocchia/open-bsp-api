@@ -2,22 +2,27 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createUnsecureClient, isServiceRole } from "../_shared/supabase.ts";
 import * as log from "../_shared/logger.ts";
+import { readIn } from "../_shared/in_list.ts";
 
 /**
- * Storage garbage collector.
+ * Storage garbage collector, invoked hourly by pg_cron. It removes from the
+ * `media` bucket:
  *
- * Organizations are deleted immediately; their relational rows cascade away, but
- * `storage.objects` has no FK to `organizations` (the org id only lives in the
- * path `organizations/<org_id>/attachments/<file_id>`), so the files are left
- * orphaned. This function — invoked hourly by pg_cron — discovers org folders in
- * the `media` bucket whose organization no longer exists and removes them.
- *
- * Self-healing: it reconciles against the current `organizations` table, so it
- * also cleans up anything orphaned by means other than an org deletion.
+ * - A deleted organization's files. `storage.objects` has no FK to
+ *   `organizations` (the org id only lives in the path
+ *   `organizations/<org_id>/attachments/<file_id>`), so it lists the org
+ *   folders and drains those whose organization is marked deleted (reap_data
+ *   removes its rows) or gone. Reconciling against `organizations` also cleans
+ *   up anything orphaned by other means.
+ * - The files of the messages reap_data deleted for retention, queued in
+ *   `storage_deletions`. Files are named by their content, so another message,
+ *   or an account's or a contact's picture, may hold the same one:
+ *   take_storage_deletions hands over only those nothing references.
  *
  * Bounded + restartable: at most MAX_DELETES_PER_RUN objects are removed per
- * invocation. Because it deletes what it lists (no offset), the next run simply
- * resumes where this one stopped.
+ * invocation. Because it deletes what it lists (no offset), and forgets a
+ * queued file once removed, the next run simply resumes where this one
+ * stopped.
  */
 
 const BUCKET = "media";
@@ -106,6 +111,40 @@ async function drainPrefix(
   return removed;
 }
 
+/**
+ * Removes the queued files nothing references (take_storage_deletions),
+ * depleting `budget`, and forgets each once removed.
+ */
+async function drainQueue(
+  client: SupabaseClient,
+  budget: Budget,
+): Promise<number> {
+  let removed = 0;
+
+  while (budget.left > 0) {
+    const { data: names } = await client
+      .rpc("take_storage_deletions", { n: Math.min(LIST_LIMIT, budget.left) })
+      .throwOnError();
+
+    if (!names || names.length === 0) break;
+
+    const { error } = await client.storage.from(BUCKET).remove(names);
+    if (error) throw error;
+
+    await readIn(
+      names,
+      (part) =>
+        client.from("storage_deletions").delete().in("name", part)
+          .throwOnError(),
+    );
+
+    removed += names.length;
+    budget.left -= names.length;
+  }
+
+  return removed;
+}
+
 Deno.serve(async (req) => {
   if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
@@ -116,27 +155,20 @@ Deno.serve(async (req) => {
   // 1. Which org folders currently exist in storage?
   const orgFolders = await listOrgFolders(client);
 
-  if (orgFolders.length === 0) {
-    return Response.json({ orphans: 0, removed: 0, done: true });
-  }
+  // 2. Which of those orgs are deleted or gone?
+  const existing = await readIn(
+    orgFolders,
+    (part) =>
+      client.from("organizations").select("id").in("id", part)
+        .is("deleted_at", null).throwOnError(),
+  );
 
-  // 2. Which of those orgs are gone? (one round-trip)
-  const { data: existing } = await client
-    .from("organizations")
-    .select("id")
-    .in("id", orgFolders)
-    .throwOnError();
-
-  const existingIds = new Set((existing ?? []).map((o) => o.id));
+  const existingIds = new Set(existing.map((o) => o.id));
   const orphans = orgFolders.filter((id) => !existingIds.has(id));
 
-  if (orphans.length === 0) {
-    return Response.json({ orphans: 0, removed: 0, done: true });
-  }
-
   // 3. Drain each orphan up to the per-run budget. Triggers on storage.objects
-  //    fire per row; billing.update_storage_usage() skips usage accounting when
-  //    the org no longer exists, so these deletes never touch billing.
+  //    fire per row; billing.update_storage_usage() skips usage accounting for
+  //    an org deleted or gone, so these deletes never touch billing.
   const budget: Budget = { left: MAX_DELETES_PER_RUN };
   let removed = 0;
   let drained = 0;
@@ -147,13 +179,23 @@ Deno.serve(async (req) => {
     drained++;
   }
 
-  const done = budget.left > 0; // budget left ⇒ every orphan fully drained
+  // 4. The files of the messages retention deleted, with what budget is left.
+  const expired = await drainQueue(client, budget);
+
+  const done = budget.left > 0; // budget left ⇒ all of it done
   log.info("storage-gc sweep", {
     orphans: orphans.length,
     drained,
     removed,
+    expired,
     done,
   });
 
-  return Response.json({ orphans: orphans.length, drained, removed, done });
+  return Response.json({
+    orphans: orphans.length,
+    drained,
+    removed,
+    expired,
+    done,
+  });
 });

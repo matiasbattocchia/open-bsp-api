@@ -117,6 +117,13 @@ on public.messages
 using btree (organization_id, organization_address, created_at)
 where content->>'kind' = 'template' and sender_address is null;
 
+-- The AI agent's messages, for deleting one: messages.agent_id is `on delete
+-- set null`, and without this each agent deleted read every message.
+create index messages_agent_id_idx
+on public.messages
+using btree (agent_id)
+where agent_id is not null;
+
 create index messages_updated_at_idx
 on public.messages
 using btree (updated_at);

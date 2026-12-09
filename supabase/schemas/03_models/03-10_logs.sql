@@ -40,6 +40,11 @@ create index idx_logs_created_at
 on public.logs
 using btree (created_at desc);
 
+-- An organization's logs by age, for reap_data's retention.
+create index logs_organization_id_created_at_idx
+on public.logs
+using btree (organization_id, created_at);
+
 create trigger capture_webhook_inserts
 after insert
 on public.logs
