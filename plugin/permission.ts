@@ -126,6 +126,26 @@ export async function approvePublish(
     ));
 }
 
+/** Throws unless the user lets this campaign be made or started. */
+export async function approveCampaign(
+  ui: Ui,
+  on: string,
+  what: string,
+): Promise<void> {
+  if (byHooks || mode === "allow") return;
+  if (mode === "read") throw refused("Not done");
+
+  await approve(ui, "Not done", () =>
+    form(
+      ui,
+      [
+        `Make this campaign on ${on}? Accept makes it, Decline doesn't.`,
+        ...wrap(what, 2),
+      ].join("\n"),
+      {},
+    ));
+}
+
 /** Throws unless the user lets this change through. */
 export async function approveChange(
   ui: Ui,

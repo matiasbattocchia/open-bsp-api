@@ -145,8 +145,16 @@ export const register: Register = (on, options) => {
         reason: "Only Claude Code's hooks module calls this.",
       };
     }
-    const input = (e.input ?? {}) as { method?: string; path?: string };
+    const input = (e.input ?? {}) as {
+      method?: string;
+      path?: string;
+      list?: string;
+      campaign?: string;
+      start?: boolean;
+    };
+    // A campaign called with only a template reads the columns it takes.
     const changes = name === "reply" || name === "publish" ||
+      (name === "campaign" && (!!input.list || !!input.campaign)) ||
       (name === "query" &&
         isChange((input.method ?? "GET").toUpperCase(), input.path ?? ""));
     if (!changes) return next(e);
@@ -167,6 +175,10 @@ export const register: Register = (on, options) => {
         ? "Your OpenBSP permission mode asks before each message Claude sends."
         : name === "publish"
         ? "Your OpenBSP permission mode asks before each post Claude publishes."
+        : name === "campaign"
+        ? input.start
+          ? "Your OpenBSP permission mode asks before each campaign Claude starts: it sends a WhatsApp template to everyone in the list."
+          : "Your OpenBSP permission mode asks before each campaign Claude makes or adds to."
         : "Your OpenBSP permission mode asks before each change Claude makes.",
     };
   }).catch(() => ({

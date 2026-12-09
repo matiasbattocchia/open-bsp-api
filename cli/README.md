@@ -32,6 +32,7 @@ organization rather than as a member.
 | `openbsp inbox <conversation>`                  | One conversation, opened                                    |
 | `openbsp reply <conversation> [text]`           | Send a text; without one, it reads stdin                    |
 | `openbsp publish <account> <media> [caption]`   | Publish a post on Instagram or TikTok: a file or a URL      |
+| `openbsp campaign <list> --template <name>`     | Send a WhatsApp template to a list: a CSV or JSON file      |
 | `openbsp metrics [account\|publication]`        | How the Instagram and TikTok accounts and their posts do    |
 | `openbsp api [method] <path> [-d json] [-H ..]` | Call the API: `/rest/v1/…` (PostgREST) or `/functions/v1/…` |
 | `openbsp docs`                                  | The API reference                                           |
@@ -47,6 +48,30 @@ photo on TikTok; and `--at 2026-12-01T15:00:00Z` schedules it. It prints the
 publication's id: deleting that conversation
 (`openbsp api DELETE "/rest/v1/conversations?id=eq.<id>"`) cancels a post not
 published yet.
+
+`campaign` sends a WhatsApp template to everyone in a list, as a campaign that
+goes out as the account's limits allow and pauses itself on what Meta refuses.
+The list is a CSV (comma, semicolon or tab separated) with an `address` column,
+the phone number, and one column per template variable: by name for a named
+template (`first_name`), by number for a numbered one (`1`, `2`), `header` for a
+media header's link, `button2` for the end of the second button's link. Other
+columns are ignored. JSON works too: an array of such objects, or of
+`{address, components}` as the API takes them; `-` reads stdin. Without a list,
+`openbsp campaign --template <name>` prints the columns that template takes.
+
+The whole list is checked before anything is made. It stays a draft unless
+`--start` (`--at` schedules it). `--set header=https://…` gives every recipient
+the same value, and `--account` picks the WhatsApp account when there are
+several. `--campaign <id>` adds a list to an existing campaign, skipping those
+already in it (so after a failure, run it again), and with `--start` starts it
+or resumes a paused one:
+
+```bash
+openbsp campaign --template spring_sale                 # the columns it takes
+openbsp campaign list.csv --template spring_sale --start
+openbsp campaign more.csv --campaign <id>               # add, even while it runs
+openbsp api patch "/rest/v1/campaigns?id=eq.<id>" -d '{"status":"paused"}'
+```
 
 `metrics` gives each Instagram and TikTok account's totals and its recent posts
 with their values; naming an account adds its values day by day and its

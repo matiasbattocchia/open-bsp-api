@@ -132,17 +132,18 @@ automatically.
 
 ## Tools
 
-| Tool      | What it does                                              |
-| --------- | --------------------------------------------------------- |
-| `setup`   | The questions above; `step` runs one of them              |
-| `status`  | What is set up: sign-in, organization, accounts, checking |
-| `inbox`   | New messages since the last check; or one conversation    |
-| `reply`   | Sends a text in a conversation, on its service            |
-| `publish` | Publishes a post on Instagram or TikTok, now or at a time |
-| `metrics` | How the Instagram and TikTok accounts and their posts do  |
-| `query`   | Any API call                                              |
-| `login`   | Google or GitHub sign-in; `force` switches accounts       |
-| `logout`  | Signs out on this computer                                |
+| Tool       | What it does                                              |
+| ---------- | --------------------------------------------------------- |
+| `setup`    | The questions above; `step` runs one of them              |
+| `status`   | What is set up: sign-in, organization, accounts, checking |
+| `inbox`    | New messages since the last check; or one conversation    |
+| `reply`    | Sends a text in a conversation, on its service            |
+| `publish`  | Publishes a post on Instagram or TikTok, now or at a time |
+| `metrics`  | How the Instagram and TikTok accounts and their posts do  |
+| `campaign` | Sends a WhatsApp template to a list in a CSV or JSON file |
+| `query`    | Any API call                                              |
+| `login`    | Google or GitHub sign-in; `force` switches accounts       |
+| `logout`   | Signs out on this computer                                |
 
 (`hooks` is the plugin's own handshake; Claude can't call it.)
 

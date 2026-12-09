@@ -4,6 +4,7 @@ import { expect, mock, test } from "claude-code/testing";
 const SETUP = "mcp__plugin_openbsp_openbsp__setup";
 const REPLY = "mcp__plugin_openbsp_openbsp__reply";
 const QUERY = "mcp__plugin_openbsp_openbsp__query";
+const CAMPAIGN = "mcp__plugin_openbsp_openbsp__campaign";
 const STATE = "/home/u/.claude/plugins/data/openbsp-openbsp";
 const SETTINGS = "/home/u/.claude/settings.json";
 const COMPOSE = {
@@ -111,6 +112,28 @@ test("a query that reads passes; one that writes asks", {
   });
   expect(read.decision).toBe("allow");
   expect(write.decision).toBe("ask");
+});
+
+test("a campaign's columns pass; making or starting one asks", {
+  options: { permission: "ask" },
+}, async ($, on) => {
+  engine(on);
+  const columns = await $.tool.check({
+    tool: CAMPAIGN,
+    input: { template: "spring_sale" },
+  });
+  const draft = await $.tool.check({
+    tool: CAMPAIGN,
+    input: { list: "/home/u/list.csv", template: "spring_sale" },
+  });
+  const start = await $.tool.check({
+    tool: CAMPAIGN,
+    input: { campaign: "c1", start: true },
+  });
+  expect(columns.decision).toBe("allow");
+  expect(draft.decision).toBe("ask");
+  expect(start.decision).toBe("ask");
+  expect(start.reason).toContain("everyone in the list");
 });
 
 test("a settings edit outside /config can't loosen the mode", {

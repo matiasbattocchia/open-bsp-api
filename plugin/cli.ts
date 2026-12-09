@@ -35,6 +35,7 @@ import {
   type Role,
 } from "./org.ts";
 import { describeSession, publishPost, sendReply } from "./core.ts";
+import { campaignColumns, describeCampaign, runCampaign } from "./campaign.ts";
 import { API_REFERENCE } from "../supabase/functions/_shared/api_reference.ts";
 import { apiKeyHash } from "../supabase/functions/_shared/crypto.ts";
 import {
@@ -64,6 +65,15 @@ Usage:
                                     Publish a post on Instagram or TikTok:
                                     an image or a video, a file or a URL;
                                     several, comma-separated, for a carousel
+  openbsp campaign <list> --template <name> [--account <account>] [--start]
+                                    Send a WhatsApp template to a list: a CSV
+                                    or JSON file (- reads stdin) with an
+                                    address column and one per variable; a
+                                    draft unless --start
+  openbsp campaign --template <name> [--account <account>]
+                                    The columns that template's list takes
+  openbsp campaign [list] --campaign <id> [--start]
+                                    Add to a campaign; start or resume it
   openbsp metrics [account|publication] [--days <n>]
                                     How the Instagram and TikTok accounts and
                                     their posts are doing; one account in
@@ -75,16 +85,27 @@ Usage:
   openbsp docs                      The API reference
 
 Options:
-  --since <when>   A time (2026-11-28T10:00:00Z) or an age (30m, 2h, 1d);
-                   reading from it leaves the last check's place alone
-  --story          publish: an Instagram story instead of a post or reel
-  --at <time>      publish: when (2026-12-01T15:00:00Z); now when omitted
-  --options <json> publish: how the service publishes it, in its API's words
-                   ({"collaborators": ["ana"]}; see openbsp docs)
-  --days <n>       metrics: how many days back (default ${METRICS_DAYS})
-  --json           status and orgs as JSON
-  -h, --help       This help
-  -v, --version    The version
+  --since <when>       A time (2026-11-28T10:00:00Z) or an age (30m, 2h, 1d);
+                       reading from it leaves the last check's place alone
+  --story              publish: an Instagram story instead of a post or reel
+  --at <time>          publish, campaign: when (2026-12-01T15:00:00Z); now
+                       when omitted
+  --options <json>     publish: how the service publishes it, in its API's
+                       words ({"collaborators": ["ana"]}; see openbsp docs)
+  --template <name>    campaign: the WhatsApp template
+  --language <code>    campaign: the template's language, when it has several
+  --account <account>  campaign: the WhatsApp account, by its number; needed
+                       when there are several
+  --name <name>        campaign: its name (the template and the date when
+                       omitted)
+  --set <col>=<value>  campaign: a value for every recipient, such as a media
+                       header's link (--set header=https://…)
+  --start              campaign: set it running, now or --at a time
+  --campaign <id>      campaign: add the list to this one, or --start it
+  --days <n>           metrics: how many days back (default ${METRICS_DAYS})
+  --json               status and orgs as JSON
+  -h, --help           This help
+  -v, --version        The version
 
 Environment:
   OPENBSP_API_KEY  An organization's API key, instead of signing in
@@ -383,6 +404,77 @@ async function publish(
   );
 }
 
+type CampaignFlags = {
+  campaign?: string;
+  template?: string;
+  account?: string;
+  language?: string;
+  name?: string;
+  set?: string[];
+  start?: boolean;
+  at?: string;
+};
+
+async function campaign(args: string[], flags: CampaignFlags): Promise<void> {
+  const [list] = args;
+  if (!list && !flags.campaign && !flags.template) {
+    throw new UsageError("campaign <list> --template <name>");
+  }
+
+  const values: Record<string, string> = {};
+  for (const pair of flags.set ?? []) {
+    const at = pair.indexOf("=");
+    if (at < 1) throw new UsageError(`--set ${pair}: column=value`);
+    values[pair.slice(0, at)] = pair.slice(at + 1);
+  }
+
+  const session = await signedIn();
+  const org = await workingOrg(session);
+
+  // No list and no campaign: what the template's list takes.
+  if (!list && !flags.campaign) {
+    const { account, template, columns } = await campaignColumns(
+      session.supabase,
+      org,
+      flags,
+    );
+    console.log(`${template} on ${account} takes a list with the columns:`);
+    const width = Math.max(7, ...columns.map((c) => c.column.length)) + 2;
+    console.log(`  ${"address".padEnd(width)}the phone number`);
+    for (const c of columns) {
+      console.log(`  ${c.column.padEnd(width)}${c.about}`);
+    }
+    return;
+  }
+
+  const result = await runCampaign(session.supabase, org, {
+    list: list === "-" ? { text: await stdin(), source: "stdin" } : list,
+    campaign: flags.campaign,
+    account: flags.account,
+    template: flags.template,
+    language: flags.language,
+    name: flags.name,
+    values,
+    start: flags.start,
+    at: flags.at,
+  });
+
+  console.log(describeCampaign(result));
+  const where = `"/rest/v1/campaigns?id=eq.${result.id}"`;
+  if (result.status === "draft") {
+    console.log(
+      `Start it: openbsp campaign --campaign ${result.id} --start`,
+    );
+  } else if (result.status === "running") {
+    console.log(
+      `How it goes: openbsp api ${where.slice(0, -1)}&select=status,logs"`,
+    );
+    console.log(
+      `Pause it: openbsp api patch ${where} -d '{"status":"paused"}'`,
+    );
+  }
+}
+
 // A publication's id; anything else names an account.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -508,6 +600,13 @@ async function main(): Promise<void> {
       at: { type: "string" },
       options: { type: "string" },
       days: { type: "string" },
+      campaign: { type: "string" },
+      template: { type: "string" },
+      account: { type: "string" },
+      language: { type: "string" },
+      name: { type: "string" },
+      set: { type: "string", multiple: true },
+      start: { type: "boolean" },
       data: { type: "string", short: "d" },
       header: { type: "string", short: "H", multiple: true },
       json: { type: "boolean" },
@@ -540,6 +639,8 @@ async function main(): Promise<void> {
         values.at,
         values.options,
       );
+    case "campaign":
+      return await campaign(args, values);
     case "metrics":
       return await metrics(args, values.days);
     case "api":
