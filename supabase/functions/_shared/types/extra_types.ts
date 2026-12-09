@@ -12,8 +12,8 @@ export type PreprocessingConfig = {
   mode?: "active" | "inactive";
   /**
    * A Google model. An org billed on our key may pick one with a current
-   * `billing.costs` row — the app offers exactly those — since it is charged
-   * by the exact string sent to Google; a floating alias
+   * `billing.costs` row — the app offers those offered for media — since it
+   * is charged by the exact string sent to Google; a floating alias
    * (`gemini-flash-latest`) never gets a row: it would price whatever Google
    * resolved it to today at yesterday's rate. Unset, gemini-3.8-flash.
    */
@@ -509,8 +509,11 @@ export type AIAgentExtra = {
    * of one wall of text.
    *
    * Set false for models a provider will not let you force a tool on —
-   * reasoning-mode models reject `tool_choice: "required"` outright. The agent
-   * then answers in plain text and each turn is a single message. Either mode
+   * reasoning-mode models and the newer Claude models (Sonnet 5.5, Opus 5.5)
+   * reject `tool_choice: "required"` outright. On Chat Completions such a
+   * refusal is asked once more with the tool optional, so the agent still
+   * answers, at the cost of a refused request each turn. False skips it: the
+   * agent answers in plain text and each turn is a single message. Either mode
    * leaves the same rows behind (the `respond` call is not a tool trace), so
    * this is safe to flip on a conversation already underway.
    */

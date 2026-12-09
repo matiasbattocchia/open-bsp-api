@@ -82,6 +82,7 @@ export type Database = {
         Row: {
           created_at: string
           effective_at: string
+          offered_for: string[]
           pricing: Json | null
           product: string
           provider: string
@@ -93,6 +94,7 @@ export type Database = {
         Insert: {
           created_at?: string
           effective_at?: string
+          offered_for?: string[]
           pricing?: Json | null
           product: string
           provider: string
@@ -103,6 +105,7 @@ export type Database = {
         Update: {
           created_at?: string
           effective_at?: string
+          offered_for?: string[]
           pricing?: Json | null
           product?: string
           provider?: string

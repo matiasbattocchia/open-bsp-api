@@ -102,62 +102,81 @@ insert into billing.plans_products (plan_id, product_id, interval, included, uni
 -- Anthropic: https://platform.claude.com/docs/en/about-claude/pricing
 -- OpenIA: https://developers.openai.com/api/docs/pricing
 insert into billing.costs (provider, product, quantity, unit, pricing) values
-  ('anthropic', 'claude-sonnet-4-6',     1000000, 'tokens',   '{"input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_write": 3.75}'),
-  ('groq',      'openai/gpt-oss-20b',   1000000, 'tokens',   '{"input": 0.075, "output": 0.30, "cache_read": 0.037}'),
-  ('groq',      'openai/gpt-oss-120b',   1000000, 'tokens',   '{"input": 0.15, "output": 0.60, "cache_read": 0.075}'),
-  ('google',    'gemini-3-flash-preview', 1000000, 'tokens',  '{"input": 0.50, "output": 3.00, "cache_read": 0.05, "audio_input": 1.00, "audio_cache_read": 0.10}'),
   ('whatsapp',  'marketing/ar',          1, 'templates',       '{"price": 0.0618}'),
   ('whatsapp',  'utility/ar',            1, 'templates',       '{"price": 0.026}'),
   ('whatsapp',  'authentication/ar',     1, 'templates',       '{"price": 0.026}');
 
+-- The models offered on AI credits.
+-- Anthropic: Haiku 5.5 bills prompts over 100k tokens at 5x; its row carries
+-- the <=100k rate. Sonnet 5.5's cache_read is 0.05x input.
+-- Google: Gemini 4 has one rate for every modality and prompt size (no audio_*
+-- keys), thinking billed as output.
+-- OpenAI: GPT-6 Luna and 6.1 Terra bill prompts over 272k tokens at 2x input
+-- and 1.5x output; their rows carry the base rate. They call tools only
+-- through the Responses API.
+insert into billing.costs (provider, product, effective_at, quantity, unit, pricing) values
+  ('anthropic', 'claude-haiku-5-5',  '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125}'),
+  ('anthropic', 'claude-sonnet-5-5', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50}'),
+  ('google',    'gemini-4-hydrogen', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.50, "output": 7.50, "cache_read": 0.075}'),
+  ('openai',    'gpt-6-luna',        '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.10, "output": 0.50, "cache_read": 0.01}'),
+  ('openai',    'gpt-6.1-terra',     '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.00, "output": 5.00, "cache_read": 0.05}');
+
+-- Offered for media preprocessing only.
 -- Google: Gemini 3.8 Flash has one rate for every modality, so no audio_* keys —
 -- audio falls back to input/cache_read. Google doubles it on 2027-01-01.
-insert into billing.costs (provider, product, effective_at, quantity, unit, pricing) values
-  ('google', 'gemini-3.8-flash', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.75, "output": 3.75, "cache_read": 0.075}'),
-  ('google', 'gemini-3.8-flash', '2027-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.50, "output": 7.50, "cache_read": 0.15}');
-
--- Anthropic: cache_read is 0.1x input and cache_write (5m) 1.25x on these models.
--- Google: Gemini 3.1 Pro bills >200k-token prompts at 2x; a cost row has no
--- tiers, so it carries the <=200k rate. Neither it nor 3.5 Flash-Lite prices
--- audio separately. Anthropic: Haiku 5.5 bills prompts over 100k tokens at 5x;
--- it carries the <=100k rate.
-insert into billing.costs (provider, product, quantity, unit, pricing) values
-  ('anthropic', 'claude-haiku-4-5',       1000000, 'tokens', '{"input": 1.00, "output": 5.00, "cache_read": 0.10, "cache_write": 1.25}'),
-  ('anthropic', 'claude-sonnet-5',        1000000, 'tokens', '{"input": 2.00, "output": 10.00, "cache_read": 0.20, "cache_write": 2.50}'),
-  ('anthropic', 'claude-opus-5',          1000000, 'tokens', '{"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write": 6.25}'),
-  ('anthropic', 'claude-haiku-5-5',       1000000, 'tokens', '{"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125}'),
-  ('google',    'gemini-3.5-flash-lite',  1000000, 'tokens', '{"input": 0.30, "output": 2.50, "cache_read": 0.03}'),
-  ('google',    'gemini-3.1-pro-preview', 1000000, 'tokens', '{"input": 2.00, "output": 12.00, "cache_read": 0.20}'),
-  ('openai',    'gpt-5.4-nano',           1000000, 'tokens', '{"input": 0.20, "output": 1.25, "cache_read": 0.02}'),
-  ('openai',    'gpt-5.4-mini',           1000000, 'tokens', '{"input": 0.75, "output": 4.50, "cache_read": 0.075}'),
-  ('openai',    'gpt-5.4',                1000000, 'tokens', '{"input": 2.50, "output": 15.00, "cache_read": 0.25}'),
-  ('openai',    'gpt-5.5',                1000000, 'tokens', '{"input": 5.00, "output": 30.00, "cache_read": 0.50}');
-
--- Google: Gemini 4 has one rate for every modality and prompt size (no audio_*
--- keys), thinking billed as output. Argon and Carbon are at a promotional
--- price through 2026-11-30 and double on 2026-12-01; Google names the day, not
--- the hour.
-insert into billing.costs (provider, product, effective_at, quantity, unit, pricing) values
-  ('google', 'gemini-4-hydrogen', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.50, "output": 7.50, "cache_read": 0.075}'),
-  ('google', 'gemini-4-neon',     '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 3.00, "output": 15.00, "cache_read": 0.15}'),
-  ('google', 'gemini-4-argon',    '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.00, "output": 10.00, "cache_read": 0.10}'),
-  ('google', 'gemini-4-argon',    '2026-12-01T00:00:00Z', 1000000, 'tokens', '{"input": 4.00, "output": 20.00, "cache_read": 0.20}'),
-  ('google', 'gemini-4-carbon',   '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.00, "output": 10.00, "cache_read": 0.10}'),
-  ('google', 'gemini-4-carbon',   '2026-12-01T00:00:00Z', 1000000, 'tokens', '{"input": 4.00, "output": 20.00, "cache_read": 0.20}');
+-- Gemini 3.1 Pro bills >200k-token prompts at 2x; a cost row has no tiers, so
+-- it carries the <=200k rate. It doesn't price audio separately.
+insert into billing.costs (provider, product, effective_at, quantity, unit, pricing, offered_for) values
+  ('google', 'gemini-3.8-flash',       '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.75, "output": 3.75, "cache_read": 0.075}', '{media}'),
+  ('google', 'gemini-3.8-flash',       '2027-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.50, "output": 7.50, "cache_read": 0.15}', '{media}'),
+  ('google', 'gemini-3.1-pro-preview', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.00, "output": 12.00, "cache_read": 0.20}', '{media}');
 
 -- Withdrawn: a row with no price takes a model out of the app's lists and off
 -- our key from its date on. Google reroutes 2.5 Flash to 3.5 Flash-Lite on
 -- 2026-12-01; OpenAI shuts gpt-5-mini down on 2026-12-11, and shut both
--- chat-latest aliases down on 2026-08-10 (5.2's is priced as gpt-5.2).
+-- chat-latest aliases down on 2026-08-10 (5.2's is priced as gpt-5.2). The
+-- rest left the offer on 2026-12-08.
 insert into billing.costs (provider, product, effective_at, quantity, unit, pricing) values
-  ('google', 'gemini-2.5-flash',    '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.30, "output": 2.50, "cache_read": 0.03, "audio_input": 1.00, "audio_cache_read": 0.10}'),
-  ('google', 'gemini-2.5-flash',    '2026-12-01T00:00:00Z', 1000000, 'tokens', null),
-  ('openai', 'gpt-5-mini',          '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.25, "output": 2.00, "cache_read": 0.025}'),
-  ('openai', 'gpt-5-mini',          '2026-12-11T00:00:00Z', 1000000, 'tokens', null),
-  ('openai', 'gpt-5.2-chat-latest', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.75, "output": 14.00, "cache_read": 0.175}'),
-  ('openai', 'gpt-5.2-chat-latest', '2026-08-10T00:00:00Z', 1000000, 'tokens', null),
-  ('openai', 'gpt-5.3-chat-latest', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.75, "output": 14.00, "cache_read": 0.175}'),
-  ('openai', 'gpt-5.3-chat-latest', '2026-08-10T00:00:00Z', 1000000, 'tokens', null);
+  ('google',    'gemini-2.5-flash',       '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.30, "output": 2.50, "cache_read": 0.03, "audio_input": 1.00, "audio_cache_read": 0.10}'),
+  ('google',    'gemini-2.5-flash',       '2026-12-01T00:00:00Z', 1000000, 'tokens', null),
+  ('openai',    'gpt-5-mini',             '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.25, "output": 2.00, "cache_read": 0.025}'),
+  ('openai',    'gpt-5-mini',             '2026-12-11T00:00:00Z', 1000000, 'tokens', null),
+  ('openai',    'gpt-5.2-chat-latest',    '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.75, "output": 14.00, "cache_read": 0.175}'),
+  ('openai',    'gpt-5.2-chat-latest',    '2026-08-10T00:00:00Z', 1000000, 'tokens', null),
+  ('openai',    'gpt-5.3-chat-latest',    '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.75, "output": 14.00, "cache_read": 0.175}'),
+  ('openai',    'gpt-5.3-chat-latest',    '2026-08-10T00:00:00Z', 1000000, 'tokens', null),
+  ('anthropic', 'claude-sonnet-4-6',      '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 3.00, "output": 15.00, "cache_read": 0.30, "cache_write": 3.75}'),
+  ('anthropic', 'claude-sonnet-4-6',      '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('anthropic', 'claude-haiku-4-5',       '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.00, "output": 5.00, "cache_read": 0.10, "cache_write": 1.25}'),
+  ('anthropic', 'claude-haiku-4-5',       '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('anthropic', 'claude-sonnet-5',        '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.00, "output": 10.00, "cache_read": 0.20, "cache_write": 2.50}'),
+  ('anthropic', 'claude-sonnet-5',        '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('anthropic', 'claude-opus-5',          '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write": 6.25}'),
+  ('anthropic', 'claude-opus-5',          '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('groq',      'openai/gpt-oss-20b',     '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.075, "output": 0.30, "cache_read": 0.037}'),
+  ('groq',      'openai/gpt-oss-20b',     '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('groq',      'openai/gpt-oss-120b',    '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.15, "output": 0.60, "cache_read": 0.075}'),
+  ('groq',      'openai/gpt-oss-120b',    '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('google',    'gemini-3-flash-preview', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.50, "output": 3.00, "cache_read": 0.05, "audio_input": 1.00, "audio_cache_read": 0.10}'),
+  ('google',    'gemini-3-flash-preview', '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('google',    'gemini-3.5-flash-lite',  '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.30, "output": 2.50, "cache_read": 0.03}'),
+  ('google',    'gemini-3.5-flash-lite',  '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('google',    'gemini-4-neon',          '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 3.00, "output": 15.00, "cache_read": 0.15}'),
+  ('google',    'gemini-4-neon',          '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('google',    'gemini-4-argon',         '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.00, "output": 10.00, "cache_read": 0.10}'),
+  ('google',    'gemini-4-argon',         '2026-12-01T00:00:00Z', 1000000, 'tokens', '{"input": 4.00, "output": 20.00, "cache_read": 0.20}'),
+  ('google',    'gemini-4-argon',         '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('google',    'gemini-4-carbon',        '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.00, "output": 10.00, "cache_read": 0.10}'),
+  ('google',    'gemini-4-carbon',        '2026-12-01T00:00:00Z', 1000000, 'tokens', '{"input": 4.00, "output": 20.00, "cache_read": 0.20}'),
+  ('google',    'gemini-4-carbon',        '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('openai',    'gpt-5.4-nano',           '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.20, "output": 1.25, "cache_read": 0.02}'),
+  ('openai',    'gpt-5.4-nano',           '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('openai',    'gpt-5.4-mini',           '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.75, "output": 4.50, "cache_read": 0.075}'),
+  ('openai',    'gpt-5.4-mini',           '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('openai',    'gpt-5.4',                '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.50, "output": 15.00, "cache_read": 0.25}'),
+  ('openai',    'gpt-5.4',                '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
+  ('openai',    'gpt-5.5',                '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 5.00, "output": 30.00, "cache_read": 0.50}'),
+  ('openai',    'gpt-5.5',                '2026-12-08T00:00:00Z', 1000000, 'tokens', null);
 
 -- ============================================================================
 -- SEED DATA - Minecraft Creature-Themed Organizations & Users
@@ -248,9 +267,9 @@ insert into public.onboarding_tokens (name, organization_id, expires_at, status,
 -- AI Agents (for Mountain Peaks) — an agent with no user_id
 insert into public.agents (id, name, user_id, organization_id, extra) values
   ('a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d', 'Creeper', null, '3a182d8d-d6d8-44bd-b021-029915476b8c',
-   '{"api_url": "groq", "protocol": "chat_completions", "instructions": "You are a Creeper. You hiss and threaten to explode if anyone gets too close.", "mode": "inactive"}'),
+   '{"api_url": "anthropic", "model": "claude-haiku-5-5", "protocol": "chat_completions", "instructions": "You are a Creeper. You hiss and threaten to explode if anyone gets too close.", "mode": "inactive"}'),
   ('b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e', 'Cartographer', null, '3a182d8d-d6d8-44bd-b021-029915476b8c',
-   '{"api_url": "groq", "protocol": "chat_completions", "instructions": "You are a Cartographer villager. You trade emeralds for maps.", "mode": "active", "response_delay_seconds": 0, "tools": [{"name": "calculator", "type": "function", "provider": "local"}, {"type": "http", "label": "Fetch", "config": {"methods": ["GET"], "url": "https://www.wikiloc.com"}, "provider": "local"}]}')
+   '{"api_url": "anthropic", "model": "claude-haiku-5-5", "protocol": "chat_completions", "instructions": "You are a Cartographer villager. You trade emeralds for maps.", "mode": "active", "response_delay_seconds": 0, "tools": [{"name": "calculator", "type": "function", "provider": "local"}, {"type": "http", "label": "Fetch", "config": {"methods": ["GET"], "url": "https://www.wikiloc.com"}, "provider": "local"}]}')
 ;
 
 -- Organization Addresses - WhatsApp Integration (for Mountain Peaks)

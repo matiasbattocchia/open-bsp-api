@@ -496,12 +496,12 @@ export class ChatCompletionsHandler
       case "anthropic":
         baseURL = "https://api.anthropic.com/v1";
         apiKey ||= Deno.env.get("ANTHROPIC_API_KEY");
-        model ||= "claude-sonnet-4-6";
+        model ||= "claude-haiku-5-5";
         break;
       case "google":
         baseURL = "https://generativelanguage.googleapis.com/v1beta/openai";
         apiKey ||= Deno.env.get("GOOGLE_API_KEY");
-        model ||= "gemini-3-flash-preview";
+        model ||= "gemini-4-hydrogen";
         break;
       case "openai":
         // undefined makes OpenAI use the default base URL
@@ -564,10 +564,11 @@ export class ChatCompletionsHandler
 
     let retries = 0;
     const maxRetries = 3;
-    // Groq can't make a model call a tool: it checks the answer afterwards
-    // and refuses the whole of it (tool_use_failed) when `respond` is required
-    // and the model wrote text, or botched the call. Asked once more with the
-    // tool optional, a text answer goes out as a plain reply.
+    // When `respond` is required, Groq checks the answer afterwards and
+    // refuses the whole of it (tool_use_failed) if the model wrote text or
+    // botched the call, and the newer Claude models (Sonnet 5.5, Opus 5.5,
+    // Fable) refuse any required tool outright. Both are a 400: asked once
+    // more with the tool optional, a text answer goes out as a plain reply.
     let toolOptional = false;
 
     while (true) {
@@ -595,8 +596,7 @@ export class ChatCompletionsHandler
           !toolOptional &&
           multiMessageResponse(agent) &&
           error instanceof OpenAI.APIError &&
-          error.status === 400 &&
-          error.code === "tool_use_failed"
+          error.status === 400
         ) {
           log.warn(`Retrying with the tool optional... ${error.message}`);
           toolOptional = true;

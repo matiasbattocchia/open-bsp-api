@@ -415,7 +415,7 @@ export class ResponsesHandler
         // Strip a trailing /responses if present; the client appends it.
         baseURL = baseURL?.replace("/responses", "") || undefined;
         apiKey ||= undefined;
-        model ||= "gpt-5.4-mini";
+        model ||= "gpt-6-luna";
         provider = !!baseURL && baseURL !== "openai" ? "custom" : "openai";
     }
 
