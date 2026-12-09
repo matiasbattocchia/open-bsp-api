@@ -289,42 +289,61 @@ when (
 )
 execute function public.campaign_status_changed();
 
--- Meta's words for an error that fails every message of a campaign, not one
--- recipient's: the account's payment (131042: no payment method, unsettled
--- payments, its currency not set), a lock (131031), a policy block (368), the
--- number's registration (131045, 133010), the token or the app's permissions
--- (0, 3, 10, 190, 200-299), the template gone, paused or disabled (132001,
--- 132015, 132016). Null for any other. Either shape: a status webhook's error
--- ({"code", "error_data": {"details"}}), or Meta's answer to a send
--- ({"error": {...}}).
+-- Why a campaign's message failed, when it is not its recipient's doing, so
+-- that it goes again once that is over (campaign_message_failed); null when
+-- it is (not on WhatsApp, the contact's marketing stopped or held back
+-- twice, values Meta refuses), and the message stays failed.
+--   * Meta refusing the account or the template: its payment (131042: no
+--     payment method, unsettled payments, its currency not set), a lock
+--     (131031), a policy block (368), the number's registration or display
+--     name (131037, 131045, 133010), the token or the app's permissions (0,
+--     3, 10, 190, 200-299), the template gone, paused or disabled (132001,
+--     132015, 132016).
+--   * A wait Meta kept asking for (rate limits, its outages: the dispatcher's
+--     RETRYABLE_META_CODES), which fails a message only when the queue gives
+--     it up after 12 hours, or a give-up with no try at all (no error).
+--   * A failure that isn't Meta's answer (text): the network, the dispatcher.
+-- Either of Meta's shapes: a status webhook's error ({"code", "error_data":
+-- {"details"}}), or its answer to a send ({"error": {...}}).
 create function public.campaign_stopping_error(_error jsonb) returns text
 language sql
 immutable
 set search_path = ''
 as $$
-  select format(
-    'Meta refused a message (%s): %s',
-    x.code,
-    coalesce(x.e #>> '{error_data,details}', x.e->>'message', x.e->>'title')
-  )
+  select case
+    when _error is null or jsonb_typeof(_error) = 'null' then
+      'It waited 12 hours without going out'
+    when jsonb_typeof(_error) = 'string' then
+      format('It couldn''t go out: %s', _error #>> '{}')
+    when x.code in (1, 2, 4, 80007, 130429, 131000, 131016, 131048, 131056, 131057, 131064, 133004) then
+      concat_ws(
+        ': ',
+        format('Meta kept it from going out for 12 hours (%s)', x.code),
+        coalesce(x.e #>> '{error_data,details}', x.e->>'message', x.e->>'title')
+      )
+    when x.code in (0, 3, 10, 190, 368, 131031, 131037, 131042, 131045, 132001, 132015, 132016, 133010)
+      or x.code between 200 and 299
+    then
+      concat_ws(
+        ': ',
+        format('Meta refused a message (%s)', x.code),
+        coalesce(x.e #>> '{error_data,details}', x.e->>'message', x.e->>'title')
+      )
+  end
   from (
     select
       e,
       case
         when pg_input_is_valid(e->>'code', 'integer') then (e->>'code')::integer
       end as code
-    from (
-      select coalesce(_error->'error', _error) as e
-      where jsonb_typeof(_error) = 'object'
-    ) y
-  ) x
-  where x.code in (0, 3, 10, 190, 368, 131031, 131042, 131045, 132001, 132015, 132016, 133010)
-    or x.code between 200 and 299;
+    from (select coalesce(_error->'error', _error) as e) y
+  ) x;
 $$;
 
--- A campaign's message failing for what fails them all (campaign_stopping_error)
--- holds its recipient, sent again on resuming, and pauses the campaign,
--- Meta's words its reason. A campaign done reopens paused: it is done once it
+-- A campaign's message failing for what isn't its recipient's doing
+-- (campaign_stopping_error) holds its recipient, sent again on resuming, and
+-- pauses the campaign, saying why: nobody is lost to a refusal the account's
+-- owners fix, or to a wait that ran too long. A campaign done reopens paused: it is done once it
 -- has handed every message over, and Meta's refusals come after. The message
 -- stays failed, saying why, until resuming arms it again. Only a message a
 -- recipient points at counts, so a campaign_id written on another changes
@@ -335,7 +354,7 @@ security definer
 set search_path = ''
 as $$
 declare
-  _reason text := public.campaign_stopping_error(new.status->'errors'->0);
+  _reason text := public.campaign_stopping_error(new.status->'errors'->-1);
   _campaign_id uuid;
 begin
   if _reason is null then
@@ -478,7 +497,8 @@ execute function public.guard_recipient();
 -- One minute of a running campaign (see run_campaigns):
 --   1. The account must be connected and able to send, the template approved
 --      and the plan's messages not spent: else the campaign pauses, saying
---      why, until a member resumes it.
+--      why, until a member resumes it. What only a send tells (a payment, a
+--      lock) the sends tell (campaign_message_failed).
 --   2. What a pause held goes out again, but to who stopped the account's
 --      marketing meanwhile (a marketing template): theirs fails. A message
 --      the pause pulled back is queued; one that failed for what paused the
@@ -523,7 +543,9 @@ begin
   _why := case
     when _account.status is distinct from 'connected' then
       'The account is disconnected'
-    when _account.issue->>'reason' in ('expired', 'restricted', 'locked', 'banned')
+    -- A lock and a refused payment are over only when a send goes through:
+    -- the sends say (campaign_message_failed), so resuming is never stuck.
+    when _account.issue->>'reason' in ('expired', 'restricted', 'banned')
       and coalesce(
         case
           when pg_input_is_valid(_account.issue->>'until', 'timestamptz')

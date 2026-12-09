@@ -73,7 +73,8 @@ check (
     'locked',
     'moved',
     'replaced',
-    'outdated'
+    'outdated',
+    'payment'
   )
 );
 

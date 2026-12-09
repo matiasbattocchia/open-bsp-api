@@ -171,6 +171,13 @@ function cause(row: AddressRow, issue: OrganizationAddressIssue) {
         "The number or its WhatsApp Business account was deleted in Meta.",
         "Messages can't be sent or received with it anymore.",
       ];
+    case "payment":
+      return [
+        `Meta refused a template from it for the WhatsApp Business account's billing${
+          issue.detail ? `: "${issue.detail}"` : "."
+        }`,
+        "Replies within a contact's 24-hour window still go out; templates fail until it's sorted out in Meta. A campaign pauses instead, and sends what it held once resumed.",
+      ];
     case "moved":
       return [
         "It was connected to another organization on OpenBSP. An account works in one organization at a time: the last one to connect it.",
@@ -181,8 +188,8 @@ function cause(row: AddressRow, issue: OrganizationAddressIssue) {
 
 /**
  * The email for an account the service broke, the same for everyone who gets
- * it. A dead token, a restriction and a lock leave the account connected, the
- * rest disconnect it.
+ * it. A dead token, a restriction, a lock and a refused payment leave the
+ * account connected, the rest disconnect it.
  */
 export function connectionEmail(
   org: string,
@@ -199,13 +206,14 @@ export function connectionEmail(
     expired: `${capitalized(account)} needs reconnecting on ${org}`,
     restricted: `${capitalized(account)} is restricted on ${org}`,
     locked: `${capitalized(account)} is locked on ${org}`,
+    payment: `${capitalized(account)} can't send templates on ${org}`,
   }[issue.reason as string] ??
     `${capitalized(account)} was disconnected from ${org}`;
 
   return {
     subject,
     lines: [
-      ...(["expired", "restricted", "locked"].includes(issue.reason)
+      ...(["expired", "restricted", "locked", "payment"].includes(issue.reason)
         ? []
         // A violation is reported by Meta, and the disconnect is ours.
         : issue.reason === "violation"
@@ -222,14 +230,16 @@ export function connectionEmail(
         ? [`Questions for OpenBSP: ${COMMUNITY}`]
         : []),
     ],
-    action: {
-      label: reconnect ? "Reconnect" : "See account",
-      // Slack accounts have no page of their own.
-      url: row.service === "slack"
-        ? `${APP_URL}/integrations`
-        : `${APP_URL}/integrations/${row.service}/${
-          encodeURIComponent(row.address)
-        }`,
-    },
+    action: issue.reason === "payment" && issue.url
+      ? { label: "Fix it in Meta", url: issue.url }
+      : {
+        label: reconnect ? "Reconnect" : "See account",
+        // Slack accounts have no page of their own.
+        url: row.service === "slack"
+          ? `${APP_URL}/integrations`
+          : `${APP_URL}/integrations/${row.service}/${
+            encodeURIComponent(row.address)
+          }`,
+      },
   };
 }

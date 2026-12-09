@@ -144,8 +144,9 @@ export type TikTokOrganizationAddressExtra = {
 // organizations_addresses.issue: what the service broke, when it was the
 // service and not a member — a WhatsApp Web device logged out or barred, a
 // token that died, a WhatsApp Business account Meta unshared, deleted,
-// flagged, disabled, restricted or locked — or another organization
-// connecting the account since (moved). Over once `until` has passed.
+// flagged, disabled, restricted or locked, or whose paid messages Meta
+// refuses for its billing — or another organization connecting the account
+// since (moved). Over once `until` has passed.
 export type OrganizationAddressIssue = {
   reason:
     | "logged_out"
@@ -159,9 +160,11 @@ export type OrganizationAddressIssue = {
     | "locked"
     | "moved"
     | "replaced" // whatsapp-web: another connection took the session over
-    | "outdated"; // whatsapp-web: WhatsApp refuses the bridge's client
+    | "outdated" // whatsapp-web: WhatsApp refuses the bridge's client
+    | "payment"; // whatsapp: Meta refuses its paid messages for its billing
   until?: string; // ISO; when a ban or a restriction lifts
   detail?: string; // the provider's word for it, e.g. a violation's type (SCAM)
+  url?: string; // where the provider says to fix it (payment: Meta's billing)
 };
 
 // Slack has two row shapes: the workspace anchor (address = team id,
