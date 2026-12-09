@@ -1,6 +1,7 @@
 import * as log from "../_shared/logger.ts";
 import { ACCOUNTS_AT_ONCE, allSettledLimited } from "../_shared/concurrency.ts";
 import { graphReason } from "../_shared/graph.ts";
+import { sameExcept } from "../_shared/connections.ts";
 import { storePicture } from "../_shared/media.ts";
 import {
   type Changes,
@@ -221,8 +222,9 @@ function limitCount(limit: string | null): number | null {
 }
 
 /**
- * Reads again the business profile of every connected number last read over a
- * day ago, so the app shows the account as WhatsApp does: Meta has no webhook
+ * Reads again the business profile of every connected number not read, or
+ * found changed, within a day (a read finding it as it was writes nothing), so
+ * the app shows the account as WhatsApp does: Meta has no webhook
  * for a profile edited in WhatsApp Manager. Where the number stands is read
  * with it (keepReadStanding). Run by the daily cron. A number
  * Meta answers doesn't exist is disconnected, as a send finds it; any other
@@ -259,13 +261,17 @@ export async function readProfiles(client: Client) {
           access_token!,
         );
 
-        await client
-          .from("organizations_addresses")
-          .update({ extra: { profile } })
-          .eq("organization_id", row.organization_id)
-          .eq("service", "whatsapp")
-          .eq("address", row.address)
-          .throwOnError();
+        const kept = (row.extra as WhatsAppOrganizationAddressExtra | null)
+          ?.profile;
+        if (!sameExcept(kept, profile, ["read_at"])) {
+          await client
+            .from("organizations_addresses")
+            .update({ extra: { profile } })
+            .eq("organization_id", row.organization_id)
+            .eq("service", "whatsapp")
+            .eq("address", row.address)
+            .throwOnError();
+        }
 
         await keepReadStanding(
           client,

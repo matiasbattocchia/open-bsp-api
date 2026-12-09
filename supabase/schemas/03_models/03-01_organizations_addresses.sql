@@ -138,6 +138,14 @@ on public.organizations_addresses
 for each row
 execute function public.moddatetime('updated_at');
 
+-- A write that changes nothing (a sweep's, a reconnect's) is no change: the
+-- webhooks don't hear of it (skip_unchanged).
+create trigger skip_unchanged
+before update
+on public.organizations_addresses
+for each row
+execute function public.skip_unchanged();
+
 -- An account's first issue is an email to whoever can reconnect it. Only the
 -- first: one that worsens (a violation, then the ban that follows it moments
 -- later) or is flagged again stays quiet until the account is reconnected and

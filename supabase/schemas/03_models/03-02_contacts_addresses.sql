@@ -59,6 +59,14 @@ on public.contacts_addresses
 for each row
 execute function public.moddatetime('updated_at');
 
+-- A write that changes nothing (each message's and status's copy of the
+-- contact) is no change: the webhooks don't hear of it (skip_unchanged).
+create trigger skip_unchanged
+before update
+on public.contacts_addresses
+for each row
+execute function public.skip_unchanged();
+
 create trigger capture_webhook_inserts
 after insert
 on public.contacts_addresses

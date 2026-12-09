@@ -11,6 +11,7 @@ import {
   clearDeadToken,
   isQuotaError,
   recordRefusedConnection,
+  sameExcept,
 } from "../_shared/connections.ts";
 import type {
   createClient,
@@ -638,8 +639,9 @@ async function profileExtra(
 }
 
 /**
- * Reads again the profile of every connected account last read over a day ago
- * — what it calls itself, its bio, its picture — so the app shows the account
+ * Reads again the profile of every connected account not read, or found
+ * changed, within a day (a read finding it as it was writes nothing) — what
+ * it calls itself, its bio, its picture — so the app shows the account
  * as Instagram does. Run by the daily cron after the token refresh. A token
  * proved dead flags the account; any other failure waits for the next run.
  */
@@ -670,19 +672,27 @@ export async function readProfiles(client: Client) {
 
       try {
         const account = await getInstagramAccount(access_token!);
+        const extra = await profileExtra(client, row.organization_id, {
+          ...account,
+          user_id: row.address,
+        });
 
-        await client
-          .from("organizations_addresses")
-          .update({
-            extra: await profileExtra(client, row.organization_id, {
-              ...account,
-              user_id: row.address,
-            }),
-          })
-          .eq("organization_id", row.organization_id)
-          .eq("service", "instagram")
-          .eq("address", row.address)
-          .throwOnError();
+        // The picture's link changes with each read (Instagram signs it
+        // anew); the stored picture is what says it changed.
+        if (
+          !sameExcept(row.extra as Record<string, unknown> | null, extra, [
+            "profile_read_at",
+            "profile_picture_url",
+          ])
+        ) {
+          await client
+            .from("organizations_addresses")
+            .update({ extra })
+            .eq("organization_id", row.organization_id)
+            .eq("service", "instagram")
+            .eq("address", row.address)
+            .throwOnError();
+        }
       } catch (error) {
         log.warn("Could not read the Instagram account's profile", {
           organization_id: row.organization_id,
@@ -741,13 +751,20 @@ export async function disconnect(
     }
   }
 
-  // A reconnect issues a fresh token: the one held goes.
-  const { data } = await client
+  // A reconnect issues a fresh token: the one held goes. Read apart, as an
+  // account already so is left as it is (skip_unchanged) and returns no row.
+  await client
     .from("organizations_addresses")
     .update({ status: "disconnected", vault: null })
     .eq("organization_id", organization_id)
     .eq("address", ig_user_id)
+    .throwOnError();
+
+  const { data } = await client
+    .from("organizations_addresses")
     .select()
+    .eq("organization_id", organization_id)
+    .eq("address", ig_user_id)
     .single()
     .throwOnError();
 

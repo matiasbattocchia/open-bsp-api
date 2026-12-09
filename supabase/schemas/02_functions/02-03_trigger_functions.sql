@@ -1297,3 +1297,21 @@ begin
   return null;
 end;
 $$;
+
+-- Drops an update that changes nothing but updated_at: no new row version,
+-- and none of the row's after triggers fire — the webhooks' capture among
+-- them, so an endpoint hears of a row only when it changed. Named to fire
+-- last of the before triggers (they fire by name), so it sees the row as the
+-- others leave it: extra merged, the vault's flags, the new updated_at.
+create function public.skip_unchanged() returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if (to_jsonb(new) - 'updated_at') = (to_jsonb(old) - 'updated_at') then
+    return null;
+  end if;
+
+  return new;
+end;
+$$;

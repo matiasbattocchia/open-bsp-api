@@ -5,6 +5,7 @@ import {
   canConnect,
   isQuotaError,
   recordRefusedConnection,
+  sameExcept,
 } from "../_shared/connections.ts";
 import {
   ensureFreshToken,
@@ -281,8 +282,9 @@ async function profileExtra(
 }
 
 /**
- * Reads again the profile of every connected account last read over a day ago
- * — what it calls itself, its bio, its picture — so the app shows the account
+ * Reads again the profile of every connected account not read, or found
+ * changed, within a day (a read finding it as it was writes nothing) — what
+ * it calls itself, its bio, its picture — so the app shows the account
  * as TikTok does. Run by the cron after the token refresh. An authorization
  * proved dead flags the account; any other failure waits for the next run.
  */
@@ -312,21 +314,29 @@ export async function readProfiles(client: Client) {
       try {
         const access_token = await ensureFreshToken(client, row);
         const profile = await getProfile(row.address, access_token);
+        const extra = await profileExtra(
+          client,
+          row.organization_id,
+          row.address,
+          profile,
+        );
 
-        await client
-          .from("organizations_addresses")
-          .update({
-            extra: await profileExtra(
-              client,
-              row.organization_id,
-              row.address,
-              profile,
-            ),
-          })
-          .eq("organization_id", row.organization_id)
-          .eq("service", "tiktok")
-          .eq("address", row.address)
-          .throwOnError();
+        // The picture's link changes with each read (TikTok signs it anew);
+        // the stored picture is what says it changed.
+        if (
+          !sameExcept(row.extra as Record<string, unknown> | null, extra, [
+            "profile_read_at",
+            "profile_picture_url",
+          ])
+        ) {
+          await client
+            .from("organizations_addresses")
+            .update({ extra })
+            .eq("organization_id", row.organization_id)
+            .eq("service", "tiktok")
+            .eq("address", row.address)
+            .throwOnError();
+        }
       } catch (error) {
         log.warn("Could not read the TikTok account's profile", {
           organization_id: row.organization_id,
@@ -390,13 +400,22 @@ export async function disconnect(
     }
   }
 
-  const { data } = await client
+  // Read apart: an account already so is left as it is (skip_unchanged) and
+  // returns no row.
+  await client
     .from("organizations_addresses")
     .update({ status: "disconnected", vault: null })
     .eq("organization_id", organization_id)
     .eq("service", "tiktok")
     .eq("address", open_id)
+    .throwOnError();
+
+  const { data } = await client
+    .from("organizations_addresses")
     .select()
+    .eq("organization_id", organization_id)
+    .eq("service", "tiktok")
+    .eq("address", open_id)
     .single()
     .throwOnError();
 

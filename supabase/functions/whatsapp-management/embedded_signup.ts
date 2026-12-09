@@ -716,12 +716,20 @@ export async function deleteSignup(
 
   // A deregistered number connects again by signing up, with a fresh token:
   // the one held goes.
-  const { data } = await client
+  // Read apart: an account already so is left as it is (skip_unchanged) and
+  // returns no row.
+  await client
     .from("organizations_addresses")
     .update({ status: "disconnected", vault: null })
     .eq("organization_id", organization_id)
     .eq("address", phone_number_id)
+    .throwOnError();
+
+  const { data } = await client
+    .from("organizations_addresses")
     .select()
+    .eq("organization_id", organization_id)
+    .eq("address", phone_number_id)
     .single()
     .throwOnError();
 

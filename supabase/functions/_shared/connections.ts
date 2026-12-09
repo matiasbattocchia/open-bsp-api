@@ -202,3 +202,36 @@ export async function recordRefusedConnection(
     });
   }
 }
+
+/** A JSON value with its objects' keys in order, so equal values print alike. */
+function canonical(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value).sort().map((key) => [
+        key,
+        canonical((value as Record<string, unknown>)[key]),
+      ]),
+    );
+  }
+  return value;
+}
+
+/**
+ * Whether writing `next` over `kept` (merged, as an account's extra is) would
+ * change nothing but the keys `ignored`: a profile read that finds the profile
+ * as it was writes nothing, so its stamp stays and the account's webhooks
+ * don't hear of it.
+ */
+export function sameExcept(
+  kept: Record<string, unknown> | null | undefined,
+  next: Record<string, unknown>,
+  ignored: string[],
+): boolean {
+  return Object.keys(next)
+    .filter((key) => !ignored.includes(key))
+    .every((key) =>
+      JSON.stringify(canonical(kept?.[key])) ===
+        JSON.stringify(canonical(next[key]))
+    );
+}

@@ -93,7 +93,7 @@ export type WhatsAppBusinessProfile = {
   websites?: string[];
   vertical?: string;
   picture?: string; // the picture as stored (internal://)
-  read_at: string; // ISO
+  read_at: string; // ISO; when it was read as it is (a read finding it unchanged leaves it)
 };
 
 export type InstagramOrganizationAddressExtra = {
