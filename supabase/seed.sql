@@ -115,11 +115,13 @@ insert into billing.costs (provider, product, quantity, unit, pricing) values
 -- and 1.5x output; their rows carry the base rate. They call tools only
 -- through the Responses API.
 insert into billing.costs (provider, product, effective_at, quantity, unit, pricing) values
-  ('anthropic', 'claude-haiku-5-5',  '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125}'),
-  ('anthropic', 'claude-sonnet-5-5', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50}'),
-  ('google',    'gemini-4-hydrogen', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.50, "output": 7.50, "cache_read": 0.075}'),
-  ('openai',    'gpt-6-luna',        '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.10, "output": 0.50, "cache_read": 0.01}'),
-  ('openai',    'gpt-6.1-terra',     '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.00, "output": 5.00, "cache_read": 0.05}');
+  ('anthropic', 'claude-haiku-5-5',    '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125}'),
+  ('anthropic', 'claude-sonnet-5-5',   '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50}'),
+  ('google',    'gemini-4-hydrogen',   '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.50, "output": 7.50, "cache_read": 0.075}'),
+  ('groq',      'openai/gpt-oss-20b',  '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.075, "output": 0.30, "cache_read": 0.037}'),
+  ('groq',      'openai/gpt-oss-120b', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.15, "output": 0.60, "cache_read": 0.075}'),
+  ('openai',    'gpt-6-luna',          '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.10, "output": 0.50, "cache_read": 0.01}'),
+  ('openai',    'gpt-6.1-terra',       '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 1.00, "output": 5.00, "cache_read": 0.05}');
 
 -- Offered for media preprocessing only.
 -- Google: Gemini 3.8 Flash has one rate for every modality, so no audio_* keys —
@@ -153,10 +155,6 @@ insert into billing.costs (provider, product, effective_at, quantity, unit, pric
   ('anthropic', 'claude-sonnet-5',        '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
   ('anthropic', 'claude-opus-5',          '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 5.00, "output": 25.00, "cache_read": 0.50, "cache_write": 6.25}'),
   ('anthropic', 'claude-opus-5',          '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
-  ('groq',      'openai/gpt-oss-20b',     '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.075, "output": 0.30, "cache_read": 0.037}'),
-  ('groq',      'openai/gpt-oss-20b',     '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
-  ('groq',      'openai/gpt-oss-120b',    '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.15, "output": 0.60, "cache_read": 0.075}'),
-  ('groq',      'openai/gpt-oss-120b',    '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
   ('google',    'gemini-3-flash-preview', '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.50, "output": 3.00, "cache_read": 0.05, "audio_input": 1.00, "audio_cache_read": 0.10}'),
   ('google',    'gemini-3-flash-preview', '2026-12-08T00:00:00Z', 1000000, 'tokens', null),
   ('google',    'gemini-3.5-flash-lite',  '2026-01-01T00:00:00Z', 1000000, 'tokens', '{"input": 0.30, "output": 2.50, "cache_read": 0.03}'),
@@ -267,9 +265,9 @@ insert into public.onboarding_tokens (name, organization_id, expires_at, status,
 -- AI Agents (for Mountain Peaks) — an agent with no user_id
 insert into public.agents (id, name, user_id, organization_id, extra) values
   ('a1b2c3d4-e5f6-7a8b-9c0d-1e2f3a4b5c6d', 'Creeper', null, '3a182d8d-d6d8-44bd-b021-029915476b8c',
-   '{"api_url": "anthropic", "model": "claude-haiku-5-5", "protocol": "chat_completions", "instructions": "You are a Creeper. You hiss and threaten to explode if anyone gets too close.", "mode": "inactive"}'),
+   '{"api_url": "groq", "protocol": "chat_completions", "instructions": "You are a Creeper. You hiss and threaten to explode if anyone gets too close.", "mode": "inactive"}'),
   ('b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e', 'Cartographer', null, '3a182d8d-d6d8-44bd-b021-029915476b8c',
-   '{"api_url": "anthropic", "model": "claude-haiku-5-5", "protocol": "chat_completions", "instructions": "You are a Cartographer villager. You trade emeralds for maps.", "mode": "active", "response_delay_seconds": 0, "tools": [{"name": "calculator", "type": "function", "provider": "local"}, {"type": "http", "label": "Fetch", "config": {"methods": ["GET"], "url": "https://www.wikiloc.com"}, "provider": "local"}]}')
+   '{"api_url": "groq", "protocol": "chat_completions", "instructions": "You are a Cartographer villager. You trade emeralds for maps.", "mode": "active", "response_delay_seconds": 0, "tools": [{"name": "calculator", "type": "function", "provider": "local"}, {"type": "http", "label": "Fetch", "config": {"methods": ["GET"], "url": "https://www.wikiloc.com"}, "provider": "local"}]}')
 ;
 
 -- Organization Addresses - WhatsApp Integration (for Mountain Peaks)
