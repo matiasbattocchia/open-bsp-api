@@ -78,8 +78,7 @@ $$;
 --
 -- Meta counts what it delivered outside a contact's 24-hour window, by when;
 -- this counts every template that did not fail, by when it was made, so it
--- stops a little early rather than late. A day of an organization's messages
--- is a short read on messages_org_created_at_idx.
+-- stops a little early rather than late.
 create function public.messaging_room(
   organization_id uuid,
   organization_address text

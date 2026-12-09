@@ -108,6 +108,15 @@ create index messages_org_created_at_idx
 on public.messages
 using btree (organization_id, created_at);
 
+-- An account's templates by when they were made: what a WhatsApp portfolio's
+-- daily messaging limit caps (messaging_room, read twice a minute by each
+-- running campaign). Partial, so it holds the templates alone and the count reads them
+-- without the day's other messages.
+create index messages_templates_idx
+on public.messages
+using btree (organization_id, organization_address, created_at)
+where content->>'kind' = 'template' and sender_address is null;
+
 create index messages_updated_at_idx
 on public.messages
 using btree (updated_at);
