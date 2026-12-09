@@ -1,10 +1,12 @@
 /**
  * Where a WhatsApp number stands with Meta, kept flat on its account's
  * `extra`: its quality rating, its throughput and its business portfolio's
- * messaging limit, each Meta's word and when it was said. The daily read
- * (whatsapp-management) and Meta's webhooks (whatsapp-webhook) both write
- * them, and a word older than the one kept changes nothing. Campaigns pace by
- * the messaging limit (public.messaging_room).
+ * messaging limit, each Meta's word and since when Meta says it. The daily
+ * read (whatsapp-management) and Meta's webhooks (whatsapp-webhook) both
+ * write them, and only a new value: a word that repeats the kept one, or is
+ * older than it, changes nothing, so the account's row (and its webhooks)
+ * stays still while Meta's word does. Campaigns pace by the messaging limit
+ * (public.messaging_room).
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -42,7 +44,7 @@ export function messagingLimit(
 
 /**
  * Writes the facts Meta said at `timestamp` on an account's `extra`, those
- * newer than the ones kept, and answers which of them changed value.
+ * newer than the ones kept that changed value, and answers which they are.
  */
 export async function keepStanding(
   client: SupabaseClient<Database>,
@@ -66,17 +68,18 @@ export async function keepStanding(
     Record<Standing, { value?: string; timestamp?: string }>
   >;
 
-  const newer = told.filter((fact) => {
+  const changed = told.filter((fact) => {
     const at = kept[fact]?.timestamp;
-    return !at || new Date(at) < new Date(timestamp);
+    return kept[fact]?.value !== facts[fact] &&
+      (!at || new Date(at) < new Date(timestamp));
   });
-  if (!newer.length) return {};
+  if (!changed.length) return {};
 
   await client
     .from("organizations_addresses")
     .update({
       extra: Object.fromEntries(
-        newer.map((fact) => [fact, { value: facts[fact]!, timestamp }]),
+        changed.map((fact) => [fact, { value: facts[fact]!, timestamp }]),
       ),
     })
     .eq("organization_id", account.organization_id)
@@ -85,10 +88,8 @@ export async function keepStanding(
     .throwOnError();
 
   return Object.fromEntries(
-    newer
-      .filter((fact) => kept[fact]?.value !== facts[fact])
-      .map((
-        fact,
-      ) => [fact, { was: kept[fact]?.value ?? null, now: facts[fact]! }]),
+    changed.map((
+      fact,
+    ) => [fact, { was: kept[fact]?.value ?? null, now: facts[fact]! }]),
   );
 }

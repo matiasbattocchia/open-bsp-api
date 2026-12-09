@@ -1281,9 +1281,10 @@ This event-driven flow ensures that each component is decoupled and scalable.
   draft, then running, paused, done or canceled. A cron sends each minute what
   the account can, within the plan's messages and the business portfolio's daily
   messaging limit, and pauses it, saying why, when the account or the template
-  can't send. Its messages carry `content.campaign_id`, which chat lists leave
-  out of a chat's order: no chat moves, and one only a campaign wrote to shows
-  once the contact answers.
+  can't send, or Meta refuses a message for a reason that refuses them all (such
+  as no payment method); resuming sends those again. Its messages carry
+  `content.campaign_id`, which chat lists leave out of a chat's order: no chat
+  moves, and one only a campaign wrote to shows once the contact answers.
 - **recipients**: Who a `campaign` goes to: an address and its template values,
   and what became of it (its message, or why it was skipped).
 - **agents**: Human or AI agents for an `organization`; optionally linked to an

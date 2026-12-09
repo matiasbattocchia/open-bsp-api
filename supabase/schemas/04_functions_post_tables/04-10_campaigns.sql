@@ -289,6 +289,95 @@ when (
 )
 execute function public.campaign_status_changed();
 
+-- Meta's words for an error that fails every message of a campaign, not one
+-- recipient's: the account's payment (131042: no payment method, unsettled
+-- payments, its currency not set), a lock (131031), a policy block (368), the
+-- number's registration (131045, 133010), the token or the app's permissions
+-- (0, 3, 10, 190, 200-299), the template gone, paused or disabled (132001,
+-- 132015, 132016). Null for any other. Either shape: a status webhook's error
+-- ({"code", "error_data": {"details"}}), or Meta's answer to a send
+-- ({"error": {...}}).
+create function public.campaign_stopping_error(_error jsonb) returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select format(
+    'Meta refused a message (%s): %s',
+    x.code,
+    coalesce(x.e #>> '{error_data,details}', x.e->>'message', x.e->>'title')
+  )
+  from (
+    select
+      e,
+      case
+        when pg_input_is_valid(e->>'code', 'integer') then (e->>'code')::integer
+      end as code
+    from (
+      select coalesce(_error->'error', _error) as e
+      where jsonb_typeof(_error) = 'object'
+    ) y
+  ) x
+  where x.code in (0, 3, 10, 190, 368, 131031, 131042, 131045, 132001, 132015, 132016, 133010)
+    or x.code between 200 and 299;
+$$;
+
+-- A campaign's message failing for what fails them all (campaign_stopping_error)
+-- holds its recipient, sent again on resuming, and pauses the campaign,
+-- Meta's words its reason. A campaign done reopens paused: it is done once it
+-- has handed every message over, and Meta's refusals come after. The message
+-- stays failed, saying why, until resuming arms it again. Only a message a
+-- recipient points at counts, so a campaign_id written on another changes
+-- nothing.
+create function public.campaign_message_failed() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  _reason text := public.campaign_stopping_error(new.status->'errors'->0);
+  _campaign_id uuid;
+begin
+  if _reason is null then
+    return null;
+  end if;
+
+  update public.recipients r
+  set status = 'held'
+  from public.campaigns c
+  where r.message_id = new.id
+    and r.status = 'queued'
+    and c.id = r.campaign_id
+    and c.organization_id = new.organization_id
+    and c.status in ('running', 'paused', 'done')
+  returning r.campaign_id into _campaign_id;
+
+  if _campaign_id is not null then
+    update public.campaigns
+    set
+      status = 'paused',
+      logs = logs || jsonb_build_array(jsonb_build_object(
+        'at', now(), 'event', 'paused', 'reason', _reason
+      ))
+    where id = _campaign_id
+      and status in ('running', 'done');
+  end if;
+
+  return null;
+end;
+$$;
+
+create trigger campaign_message_failed
+after update of status
+on public.messages
+for each row
+when (
+  new.content->>'campaign_id' is not null
+  and new.status->>'failed' is not null
+  and old.status->>'failed' is null
+)
+execute function public.campaign_message_failed();
+
 -- A recipient is written while its campaign is a draft, by members: its
 -- organization is the campaign's, its address filed as WhatsApp names its
 -- user (recipient_address), and its components must fit the template, when
@@ -390,8 +479,10 @@ execute function public.guard_recipient();
 --   1. The account must be connected and able to send, the template approved
 --      and the plan's messages not spent: else the campaign pauses, saying
 --      why, until a member resumes it.
---   2. What a pause held goes back to the queue, but to who stopped the
---      account's marketing meanwhile (a marketing template): theirs fails.
+--   2. What a pause held goes out again, but to who stopped the account's
+--      marketing meanwhile (a marketing template): theirs fails. A message
+--      the pause pulled back is queued; one that failed for what paused the
+--      campaign (campaign_message_failed) is armed again.
 --   3. Recipients become messages, as many as the account sends in a minute
 --      less what it has waiting, the plan's messages and the portfolio's
 --      daily messaging limit allow. One who stopped the account's marketing,
@@ -503,8 +594,10 @@ begin
       and m.status->>'failed' is null;
   end if;
 
-  -- The rest of the held go back to the queue, as requeue_dispatch queues a
-  -- message armed again.
+  -- The rest of the held go out again: a pending message back to the queue,
+  -- as requeue_dispatch queues one armed again; a failed one armed again,
+  -- which requeue_dispatch queues (queued, reading the statement's snapshot,
+  -- sees it still failed and leaves it).
   if _count > 0 then
     with picked as (
       select r.address, r.message_id
@@ -513,6 +606,13 @@ begin
         and r.status = 'held'
       limit _count
       for update
+    ),
+    rearmed as (
+      update public.messages m
+      set status = jsonb_build_object('pending', now(), 'failed', null, 'errors', null)
+      from picked p
+      where m.id = p.message_id
+        and m.status->>'failed' is not null
     ),
     queued as (
       insert into public.dispatch_queue (
@@ -709,4 +809,5 @@ $$;
 revoke execute on function public.run_campaigns() from public, anon, authenticated;
 revoke execute on function public.run_campaign(public.campaigns) from public, anon, authenticated;
 revoke execute on function public.campaign_status_changed() from public, anon, authenticated;
+revoke execute on function public.campaign_message_failed() from public, anon, authenticated;
 revoke execute on function public.messaging_room(uuid, text) from public, anon, authenticated;

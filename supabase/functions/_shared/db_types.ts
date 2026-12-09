@@ -1778,6 +1778,7 @@ export type Database = {
         }
         Returns: Json
       }
+      campaign_stopping_error: { Args: { _error: Json }; Returns: string }
       commit_dispatched_message: {
         Args: { external_id?: string; message_id: string; status: Json }
         Returns: boolean

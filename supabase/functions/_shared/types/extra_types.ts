@@ -45,8 +45,8 @@ export type WhatsAppOrganizationAddressExtra = {
   // whatsapp-web (also when WhatsApp says the account's picture or about
   // changed).
   profile?: WhatsAppBusinessProfile | WhatsAppWebProfile;
-  // Where the number stands with Meta, as the daily read or a webhook last
-  // said it (see _shared/whatsapp_standing.ts): its quality rating (GREEN,
+  // Where the number stands with Meta, as the daily read or a webhook says it,
+  // and since when (see _shared/whatsapp_standing.ts): its quality rating (GREEN,
   // YELLOW, RED, UNKNOWN), its throughput (STANDARD, HIGH) and its business
   // portfolio's messaging limit, shared by the portfolio's numbers (TIER_250
   // ... TIER_UNLIMITED), which campaigns pace by.
