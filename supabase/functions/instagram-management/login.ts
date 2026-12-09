@@ -1,4 +1,5 @@
 import * as log from "../_shared/logger.ts";
+import { ACCOUNTS_AT_ONCE, allSettledLimited } from "../_shared/concurrency.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import { graphReason } from "../_shared/graph.ts";
 import { storePicture } from "../_shared/media.ts";
@@ -661,42 +662,46 @@ export async function readProfiles(client: Client) {
       Date.now() - readAt >= PROFILE_TTL_MS;
   });
 
-  const results = await Promise.allSettled(due.map(async (row) => {
-    const { access_token } = row.decrypted_vault as OrganizationAddressVault;
+  const results = await allSettledLimited(
+    due,
+    ACCOUNTS_AT_ONCE,
+    async (row) => {
+      const { access_token } = row.decrypted_vault as OrganizationAddressVault;
 
-    try {
-      const account = await getInstagramAccount(access_token!);
+      try {
+        const account = await getInstagramAccount(access_token!);
 
-      await client
-        .from("organizations_addresses")
-        .update({
-          extra: await profileExtra(client, row.organization_id, {
-            ...account,
-            user_id: row.address,
-          }),
-        })
-        .eq("organization_id", row.organization_id)
-        .eq("service", "instagram")
-        .eq("address", row.address)
-        .throwOnError();
-    } catch (error) {
-      log.warn("Could not read the Instagram account's profile", {
-        organization_id: row.organization_id,
-        address: row.address,
-        error: error instanceof Error ? error.message : String(error),
-      });
+        await client
+          .from("organizations_addresses")
+          .update({
+            extra: await profileExtra(client, row.organization_id, {
+              ...account,
+              user_id: row.address,
+            }),
+          })
+          .eq("organization_id", row.organization_id)
+          .eq("service", "instagram")
+          .eq("address", row.address)
+          .throwOnError();
+      } catch (error) {
+        log.warn("Could not read the Instagram account's profile", {
+          organization_id: row.organization_id,
+          address: row.address,
+          error: error instanceof Error ? error.message : String(error),
+        });
 
-      const cause = error instanceof HTTPException
-        ? error.cause as { error?: { code?: number } } | undefined
-        : undefined;
+        const cause = error instanceof HTTPException
+          ? error.cause as { error?: { code?: number } } | undefined
+          : undefined;
 
-      if (cause?.error?.code === 190) {
-        await flagExpiredToken(client, row.organization_id, row.address);
+        if (cause?.error?.code === 190) {
+          await flagExpiredToken(client, row.organization_id, row.address);
+        }
+
+        throw error;
       }
-
-      throw error;
-    }
-  }));
+    },
+  );
 
   const failed = results.filter((r) => r.status === "rejected").length;
   return { due: due.length, read: due.length - failed, failed };

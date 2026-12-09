@@ -1,4 +1,5 @@
 import * as log from "../_shared/logger.ts";
+import { ACCOUNTS_AT_ONCE, allSettledLimited } from "../_shared/concurrency.ts";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import {
   canConnect,
@@ -304,39 +305,43 @@ export async function readProfiles(client: Client) {
       Date.now() - readAt >= PROFILE_TTL_MS;
   });
 
-  const results = await Promise.allSettled(due.map(async (row) => {
-    try {
-      const access_token = await ensureFreshToken(client, row);
-      const profile = await getProfile(row.address, access_token);
+  const results = await allSettledLimited(
+    due,
+    ACCOUNTS_AT_ONCE,
+    async (row) => {
+      try {
+        const access_token = await ensureFreshToken(client, row);
+        const profile = await getProfile(row.address, access_token);
 
-      await client
-        .from("organizations_addresses")
-        .update({
-          extra: await profileExtra(
-            client,
-            row.organization_id,
-            row.address,
-            profile,
-          ),
-        })
-        .eq("organization_id", row.organization_id)
-        .eq("service", "tiktok")
-        .eq("address", row.address)
-        .throwOnError();
-    } catch (error) {
-      log.warn("Could not read the TikTok account's profile", {
-        organization_id: row.organization_id,
-        address: row.address,
-        error: error instanceof Error ? error.message : String(error),
-      });
+        await client
+          .from("organizations_addresses")
+          .update({
+            extra: await profileExtra(
+              client,
+              row.organization_id,
+              row.address,
+              profile,
+            ),
+          })
+          .eq("organization_id", row.organization_id)
+          .eq("service", "tiktok")
+          .eq("address", row.address)
+          .throwOnError();
+      } catch (error) {
+        log.warn("Could not read the TikTok account's profile", {
+          organization_id: row.organization_id,
+          address: row.address,
+          error: error instanceof Error ? error.message : String(error),
+        });
 
-      if (isDeadToken(error)) {
-        await flagExpiredToken(client, row.organization_id, row.address);
+        if (isDeadToken(error)) {
+          await flagExpiredToken(client, row.organization_id, row.address);
+        }
+
+        throw error;
       }
-
-      throw error;
-    }
-  }));
+    },
+  );
 
   const failed = results.filter((r) => r.status === "rejected").length;
   return { due: due.length, read: due.length - failed, failed };

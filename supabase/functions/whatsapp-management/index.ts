@@ -3,6 +3,7 @@ import { Hono } from "@hono/hono";
 import { cors } from "jsr:@hono/hono/cors";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import * as log from "../_shared/logger.ts";
+import { inBackground } from "../_shared/background.ts";
 import { apiKeyHash } from "../_shared/crypto.ts";
 import { canConnect } from "../_shared/connections.ts";
 import { Json } from "../_shared/db_types.ts";
@@ -568,13 +569,26 @@ app.post("/whatsapp-management/onboard/events", async (c) => {
 });
 
 // The business profiles due a read (invoked by the daily cron with the
-// service-role key).
+// service-role key). Reading every number takes longer than the cron waits:
+// it answers at once and reads beside it.
 app.post("/whatsapp-management/read-profiles", async (c) => {
   if (!isServiceRole(c.req.header("Authorization"))) {
     throw new HTTPException(401, { message: "Unauthorized" });
   }
 
-  return c.json(await readProfiles(createUnsecureClient()));
+  const work = readProfiles(createUnsecureClient()).then(
+    (summary) => {
+      log.info("Read the WhatsApp business profiles", summary);
+      return summary;
+    },
+    (error) => {
+      log.error("Could not read the WhatsApp business profiles", error);
+      throw error;
+    },
+  );
+
+  if (inBackground(work.catch(() => {}))) return c.body(null, 202);
+  return c.json(await work);
 });
 
 Deno.serve(app.fetch);

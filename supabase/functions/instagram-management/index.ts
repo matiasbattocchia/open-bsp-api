@@ -3,6 +3,7 @@ import { Hono } from "@hono/hono";
 import { cors } from "jsr:@hono/hono/cors";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import * as log from "../_shared/logger.ts";
+import { inBackground } from "../_shared/background.ts";
 import { apiKeyHash } from "../_shared/crypto.ts";
 import { canConnect } from "../_shared/connections.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
@@ -388,17 +389,26 @@ app.post("/instagram-management/onboard", async (c) => {
 });
 
 // Token refresh, then the profiles due a read (invoked by the daily cron with
-// the service-role key).
+// the service-role key). Both take longer than the cron waits: it answers at
+// once and works beside it.
 app.post("/instagram-management/refresh-tokens", async (c) => {
   if (!isServiceRole(c.req.header("Authorization"))) {
     throw new HTTPException(401, { message: "Unauthorized" });
   }
 
   const client = createUnsecureClient();
-  const summary = await refreshTokens(client);
-  const profiles = await readProfiles(client);
+  const work = (async () => {
+    const summary = await refreshTokens(client);
+    const profiles = await readProfiles(client);
+    log.info("Refreshed the Instagram tokens", { ...summary, profiles });
+    return { ...summary, profiles };
+  })().catch((error) => {
+    log.error("Could not refresh the Instagram tokens", error);
+    throw error;
+  });
 
-  return c.json({ ...summary, profiles });
+  if (inBackground(work.catch(() => {}))) return c.body(null, 202);
+  return c.json(await work);
 });
 
 // Meta compliance callbacks (authenticated via signed_request HMAC).
