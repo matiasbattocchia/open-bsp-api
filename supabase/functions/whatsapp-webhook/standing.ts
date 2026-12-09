@@ -655,7 +655,7 @@ export async function recordMarketingPreference(
 
   const { data: recorded } = await client
     .from("contacts_addresses")
-    .select("said:extra->user_preferences->marketing_messages->>timestamp")
+    .select("said:extra->marketing_messages->>timestamp")
     .eq("organization_id", organization_id)
     .eq("organization_address", organization_address)
     .eq("service", "whatsapp")
@@ -680,11 +680,9 @@ export async function recordMarketingPreference(
         phone_number: preference.phone_number,
         bsuid: preference.bsuid,
         address_type: addressType(address),
-        user_preferences: {
-          marketing_messages: {
-            value: preference.value,
-            timestamp: preference.timestamp,
-          },
+        marketing_messages: {
+          value: preference.value,
+          timestamp: preference.timestamp,
         },
       },
     })

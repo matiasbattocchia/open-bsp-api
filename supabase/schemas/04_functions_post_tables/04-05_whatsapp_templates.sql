@@ -106,7 +106,7 @@ begin
       and c.organization_address = new.organization_address
       and c.service = 'whatsapp'
       and c.address = new.conversation_address
-      and c.extra #>> '{user_preferences,marketing_messages,value}' = 'stop'
+      and c.extra #>> '{marketing_messages,value}' = 'stop'
   ) then
     raise exception using
       errcode = 'check_violation',

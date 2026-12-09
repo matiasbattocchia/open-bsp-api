@@ -324,9 +324,7 @@ export type WhatsAppContactAddressExtra = {
   // The contact's latest word on the account's marketing messages (the
   // user_preferences webhook, or a template refused with 131050). A marketing
   // template to one who said stop is refused at insert.
-  user_preferences?: {
-    marketing_messages?: { value: "stop" | "resume"; timestamp: string };
-  };
+  marketing_messages?: { value: "stop" | "resume"; timestamp: string };
 };
 
 // A person's profile as the whatsmeow bridge posts it, whole at each read:

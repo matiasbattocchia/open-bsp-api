@@ -716,13 +716,13 @@ Step 4: Configure the WhatsApp Business Account webhook
    current, which template messages are checked against and rendered from. The
    quality field puts each template's quality score on its copy.
    `user_preferences` records a contact's stop or resume of the account's
-   marketing messages, and a marketing template to one who stopped is refused.
-   The rest keep on the account what Meta last said of it: the number's
-   throughput and its portfolio's messaging limit, its display name's review (an
-   approved name becomes its verified name), its PIN and two-step verification,
-   its alerts and its account's review. What changes, a template's status and
-   quality included, is also written to the organization's logs, under the
-   field's name.
+   marketing messages on its address (`extra.marketing_messages`), and a
+   marketing template to one who stopped is refused. The rest keep on the
+   account what Meta last said of it: the number's throughput and its
+   portfolio's messaging limit, its display name's review (an approved name
+   becomes its verified name), its PIN and two-step verification, its alerts and
+   its account's review. What changes, a template's status and quality included,
+   is also written to the organization's logs, under the field's name.
 
 > Optionally, test the configuration so far. In the `messages` subscription
 > section, click **Test**. You should see the request in Supabase > Project >
