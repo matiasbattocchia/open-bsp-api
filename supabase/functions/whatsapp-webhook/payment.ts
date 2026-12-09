@@ -27,6 +27,18 @@ export type Billing = {
   paid?: number;
 };
 
+/**
+ * Meta's words for a refusal, less the sentence that sends to a link ("Visit
+ * https://… to resolve this issue."): the link is the issue's url, which the
+ * account's card and the email show as a button.
+ */
+export function withoutLinks(text: string): string {
+  return text
+    .split(/(?<=\.)\s+/)
+    .filter((sentence) => !/https?:\/\//.test(sentence))
+    .join(" ");
+}
+
 /** Notes what a status says of its account's billing, if anything. */
 export function noteBilling(
   billing: Map<string, Billing>,
@@ -47,7 +59,8 @@ export function noteBilling(
   if (refusal && !(noted.refused && noted.refused.at > at)) {
     noted.refused = {
       at,
-      detail: refusal.error_data?.details || refusal.message || undefined,
+      detail: withoutLinks(refusal.error_data?.details ?? "") ||
+        refusal.message || undefined,
       url: refusal.href || undefined,
     };
   }

@@ -273,7 +273,7 @@ insert into public.agents (id, name, user_id, organization_id, extra) values
 -- Organization Addresses - WhatsApp Integration (for Mountain Peaks)
 insert into public.organizations_addresses (organization_id, service, address, extra, vault, status) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'whatsapp', '318232498042593',
-   '{"waba_id": "309222208943804", "phone_number": "5492604237115", "flow_type": "existing_phone_number", "verified_name": "Jaspers Market"}',
+   '{"waba_id": "309222208943804", "business_id": "109222208943801", "phone_number": "5492604237115", "flow_type": "existing_phone_number", "verified_name": "Jaspers Market"}',
    '{"access_token": "EAAEKlp6x6a...GZC"}', 'connected'),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'whatsapp', '9876543210',
    '{"waba_id": "309222208943804", "phone_number": "5492604237116", "flow_type": "new_phone_number"}', null, 'disconnected')
@@ -643,6 +643,128 @@ begin
      '{"version": "1", "type": "text", "kind": "text", "text": "Next batch on Friday."}',
      '{}', now() - interval '45 minutes')
   ;
+end $$;
+
+-- ============================================================================
+-- CAMPAIGN (for Mountain Peaks): Jaspers Market's emerald sale, paused by
+-- Meta. Four recipients became messages; Meta refused Camel's for the
+-- WhatsApp Business account's billing (131042, no payment method), so the
+-- account says so (its `payment` issue, as whatsapp-webhook/payment.ts
+-- writes it: Meta's words, its link apart) and the campaign paused, holding Camel to send again once
+-- resumed. Turtle was added while it was paused. Parrot answered, so that
+-- chat shows in the list; the others hold only the campaign's message, and
+-- stay out of it. Recipients are WhatsApp ids, which in Argentina carry the
+-- 9 (the seed's older contacts don't).
+-- ============================================================================
+
+insert into public.whatsapp_templates (organization_id, waba_id, name, language, id, status, category, components) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '309222208943804', 'emerald_sale', 'en', '1290000000000001', 'APPROVED', 'MARKETING',
+   '[{"type": "BODY", "text": "Hi {{name}}! Emeralds are *two for one* this week at Jaspers Market.",
+      "example": {"body_text_named_params": [{"param_name": "name", "example": "Ocelot"}]}},
+     {"type": "FOOTER", "text": "Jaspers Market"}]')
+;
+
+-- Parrot, by the name WhatsApp gave with the answer.
+insert into public.contacts_addresses (organization_id, organization_address, service, address, extra) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '5491133525410', '{"name": "Parrot"}')
+;
+
+do $$
+declare
+  _org uuid := '3a182d8d-d6d8-44bd-b021-029915476b8c';
+  _account text := '318232498042593';
+  _campaign uuid := 'c1a2b3c4-d5e6-4f7a-8b9c-0d1e2f3a4b5c';
+  _goat uuid := (
+    select id from public.agents
+    where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c' and name = 'Goat'
+  );
+  _started timestamptz := now() - interval '40 minutes';
+  _billing text := 'https://business.facebook.com/billing_hub/accounts/details/?business_id=109222208943801&asset_id=309222208943804&wizard_name=ADD_PM&account_type=whatsapp-business-account';
+  _refusal jsonb;
+  _recipient record;
+  _message uuid;
+begin
+  _refusal := jsonb_build_object(
+    'code', 131042,
+    'title', 'Business eligibility payment issue',
+    'message', 'Business eligibility payment issue',
+    'error_data', jsonb_build_object('details', format(
+      'Message failed to send because no payment method is set up for your WhatsApp Business account. Visit %s to resolve this issue.',
+      _billing
+    )),
+    'href', _billing
+  );
+
+  insert into public.campaigns (id, organization_id, organization_address, agent_id, name, content, status, start_at, logs, created_at) values
+    (_campaign, _org, _account, _goat, 'Emerald sale',
+     '{"type": "data", "kind": "template", "data": {"name": "emerald_sale", "language": {"code": "en"}}}',
+     'paused', _started,
+     jsonb_build_array(
+       jsonb_build_object('at', _started, 'event', 'started'),
+       jsonb_build_object('at', _started + interval '2 minutes', 'event', 'paused',
+         'reason', public.campaign_stopping_error(_refusal))
+     ),
+     _started - interval '10 minutes');
+
+  insert into public.recipients (campaign_id, organization_id, address, components)
+  select _campaign, _org, r.address,
+    jsonb_build_array(jsonb_build_object('type', 'body', 'parameters', jsonb_build_array(
+      jsonb_build_object('type', 'text', 'parameter_name', 'name', 'text', r.name))))
+  from (values ('5491133525410', 'Parrot'), ('5491133525411', 'Llama'),
+               ('5491133525412', 'Frog'), ('5491133525413', 'Camel'),
+               ('5491133525414', 'Turtle')) as r(address, name);
+
+  -- Each message as run_campaign makes it and the database fills it in from
+  -- the template, then as the dispatcher and the status webhooks leave it.
+  for _recipient in
+    select r.address, public.fill_whatsapp_template(
+      public.whatsapp_template_of(_org, _account, 'emerald_sale', 'en'),
+      public.campaign_message_content(c, r.components)
+    ) as content
+    from public.campaigns c
+    join public.recipients r on r.campaign_id = c.id
+    where c.id = _campaign and r.address <> '5491133525414'
+  loop
+    insert into public.messages (organization_id, service, organization_address, conversation_address, agent_id, external_id, content, status, timestamp)
+    values (_org, 'whatsapp', _account, _recipient.address, _goat,
+      'wamid.seed.emerald.' || _recipient.address,
+      _recipient.content,
+      case _recipient.address
+        when '5491133525413' then jsonb_build_object(
+          'accepted', _started + interval '1 second',
+          'failed', _started + interval '2 minutes',
+          'errors', jsonb_build_array(_refusal))
+        when '5491133525412' then jsonb_build_object(
+          'accepted', _started + interval '1 second',
+          'sent', _started + interval '3 seconds',
+          'delivered', _started + interval '5 seconds')
+        else jsonb_build_object(
+          'accepted', _started + interval '1 second',
+          'sent', _started + interval '3 seconds',
+          'delivered', _started + interval '5 seconds',
+          'read', _started + interval '4 minutes')
+      end,
+      _started)
+    returning id into _message;
+
+    update public.recipients
+    set status = case when _recipient.address = '5491133525413' then 'held' else 'queued' end,
+      message_id = _message
+    where campaign_id = _campaign and address = _recipient.address;
+  end loop;
+
+  insert into public.messages (organization_id, service, organization_address, conversation_address, sender_address, external_id, content, status, timestamp) values
+    (_org, 'whatsapp', _account, '5491133525410', '5491133525410', 'wamid.seed.emerald.reply',
+     '{"version": "1", "type": "text", "kind": "text", "text": "Two for one? I''ll take **eight**."}',
+     '{}', _started + interval '6 minutes');
+
+  update public.organizations_addresses
+  set issue = jsonb_build_object(
+    'reason', 'payment',
+    'detail', 'Message failed to send because no payment method is set up for your WhatsApp Business account.',
+    'url', _billing
+  )
+  where organization_id = _org and service = 'whatsapp' and address = _account;
 end $$;
 
 -- ============================================================================
