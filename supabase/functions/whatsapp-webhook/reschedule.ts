@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
+import { readIn } from "../_shared/in_list.ts";
 import type {
   Database,
   MessageInsert,
@@ -40,11 +41,15 @@ export async function rescheduleHeldBack(
   const held = statuses.filter(isHeldBack);
   if (held.length === 0) return statuses;
 
-  const { data: rows } = await client
-    .from("messages")
-    .select("organization_id, external_id, status")
-    .in("external_id", held.map((row) => row.external_id!))
-    .throwOnError();
+  const rows = await readIn(
+    held.map((row) => row.external_id!),
+    (part) =>
+      client
+        .from("messages")
+        .select("organization_id, external_id, status")
+        .in("external_id", part)
+        .throwOnError(),
+  );
 
   const rescheduled = new Map(
     rows.map((row) => [

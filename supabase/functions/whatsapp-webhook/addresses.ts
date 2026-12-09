@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../_shared/supabase.ts";
+import { readIn } from "../_shared/in_list.ts";
 
 /** A WhatsApp contact as a payload names them: a phone number when WhatsApp
  * sends one, and a BSUID, which it sends always. */
@@ -39,15 +40,16 @@ export async function addressBook(
   const book = (rows: { address: string }[] | null) =>
     new Set((rows ?? []).map((row) => row.address));
 
-  const known = named.length === 0 ? new Set<string>() : book(
-    (await client
-      .from("contacts_addresses")
-      .select("address")
-      .eq("organization_id", organization_id)
-      .eq("organization_address", organization_address)
-      .eq("service", "whatsapp")
-      .in("address", [...new Set(named)])
-      .throwOnError()).data,
+  const known = book(
+    await readIn([...new Set(named)], (part) =>
+      client
+        .from("contacts_addresses")
+        .select("address")
+        .eq("organization_id", organization_id)
+        .eq("organization_address", organization_address)
+        .eq("service", "whatsapp")
+        .in("address", part)
+        .throwOnError()),
   );
 
   // Numbers that are no address, of contacts whose BSUID is none either: the
@@ -65,23 +67,22 @@ export async function addressBook(
 
   const typed = new Map<string, string>();
 
-  if (unknown.length > 0) {
-    const { data } = await client
+  const typedRows = await readIn(unknown, (part) =>
+    client
       .from("contacts_addresses")
       .select("address, phone_number:extra->>phone_number")
       .eq("organization_id", organization_id)
       .eq("organization_address", organization_address)
       .eq("service", "whatsapp")
-      .in("extra->>phone_number", unknown)
+      .in("extra->>phone_number", part)
       .order("address")
-      .throwOnError();
+      .throwOnError());
 
-    for (
-      const row of (data ?? []) as { address: string; phone_number: string }[]
-    ) {
-      if (!typed.has(row.phone_number)) {
-        typed.set(row.phone_number, row.address);
-      }
+  for (
+    const row of typedRows as { address: string; phone_number: string }[]
+  ) {
+    if (!typed.has(row.phone_number)) {
+      typed.set(row.phone_number, row.address);
     }
   }
 
@@ -97,19 +98,18 @@ export async function addressBook(
 
   const recorded = new Map<string, string>();
 
-  if (alone.length > 0) {
-    const { data } = await client
+  const recordedRows = await readIn(alone, (part) =>
+    client
       .from("contacts_addresses")
       .select("address, bsuid:extra->>bsuid")
       .eq("organization_id", organization_id)
       .eq("organization_address", organization_address)
       .eq("service", "whatsapp")
-      .in("extra->>bsuid", alone)
-      .throwOnError();
+      .in("extra->>bsuid", part)
+      .throwOnError());
 
-    for (const row of (data ?? []) as { address: string; bsuid: string }[]) {
-      recorded.set(row.bsuid, row.address);
-    }
+  for (const row of recordedRows as { address: string; bsuid: string }[]) {
+    recorded.set(row.bsuid, row.address);
   }
 
   return ({ phone, bsuid }) => {
