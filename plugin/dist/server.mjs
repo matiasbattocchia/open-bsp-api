@@ -316,7 +316,7 @@ A WhatsApp template message sent to many: one account, one template, and its rec
 | updated_at | timestamptz | default: now() |
 
 ### recipients
-Who a campaign goes to, written while it is a draft (insert in batches of up to 1,000). A number is filed as WhatsApp names its user (digits; an Argentine mobile with its 9). Values that don't fit the template are refused at insert, naming the recipient. How each message went (sent, delivered, read, failed) is its own \`status\`: \`GET /rest/v1/messages?content->>campaign_id=eq.<id>&select=conversation_address,status\`.
+Who a campaign goes to (insert in batches of up to 1,000): added while it is a draft, running or paused (a running campaign sends them within the minute); changed while still \`pending\`, and removed until its message goes out (\`pending\` or \`held\`: what it held fails). One sent or skipped stays, as do a done or canceled campaign's. A number is filed as WhatsApp names its user (digits; an Argentine mobile with its 9). Values that don't fit the template are refused at insert, naming the recipient. How each message went (sent, delivered, read, failed) is its own \`status\`: \`GET /rest/v1/messages?content->>campaign_id=eq.<id>&select=conversation_address,status\`.
 | Column | Type | Notes |
 |--------|------|-------|
 | campaign_id | uuid | PK, FK \u2192 campaigns.id (deleted with it) |

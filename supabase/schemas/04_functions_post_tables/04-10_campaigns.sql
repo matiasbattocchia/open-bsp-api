@@ -397,12 +397,16 @@ when (
 )
 execute function public.campaign_message_failed();
 
--- A recipient is written while its campaign is a draft, by members: its
--- organization is the campaign's, its address filed as WhatsApp names its
--- user (recipient_address), and its components must fit the template, when
--- the account's copy of its templates holds it (run_campaign checks again,
--- and skips one that no longer fits). Its status, reason and message are the
--- campaign's to write.
+-- A recipient is written by members while its campaign is a draft, running
+-- or paused: added (a running campaign sends it within the minute), and
+-- changed or removed until its message goes out — changed while it has none
+-- (pending), removed while pending or held (recipient_removed fails what it
+-- held). One sent or skipped stays, the record of what happened, as does a
+-- campaign done or canceled. Its organization is the campaign's, its address
+-- filed as WhatsApp names its user (recipient_address), and its components
+-- must fit the template, when the account's copy of its templates holds it
+-- (run_campaign checks again, and skips one that no longer fits). Its
+-- status, reason and message are the campaign's to write.
 create function public.guard_recipient() returns trigger
 language plpgsql
 set search_path = ''
@@ -420,9 +424,20 @@ begin
     return coalesce(new, old);
   end if;
 
-  select c.* into _campaign
-  from public.campaigns c
-  where c.id = coalesce(new.campaign_id, old.campaign_id);
+  -- An addition waits for a minute of the campaign underway (run_campaign
+  -- holds the row) and reads what it left: it never lands, pending, in a
+  -- campaign that just turned done. A change or a removal holds its
+  -- recipient's row instead, which run_campaign waits for.
+  if tg_op = 'INSERT' then
+    select c.* into _campaign
+    from public.campaigns c
+    where c.id = new.campaign_id
+    for share;
+  else
+    select c.* into _campaign
+    from public.campaigns c
+    where c.id = old.campaign_id;
+  end if;
 
   if not found then
     raise exception using
@@ -430,17 +445,44 @@ begin
       message = format('Campaign %s does not exist', coalesce(new.campaign_id, old.campaign_id));
   end if;
 
-  if _campaign.status <> 'draft' then
+  if _campaign.status not in ('draft', 'running', 'paused') then
     raise exception using
       errcode = 'check_violation',
       message = format(
-        'The campaign is %s: its recipients are set while it is a draft',
+        'The campaign is %s: its recipients are written while it is a draft, running or paused',
         _campaign.status
-      );
+      ),
+      hint = 'Make a new campaign for them.';
   end if;
 
   if tg_op = 'DELETE' then
+    if old.status not in ('pending', 'held') then
+      raise exception using
+        errcode = 'check_violation',
+        message = format(
+          '%s is %s: a recipient can be removed only until its message goes out',
+          old.address,
+          old.status
+        );
+    end if;
+
     return old;
+  end if;
+
+  if tg_op = 'UPDATE' and old.status <> 'pending' then
+    raise exception using
+      errcode = 'check_violation',
+      message = format(
+        '%s is %s: a recipient can be changed only until its message is made',
+        old.address,
+        old.status
+      );
+  end if;
+
+  if tg_op = 'UPDATE' and new.campaign_id <> old.campaign_id then
+    raise exception using
+      errcode = 'check_violation',
+      message = 'A recipient stays in its campaign';
   end if;
 
   new.organization_id := _campaign.organization_id;
@@ -493,6 +535,35 @@ before insert or update or delete
 on public.recipients
 for each row
 execute function public.guard_recipient();
+
+-- A recipient removed while held: the message it held fails, saying so
+-- (campaign_message_failed finds no recipient for it, and lets it be).
+create function public.recipient_removed() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.messages m
+  set status = jsonb_build_object(
+    'pending', null,
+    'failed', now(),
+    'errors', jsonb_build_array('Removed from the campaign')
+  )
+  where m.id = old.message_id
+    and m.status->>'pending' is not null
+    and m.status->>'failed' is null;
+
+  return null;
+end;
+$$;
+
+create trigger recipient_removed
+after delete
+on public.recipients
+for each row
+when (old.status = 'held' and old.message_id is not null)
+execute function public.recipient_removed();
 
 -- One minute of a running campaign (see run_campaigns):
 --   1. The account must be connected and able to send, the template approved
@@ -832,4 +903,5 @@ revoke execute on function public.run_campaigns() from public, anon, authenticat
 revoke execute on function public.run_campaign(public.campaigns) from public, anon, authenticated;
 revoke execute on function public.campaign_status_changed() from public, anon, authenticated;
 revoke execute on function public.campaign_message_failed() from public, anon, authenticated;
+revoke execute on function public.recipient_removed() from public, anon, authenticated;
 revoke execute on function public.messaging_room(uuid, text) from public, anon, authenticated;
