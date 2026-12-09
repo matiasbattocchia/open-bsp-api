@@ -116,6 +116,58 @@ const byMessageKey = byKey<MessageInsert>((m) =>
   }|${m.external_id ?? ""}`
 );
 
+/**
+ * Two merge patches as one, the later over the earlier: an object merges key
+ * by key, anything else (a null that removes, an array) replaces. Writing the
+ * result once does what writing the two in turn would.
+ */
+function composePatches(earlier: unknown, later: unknown): unknown {
+  const isObject = (v: unknown): v is Record<string, unknown> =>
+    typeof v === "object" && v !== null && !Array.isArray(v);
+
+  if (!isObject(earlier) || !isObject(later)) {
+    return later === undefined ? earlier : later;
+  }
+
+  const out: Record<string, unknown> = { ...earlier };
+  for (const [key, value] of Object.entries(later)) {
+    out[key] = key in out ? composePatches(out[key], value) : value;
+  }
+  return out;
+}
+
+/**
+ * The rows for one message, as one. A webhook can name a message twice (a
+ * history import repeats some), and ON CONFLICT cannot touch a row twice in
+ * one statement. They merge as the database merges a row written again:
+ * content and status merge-patched, any other field the later row's.
+ */
+function mergeRepeats(rows: MessageInsert[]): MessageInsert[] {
+  const at = new Map<string, number>();
+  const out: MessageInsert[] = [];
+
+  for (const row of rows) {
+    const key = row.external_id && `${row.organization_id}|${row.external_id}`;
+    const i = key ? at.get(key) : undefined;
+
+    if (i === undefined) {
+      if (key) at.set(key, out.length);
+      out.push(row);
+      continue;
+    }
+
+    const earlier = out[i];
+    out[i] = {
+      ...earlier,
+      ...row,
+      content: composePatches(earlier.content, row.content),
+      status: composePatches(earlier.status, row.status),
+    } as MessageInsert;
+  }
+
+  return out;
+}
+
 Deno.serve(async (request) => {
   switch (request.method) {
     case "GET":
@@ -1472,13 +1524,14 @@ async function processMessage(request: Request): Promise<Response> {
   // the same WAMID). We upsert statuses and messages in two separate statements
   // rather than deduping: Postgres' ON CONFLICT cannot affect the same row twice
   // in one statement, and a last-wins dedup would drop the complementary half
-  // (content vs status) that the merge trigger is meant to combine.
+  // (content vs status) that the merge trigger is meant to combine. Within
+  // each, a message named twice is one row (mergeRepeats).
   const upsertBatch = async (label: string, rows: MessageInsert[]) => {
     if (rows.length === 0) return;
 
     const { error } = await client
       .from("messages")
-      .upsert(rows.toSorted(byMessageKey), {
+      .upsert(mergeRepeats(rows).toSorted(byMessageKey), {
         onConflict: "organization_id,external_id",
       });
 
