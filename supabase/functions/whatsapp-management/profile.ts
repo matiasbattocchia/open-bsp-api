@@ -91,8 +91,9 @@ export async function readBusinessProfile(
 /**
  * Reads again the business profile of every connected number last read over a
  * day ago, so the app shows the account as WhatsApp does: Meta has no webhook
- * for a profile edited in WhatsApp Manager. Run by the daily cron. A failure
- * waits for the next run.
+ * for a profile edited in WhatsApp Manager. Run by the daily cron. A number
+ * Meta answers doesn't exist is disconnected, as a send finds it; any other
+ * failure waits for the next run.
  */
 export async function readProfiles(client: Client) {
   const { data: rows } = await client
@@ -138,6 +139,27 @@ export async function readProfiles(client: Client) {
           address: row.address,
           error: error instanceof Error ? error.message : String(error),
         });
+
+        // 100/33: the number doesn't exist (deleted, or its token lost it).
+        // whatsapp-dispatcher reads a send's 100/33 alike: the account is
+        // disconnected, which gives its place under the cap back, and shows
+        // why until it is connected again.
+        const cause = error instanceof Error
+          ? error.cause as
+            | { error?: { code?: number; error_subcode?: number } }
+            | undefined
+          : undefined;
+
+        if (cause?.error?.code === 100 && cause.error.error_subcode === 33) {
+          await client
+            .from("organizations_addresses")
+            .update({ status: "disconnected", issue: { reason: "deleted" } })
+            .eq("organization_id", row.organization_id)
+            .eq("service", "whatsapp")
+            .eq("address", row.address)
+            .eq("status", "connected")
+            .throwOnError();
+        }
 
         throw error;
       }
