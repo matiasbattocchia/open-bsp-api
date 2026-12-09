@@ -108,3 +108,9 @@ create index contacts_addresses_phone_number_idx
 on public.contacts_addresses
 using btree ((extra->>'phone_number'))
 where service = 'whatsapp';
+
+-- What changed since a time: a client syncing contacts asks for the rows
+-- updated since its last read, oldest first.
+create index contacts_addresses_updated_at_idx
+on public.contacts_addresses
+using btree (updated_at);
