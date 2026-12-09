@@ -4,18 +4,19 @@
 
 Core billing
 
-- [ ] Renewal cron job — at period end, call change_plan to re-grant balance
-      products, rotate current_period_start/end
+- [ ] Monthly re-grant of balance products — usage caps reset each calendar
+      month (billing.remaining), but credits are granted only when the
+      subscription starts (initialize_subscription)
 - [ ] WhatsApp template billing — record template send costs in the ledger
       (costs table is ready, just needs the ledger insert in the dispatcher)
-- [ ] Plan downgrade scheduling — store pending plan change, apply at period end
+- [x] Plan downgrade scheduling — store pending plan change, apply at period end
       instead of immediately
 
 Monetization
 
 - [ ] Invoice generation — aggregate usage + overages from plans_products,
       create invoice + items
-- [ ] Payment integration — Stripe checkout for paid plans, webhooks for payment
+- [ ] Payment integration — Paddle checkout for paid plans, webhooks for payment
       success/failure/refunds
 
 ## Slack integration (internal comms)
@@ -35,7 +36,7 @@ Monetization
       without refresh (needs the table in the realtime publication and possibly
       `webhook_table`)
 
-- [ ] Review webhooks — allow more than one table per webhook
+- [x] Review webhooks — allow more than one table per webhook
 
 - [ ] Review re-syncs — e.g. re-sync since the last message; does a media
       message re-sync overwrite the internal file uri (internal://media/…),
@@ -45,11 +46,8 @@ Monetization
 
 ## General
 
-- [ ] Webhook delivery retries — pg_net makes one attempt per event (no retry,
-      backoff, or dead-letter). Add retry with backoff + a dead-letter view.
-      Options: a pg_cron sweep re-firing net.\_http_response failures, or move
-      delivery to a queue table (pgmq) with attempt-count + backoff. Enqueue is
-      already durable/transactional; only redelivery is missing.
+- [x] Webhook delivery retries — a queue (webhook_deliveries) with attempts,
+      backoff and paused webhooks
 
 - [ ] Batched/async mass deletions — org delete cascades to 15 tables, account
       delete cascades conversations+messages, and the Meta data-deletion
@@ -63,10 +61,12 @@ Monetization
       belongs to the readers: UI member lists, and anything that ever counts
       seats.
 
-- [ ] API-key-created `local` conversations are invisible orphans — the insert
-      policy admits `anon`, but the participant trigger needs `auth.uid()`, so
+- [ ] API-key-created `local` groups and channels are invisible orphans — a
+      direct conversation takes its participants from its address, but a group
+      or channel starts with its creator, `auth.uid()`, which an API key lacks:
       the row lands with no participants and no one can ever see it. Either drop
-      `anon` from the policy or give the keyless path a `channel`.
+      `anon` from the policy for those types or give the keyless path a
+      `channel`.
 
 - [ ] Uniform connection ownership — whatsapp/instagram already resolve the
       newest connected row, so reconnecting from another org steals the
@@ -77,9 +77,9 @@ Monetization
 
 - [ ] Data export / DB dump
 
-- [ ] Encrypt API keys
+- [x] Encrypt API keys — stored as their sha256 only (key_hash)
 
-- [ ] Improved error handling
+- [x] Improved error handling
       https://modelcontextprotocol.io/specification/2025-03-26/server/tools#error-handling
 
 - [x] Timestamp precision (JS milliseconds vs PostgreSQL microseconds)
