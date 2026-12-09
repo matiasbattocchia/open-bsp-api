@@ -173,10 +173,8 @@ function cause(row: AddressRow, issue: OrganizationAddressIssue) {
       ];
     case "payment":
       return [
-        `Meta refused a template from it for the WhatsApp Business account's billing${
-          issue.detail ? `: "${issue.detail}"` : "."
-        }`,
-        "Replies within a contact's 24-hour window still go out; templates fail until it's sorted out in Meta. A campaign pauses instead, and sends what it held once resumed.",
+        "Meta refuses its templates over the WhatsApp Business account's billing.",
+        "Replies within a contact's 24-hour window still go out; templates fail until it's sorted out in Meta.",
       ];
     case "moved":
       return [
