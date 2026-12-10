@@ -1,3 +1,26 @@
+-- The stored files a jsonb value holds, by their names in the media bucket
+-- (organizations/<org>/attachments/<file>): every internal://media/ link in
+-- it, wherever it sits. A file part, an artifact, a v0 message's media, a post's
+-- data, a tool call's arguments written as a string or a link in a text: read
+-- as text, all of them are the same link, ended by the quote that closes its
+-- string, the backslash before that quote inside a string, or a space. A link
+-- closing a sentence leaves its punctuation: no file name ends in one.
+-- Immutable, for the index on messages (messages_media_files_idx).
+create function public.media_files(value jsonb) returns text[]
+language sql
+immutable
+parallel safe
+set search_path to ''
+as $$
+  select coalesce(
+    array_agg(distinct regexp_replace(m[1], '[.,;:!?)]+$', '')),
+    '{}'
+  )
+  from regexp_matches(
+    value::text, 'internal://media/([^"\\[:space:]]+)', 'g'
+  ) m;
+$$;
+
 -- A message's stored files are its organization's: the functions that send,
 -- describe or publish a file read it by its uri with a client RLS does not
 -- bind, so a uri into another organization's folder is refused here. Links

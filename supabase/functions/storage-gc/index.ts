@@ -14,15 +14,15 @@ import { readIn } from "../_shared/in_list.ts";
  *   folders and drains those whose organization is marked deleted (reap_data
  *   removes its rows) or gone. Reconciling against `organizations` also cleans
  *   up anything orphaned by other means.
- * - The files of the messages reap_data deleted for retention, queued in
- *   `storage_deletions`. Files are named by their content, so another message,
- *   or an account's or a contact's picture, may hold the same one:
- *   take_storage_deletions hands over only those nothing references.
+ * - A live organization's files nothing holds any more: no message, wherever
+ *   in its content, and no account's or contact's picture. Retention, a
+ *   deleted conversation or an erased account leave them behind; files are
+ *   named by their content, so one goes only when its last holder does.
+ *   unreferenced_media hands them over, a day after they were stored.
  *
  * Bounded + restartable: at most MAX_DELETES_PER_RUN objects are removed per
- * invocation. Because it deletes what it lists (no offset), and forgets a
- * queued file once removed, the next run simply resumes where this one
- * stopped.
+ * invocation. Because it deletes what it lists (no offset), the next run
+ * simply resumes where this one stopped.
  */
 
 const BUCKET = "media";
@@ -112,18 +112,20 @@ async function drainPrefix(
 }
 
 /**
- * Removes the queued files nothing references (take_storage_deletions),
- * depleting `budget`, and forgets each once removed.
+ * Removes the files of live organizations nothing holds (unreferenced_media),
+ * depleting `budget`. A removed file is gone from storage.objects, so asking
+ * again returns the next ones.
  */
-async function drainQueue(
+async function drainUnreferenced(
   client: SupabaseClient,
   budget: Budget,
 ): Promise<number> {
   let removed = 0;
 
   while (budget.left > 0) {
+    const n = Math.min(LIST_LIMIT, budget.left);
     const { data: names } = await client
-      .rpc("take_storage_deletions", { n: Math.min(LIST_LIMIT, budget.left) })
+      .rpc("unreferenced_media", { n })
       .throwOnError();
 
     if (!names || names.length === 0) break;
@@ -131,15 +133,10 @@ async function drainQueue(
     const { error } = await client.storage.from(BUCKET).remove(names);
     if (error) throw error;
 
-    await readIn(
-      names,
-      (part) =>
-        client.from("storage_deletions").delete().in("name", part)
-          .throwOnError(),
-    );
-
     removed += names.length;
     budget.left -= names.length;
+
+    if (names.length < n) break;
   }
 
   return removed;
@@ -179,15 +176,15 @@ Deno.serve(async (req) => {
     drained++;
   }
 
-  // 4. The files of the messages retention deleted, with what budget is left.
-  const expired = await drainQueue(client, budget);
+  // 4. The files nothing holds any more, with what budget is left.
+  const unreferenced = await drainUnreferenced(client, budget);
 
   const done = budget.left > 0; // budget left ⇒ all of it done
   log.info("storage-gc sweep", {
     orphans: orphans.length,
     drained,
     removed,
-    expired,
+    unreferenced,
     done,
   });
 
@@ -195,7 +192,7 @@ Deno.serve(async (req) => {
     orphans: orphans.length,
     drained,
     removed,
-    expired,
+    unreferenced,
     done,
   });
 });

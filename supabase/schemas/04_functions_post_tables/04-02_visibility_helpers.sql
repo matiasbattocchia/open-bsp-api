@@ -158,11 +158,11 @@ as $$
 $$;
 
 -- Whether the caller may download a media object (storage path
--- organizations/<org>/attachments/<file>). Rule: an object nobody references
+-- organizations/<org>/attachments/<file>). Rule: an object no message holds
 -- stays org-scoped (covers freshly uploaded files whose message doesn't
--- exist yet, and v0-content legacy media, which only v1 file parts can
--- reference here); a referenced object requires at least one referencing
--- message whose conversation the caller can see. SECURITY DEFINER on
+-- exist yet, and account and contact pictures); a held object requires at
+-- least one message holding it, anywhere in its content (media_files), whose
+-- conversation the caller can see. SECURITY DEFINER on
 -- purpose: with invoker rights the invisible referencing messages would be
 -- hidden by RLS and the check could not distinguish "unreferenced" from
 -- "referenced but private".
@@ -175,15 +175,7 @@ as $$
   with refs as (
     select m.conversation_id, m.organization_id, m.service, m.organization_address
     from public.messages m
-    where m.content->'file'->>'uri' = 'internal://media/' || object_name
-    union all
-    -- A file of a bundle (`parts`).
-    select m.conversation_id, m.organization_id, m.service, m.organization_address
-    from public.messages m
-    where m.content->>'type' = 'parts'
-      and m.content->'parts' @> jsonb_build_array(jsonb_build_object(
-        'file', jsonb_build_object('uri', 'internal://media/' || object_name)
-      ))
+    where public.media_files(m.content) @> array[object_name]
   )
   select
     not exists (select 1 from refs)

@@ -140,20 +140,12 @@ on public.messages
 using btree (organization_id, sender_address, timestamp desc)
 where content->>'kind' = 'comment';
 
--- Media-object → referencing-message lookup (is_media_visible, used by the
--- storage.objects download policy). v1 file parts only: v0 legacy media is
--- not matched, so it stays org-scoped like any unreferenced object.
-create index messages_file_uri_idx
+-- The messages that hold a stored file, by the file's name: the download
+-- policy (is_media_visible) and storage-gc (unreferenced_media) ask
+-- `public.media_files(content) @> array[<name>]`.
+create index messages_media_files_idx
 on public.messages
-using btree ((content->'file'->>'uri'))
-where content->'file'->>'uri' is not null;
-
--- The same lookup for the files of a bundle (`parts`: several attachments in
--- one message, as Instagram delivers them).
-create index messages_parts_files_idx
-on public.messages
-using gin ((content->'parts') jsonb_path_ops)
-where content->>'type' = 'parts';
+using gin (public.media_files(content));
 
 -- An organization's rows by the link they carry: a shared post is matched to
 -- the account's own post by its permalink (instagram-webhook linkShares).

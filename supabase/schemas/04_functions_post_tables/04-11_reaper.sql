@@ -16,9 +16,9 @@
 -- vault. The organization row stays with its billing records: invoices,
 -- payments, the ledger, the subscription. storage-gc drains its folder.
 --
--- The files of a live organization's deleted messages go to
--- storage_deletions, for storage-gc. Deleting fires no webhook: those are for
--- inserts and updates.
+-- The files of a live organization's deleted messages are storage-gc's too,
+-- once nothing holds them (unreferenced_media). Deleting fires no webhook:
+-- those are for inserts and updates.
 create function public.reap_data(budget integer default 2000) returns integer
 language plpgsql
 security definer
@@ -71,26 +71,7 @@ begin
       delete from public.messages m
       using batch b
       where m.id = b.id
-      returning m.conversation_id, m.content
-    ), files as (
-      insert into public.storage_deletions (name)
-      select distinct substr(f.uri, length('internal://media/') + 1)
-      from gone g
-      cross join lateral (
-        select g.content -> 'file' ->> 'uri'
-        union all
-        select p -> 'file' ->> 'uri'
-        from jsonb_array_elements(
-          case
-            when jsonb_typeof(g.content -> 'parts') = 'array'
-            then g.content -> 'parts'
-            else '[]'::jsonb
-          end
-        ) p
-      ) f(uri)
-      where _org.deleted_at is null
-        and f.uri like 'internal://media/%'
-      on conflict do nothing
+      returning m.conversation_id
     )
     select count(*), array_agg(distinct g.conversation_id)
     into _n, _conversations
@@ -196,71 +177,46 @@ begin
 end;
 $$;
 
--- The queued files (storage_deletions) nothing references any more, at most
--- `n`, oldest first, for storage-gc to remove from the media bucket and then
--- forget. A queued file referenced again, by a message holding the same file
--- or by an account's or a contact's picture, is forgotten here and stays.
-create function public.take_storage_deletions(n integer) returns setof text
-language plpgsql
+-- The files of live organizations that nothing holds, at most `n`, oldest
+-- first, for storage-gc to remove from the media bucket: attachments stored
+-- more than a day ago that no message holds, anywhere in its content
+-- (media_files), and that are no account's or contact's picture. The day is
+-- for a file uploaded before the message that sends it. Files are named by
+-- their content, so a file goes only when its last holder does. A deleted
+-- organization's folder goes whole (storage-gc), and files outside
+-- attachments/ are left alone.
+create function public.unreferenced_media(n integer) returns setof text
+language sql
+stable
 security definer
 set search_path to ''
 as $$
-begin
-  return query
-  with queued as (
-    select
-      d.name,
-      'internal://media/' || d.name as uri,
-      case
-        when split_part(d.name, '/', 2) ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-        then split_part(d.name, '/', 2)::uuid
-      end as org
-    from public.storage_deletions d
-    order by d.created_at, d.name
-    limit n
-  ), pictures as (
-    select p.uri
+  with pictures as (
+    select unnest(public.media_files(a.extra)) as name
     from public.organizations_addresses a
-    cross join lateral (
-      values (a.extra ->> 'picture'), (a.extra -> 'profile' ->> 'picture')
-    ) p(uri)
-    where a.organization_id in (select q.org from queued q)
-      and p.uri is not null
     union
-    select p.uri
+    select unnest(public.media_files(c.extra))
     from public.contacts_addresses c
-    cross join lateral (
-      values (c.extra ->> 'picture'), (c.extra -> 'profile' ->> 'picture')
-    ) p(uri)
-    where c.organization_id in (select q.org from queued q)
-      and p.uri is not null
-  ), referenced as (
-    select q.name
-    from queued q
-    where q.uri in (select p.uri from pictures p)
-      or exists (
-        select 1 from public.messages m
-        where m.content -> 'file' ->> 'uri' = q.uri
-      )
-      or exists (
-        select 1 from public.messages m
-        where m.content ->> 'type' = 'parts'
-          and m.content -> 'parts' @> jsonb_build_array(jsonb_build_object(
-            'file', jsonb_build_object('uri', q.uri)
-          ))
-      )
-  ), forgotten as (
-    delete from public.storage_deletions d
-    using referenced r
-    where d.name = r.name
+    where c.extra::text like '%internal://media/%'
   )
-  select q.name
-  from queued q
-  where q.name not in (select r.name from referenced r);
-end;
+  select o.name
+  from storage.objects o
+  join public.organizations g
+    on g.id::text = split_part(o.name, '/', 2)
+    and g.deleted_at is null
+  where o.bucket_id = 'media'
+    and o.name like 'organizations/%/attachments/%'
+    and o.created_at < now() - interval '1 day'
+    and o.name not in (select p.name from pictures p)
+    and not exists (
+      select 1 from public.messages m
+      where public.media_files(m.content) @> array[o.name]
+    )
+  order by o.created_at, o.name
+  limit n;
 $$;
 
--- The cron runs reap_data, and storage-gc takes the queue with the service
--- role. A function is born executable by every API role.
+-- The cron runs reap_data, and storage-gc asks for unreferenced_media with the
+-- service role. A function is born executable by every API role.
 revoke execute on function public.reap_data(integer) from public, anon, authenticated;
-revoke execute on function public.take_storage_deletions(integer) from public, anon, authenticated;
+revoke execute on function public.unreferenced_media(integer) from public, anon, authenticated;

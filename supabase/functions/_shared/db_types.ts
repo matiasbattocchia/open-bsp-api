@@ -1573,22 +1573,6 @@ export type Database = {
           },
         ]
       }
-      storage_deletions: {
-        Row: {
-          created_at: string
-          name: string
-        }
-        ComputedFields: never
-        Insert: {
-          created_at?: string
-          name: string
-        }
-        Update: {
-          created_at?: string
-          name?: string
-        }
-        Relationships: []
-      }
       webhook_deliveries: {
         Row: {
           action: Database["public"]["Enums"]["webhook_operation"]
@@ -1923,6 +1907,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      media_files: { Args: { value: Json }; Returns: string[] }
       merge_update_jsonb: {
         Args: { object: Json; path: string[]; target: Json }
         Returns: Json
@@ -1973,7 +1958,6 @@ export type Database = {
         }
         Returns: boolean
       }
-      take_storage_deletions: { Args: { n: number }; Returns: string[] }
       template_text_problem: {
         Args: { _part: string; _template: string; _text: string; _values: Json }
         Returns: string[]
@@ -1992,6 +1976,7 @@ export type Database = {
         Returns: undefined
       }
       tool_label_key: { Args: { label: string }; Returns: string }
+      unreferenced_media: { Args: { n: number }; Returns: string[] }
       vault_markers: { Args: { held: Json }; Returns: Json }
       whatsapp_number: { Args: { typed: string }; Returns: string }
       whatsapp_template_of: {
