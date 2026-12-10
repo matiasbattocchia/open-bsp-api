@@ -152,12 +152,14 @@ async function handle(req: Request): Promise<Response> {
     if (!organization_address) return null;
 
     // Several organizations may have had the number: the one that has it
-    // connected, else the one that had it last.
+    // connected, else the one that had it last. One that deleted it has it no
+    // more.
     const { data } = await client
       .from("organizations_addresses")
       .select("organization_id, status")
       .eq("service", service)
       .eq("address", organization_address)
+      .is("deleted_at", null)
       .order("updated_at", { ascending: false })
       .throwOnError();
 

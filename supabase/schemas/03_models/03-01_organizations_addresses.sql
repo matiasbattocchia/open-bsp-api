@@ -42,6 +42,11 @@ create table public.organizations_addresses (
   -- has passed is over: it warns of nothing, and stays until the account
   -- reconnects or a new issue replaces it.
   issue jsonb,
+  -- When it was deleted (mark_deleted): hidden, disconnected and without
+  -- credentials from then on, while reap_data removes its history. The row
+  -- stays, like its organization's when that is deleted; reconnecting the
+  -- account once its history is gone starts it afresh (revive_deleted).
+  deleted_at timestamp with time zone,
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null
 );
@@ -112,6 +117,20 @@ on public.organizations_addresses
 for each row
 when (old.vault_id is not null)
 execute function public.store_vault();
+
+create trigger mark_deleted
+before delete
+on public.organizations_addresses
+for each row
+execute function public.before_delete_on_organizations_addresses();
+
+-- `a_` so it runs before set_extra, which merges what it clears.
+create trigger a_revive_deleted
+before update
+on public.organizations_addresses
+for each row
+when (old.deleted_at is not null and new.status = 'connected')
+execute function public.revive_deleted_account();
 
 -- `a_` so it runs first: the triggers after it see the account as it stays.
 create trigger a_keep_deleted_disconnected

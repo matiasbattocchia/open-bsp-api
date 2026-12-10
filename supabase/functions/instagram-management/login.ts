@@ -772,20 +772,81 @@ export async function disconnect(
 }
 
 /**
- * Deletes the stored data for an Instagram account (data deletion request).
- * The IG-scoped `user_id` from the signed request is the value we store as the
- * organizations_addresses `address`.
+ * Deletes an Instagram account in every organization that has it, its history
+ * with it, for its owner's data deletion request; the IG-scoped `user_id` from
+ * the signed request is the account's address. Each account is marked at once
+ * and its history goes in the background (reap_data). Returns the request's
+ * confirmation code, kept in the accounts: a request repeated while one is
+ * under way gets the code of the first.
  */
 export async function deleteInstagramData(
   client: Client,
   ig_user_id: string,
-): Promise<void> {
+): Promise<string> {
+  const { data: accounts } = await client
+    .from("organizations_addresses")
+    .select("deleted_at, extra")
+    .eq("address", ig_user_id)
+    .eq("service", "instagram")
+    .throwOnError();
+
+  const held = accounts
+    .map((account) =>
+      (account.extra as InstagramOrganizationAddressExtra | null)
+        ?.deletion_code
+    )
+    .find((code) => code);
+  const code = held ?? crypto.randomUUID();
+
+  await client
+    .from("organizations_addresses")
+    .update({ extra: { deletion_code: code } })
+    .eq("address", ig_user_id)
+    .eq("service", "instagram")
+    .throwOnError();
+
   await client
     .from("organizations_addresses")
     .delete()
     .eq("address", ig_user_id)
     .eq("service", "instagram")
     .throwOnError();
+
+  return code;
+}
+
+/**
+ * Where the data deletion request with this confirmation code stands:
+ * `deleting` while an account it deleted still holds history, `deleted` once
+ * none does, `unknown` when no account holds the code, which is also what a
+ * request for an account never connected, or connected again since, comes to.
+ */
+export async function instagramDeletionStatus(
+  client: Client,
+  code: string,
+): Promise<"deleting" | "deleted" | "unknown"> {
+  const { data: accounts } = await client
+    .from("organizations_addresses")
+    .select("organization_id, address")
+    .eq("service", "instagram")
+    .eq("extra->>deletion_code", code)
+    .not("deleted_at", "is", null)
+    .throwOnError();
+
+  if (!accounts.length) return "unknown";
+
+  for (const account of accounts) {
+    const { data: pending } = await client
+      .rpc("account_has_data", {
+        organization_id: account.organization_id,
+        service: "instagram",
+        address: account.address,
+      })
+      .throwOnError();
+    if (pending) return "deleting";
+  }
+
+  return "deleted";
 }
 
 type SignedRequest = {

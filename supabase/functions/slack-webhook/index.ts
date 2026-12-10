@@ -87,12 +87,13 @@ Deno.serve(async (req) => {
   const client = createUnsecureClient();
 
   // Resolve the tenant before acking — an unknown workspace is a hard 404
-  // (stops Slack retrying a workspace we don't serve).
+  // (stops Slack retrying a workspace we don't serve), and so is a deleted one.
   const { data: anchor } = await client
     .from("organizations_addresses")
     .select("organization_id, extra")
     .eq("service", "slack")
     .eq("address", envelope.team_id ?? "")
+    .is("deleted_at", null)
     .maybeSingle()
     .throwOnError();
 

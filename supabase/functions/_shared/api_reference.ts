@@ -192,9 +192,12 @@ To answer a comment in public, insert a message with \`{"type": "data", "kind": 
 | vault | jsonb | the account's credentials held, as \`true\` per key: access_token, refresh_token |
 | decrypted_vault | jsonb | their values, for owners (null on a member's personal account), when selected: \`select=*,decrypted_vault\` |
 | status | text | connected, disconnected |
+| deleted_at | timestamptz | set by a delete: the account is no longer listed, and its history goes in the background |
 | issue | jsonb | what the service broke ({reason, until?, detail?, url?}), null while it works. \`payment\` (WhatsApp): Meta refuses its templates for the account's billing (no payment method, unsettled payments, its currency not set), \`detail\` Meta's words and \`url\` where to fix it; replies within a contact's 24-hour window still go, and the next charged message that goes through clears it |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
+
+Admins delete a disconnected account (not the \`local\` one): \`DELETE /rest/v1/organizations_addresses?service=eq.<service>&address=eq.<address>\`. Its credentials go at once and it is no longer listed; its conversations, messages, address book, logs, campaigns and metrics go in the background, usually within minutes, and its files once nothing holds them. Connecting it again before that is refused with a 409.
 
 ### whatsapp_templates
 Read only: the templates of each WhatsApp account's WhatsApp Business Account, kept from Meta (its webhooks, every change through whatsapp-management, a sweep every 6 hours). A template message is checked against and rendered from them. An account's: \`GET /rest/v1/whatsapp_templates?waba_id=eq.<waba_id>&select=name,language,status,category,components\`, its waba_id in the \`extra\` of its organizations_addresses row.

@@ -18,6 +18,7 @@ import {
   buildAuthorizeUrl,
   deleteInstagramData,
   disconnect,
+  instagramDeletionStatus,
   type InstagramLoginPayload,
   parseSignedRequest,
   performInstagramLogin,
@@ -463,10 +464,9 @@ app.post("/instagram-management/data-deletion", async (c) => {
   log.info("Instagram data deletion request", { user_id: payload.user_id });
 
   const client = createUnsecureClient();
-  await deleteInstagramData(client, payload.user_id);
+  const confirmation_code = await deleteInstagramData(client, payload.user_id);
 
   // Meta requires a JSON response with a status URL and a confirmation code.
-  const confirmation_code = crypto.randomUUID();
   const origin = new URL(c.req.url).origin;
   const url =
     `${origin}/instagram-management/data-deletion/status?code=${confirmation_code}`;
@@ -474,12 +474,25 @@ app.post("/instagram-management/data-deletion", async (c) => {
   return c.json({ url, confirmation_code });
 });
 
-app.get("/instagram-management/data-deletion/status", (c) => {
+const DELETION_STATUS_TEXT = {
+  deleting: "The account is deleted, and its history is being deleted.",
+  deleted: "The account and its history are deleted.",
+  unknown: "No data is held for this request.",
+};
+
+app.get("/instagram-management/data-deletion/status", async (c) => {
   const code = c.req.query("code");
 
+  if (!code) {
+    throw new HTTPException(400, { message: "Missing 'code'" });
+  }
+
+  const status = await instagramDeletionStatus(createUnsecureClient(), code);
+
   return c.json({
-    status: "Instagram data deletion request processed.",
     confirmation_code: code,
+    status,
+    description: DELETION_STATUS_TEXT[status],
   });
 });
 

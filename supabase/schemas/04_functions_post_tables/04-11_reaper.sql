@@ -16,6 +16,11 @@
 -- vault. The organization row stays with its billing records: invoices,
 -- payments, the ledger, the subscription. storage-gc drains its folder.
 --
+-- A deleted account (organizations_addresses.deleted_at) of a live
+-- organization keeps nothing either: its messages, its conversations, address
+-- book and logs, then its campaigns, metrics and visibility rows. Its row
+-- stays (mark_deleted).
+--
 -- The files of a live organization's deleted messages are storage-gc's too,
 -- once nothing holds them (unreferenced_media). Deleting fires no webhook:
 -- those are for inserts and updates.
@@ -26,6 +31,7 @@ set search_path to ''
 as $$
 declare
   _org record;
+  _account record;
   _cutoff timestamptz;
   _left integer := budget;
   _n integer;
@@ -173,8 +179,160 @@ begin
     where id = _org.id and vault is not null;
   end loop;
 
+  for _account in
+    select a.organization_id, a.service, a.address
+    from public.organizations_addresses a
+    join public.organizations o
+      on o.id = a.organization_id and o.deleted_at is null
+    where a.deleted_at is not null
+      and public.account_has_data(a.organization_id, a.service, a.address)
+    order by a.deleted_at
+  loop
+    exit when _left <= 0;
+
+    with batch as (
+      select m.id
+      from public.conversations c
+      join public.messages m on m.conversation_id = c.id
+      where c.organization_id = _account.organization_id
+        and c.organization_address = _account.address
+        and c.service = _account.service
+      limit _left
+    )
+    delete from public.messages m
+    using batch b
+    where m.id = b.id;
+
+    get diagnostics _n = row_count;
+    _left := _left - _n;
+
+    -- The conversations whose messages are gone. Deleting one with messages
+    -- would take them along, unbatched.
+    with batch as (
+      select c.id
+      from public.conversations c
+      where c.organization_id = _account.organization_id
+        and c.organization_address = _account.address
+        and c.service = _account.service
+        and not exists (
+          select 1 from public.messages m where m.conversation_id = c.id
+        )
+      limit greatest(_left, 0)
+    )
+    delete from public.conversations c
+    using batch b
+    where c.id = b.id;
+
+    get diagnostics _n = row_count;
+    _left := _left - _n;
+
+    delete from public.contacts_addresses c
+    where c.ctid = any (array(
+      select a.ctid
+      from public.contacts_addresses a
+      where a.organization_id = _account.organization_id
+        and a.organization_address = _account.address
+        and a.service = _account.service
+      limit greatest(_left, 0)
+    ));
+
+    get diagnostics _n = row_count;
+    _left := _left - _n;
+
+    with batch as (
+      select l.id
+      from public.logs l
+      where l.organization_id = _account.organization_id
+        and l.organization_address = _account.address
+        and l.service = _account.service
+      limit greatest(_left, 0)
+    )
+    delete from public.logs l
+    using batch b
+    where l.id = b.id;
+
+    get diagnostics _n = row_count;
+    _left := _left - _n;
+
+    continue when exists (
+      select 1 from public.conversations c
+      where c.organization_id = _account.organization_id
+        and c.organization_address = _account.address
+        and c.service = _account.service
+    ) or exists (
+      select 1 from public.contacts_addresses a
+      where a.organization_id = _account.organization_id
+        and a.organization_address = _account.address
+        and a.service = _account.service
+    ) or exists (
+      select 1 from public.logs l
+      where l.organization_id = _account.organization_id
+        and l.organization_address = _account.address
+        and l.service = _account.service
+    );
+
+    delete from public.campaigns
+    where organization_id = _account.organization_id
+      and organization_address = _account.address
+      and service = _account.service;
+    delete from public.metrics
+    where organization_id = _account.organization_id
+      and organization_address = _account.address
+      and service = _account.service;
+    delete from public.conversations_agents
+    where organization_id = _account.organization_id
+      and organization_address = _account.address
+      and service = _account.service;
+  end loop;
+
   return budget - greatest(_left, 0);
 end;
+$$;
+
+-- Whether a deleted account still holds anything reap_data removes: its
+-- history is gone once it does not. Each test runs on an index that starts with
+-- the account.
+create function public.account_has_data(
+  organization_id uuid,
+  service public.service,
+  address text
+) returns boolean
+language sql
+stable
+security definer
+set search_path to ''
+as $$
+  select exists (
+    select 1 from public.conversations c
+    where c.organization_id = account_has_data.organization_id
+      and c.organization_address = account_has_data.address
+      and c.service = account_has_data.service
+  ) or exists (
+    select 1 from public.contacts_addresses a
+    where a.organization_id = account_has_data.organization_id
+      and a.organization_address = account_has_data.address
+      and a.service = account_has_data.service
+  ) or exists (
+    select 1 from public.logs l
+    where l.organization_id = account_has_data.organization_id
+      and l.organization_address = account_has_data.address
+      and l.service = account_has_data.service
+  ) or exists (
+    select 1 from public.metrics m
+    where m.organization_id = account_has_data.organization_id
+      and m.organization_address = account_has_data.address
+      and m.service = account_has_data.service
+  ) or exists (
+    select 1 from public.campaigns m
+    where m.organization_id = account_has_data.organization_id
+      and m.organization_address = account_has_data.address
+      and m.service = account_has_data.service
+  ) or exists (
+    select 1 from public.conversations_agents v
+    where v.organization_id = account_has_data.organization_id
+      and v.organization_address = account_has_data.address
+      and v.service = account_has_data.service
+  );
 $$;
 
 -- The files of live organizations that nothing holds, at most `n`, oldest
@@ -221,3 +379,4 @@ $$;
 -- service role. A function is born executable by every API role.
 revoke execute on function public.reap_data(integer) from public, anon, authenticated;
 revoke execute on function public.unreferenced_media(integer) from public, anon, authenticated;
+revoke execute on function public.account_has_data(uuid, public.service, text) from public, anon, authenticated;

@@ -1474,6 +1474,7 @@ export type Database = {
           address: string
           agent_id: string | null
           created_at: string
+          deleted_at: string | null
           extra: Json | null
           issue: Json | null
           organization_id: string
@@ -1489,6 +1490,7 @@ export type Database = {
           address: string
           agent_id?: string | null
           created_at?: string
+          deleted_at?: string | null
           extra?: Json | null
           issue?: Json | null
           organization_id: string
@@ -1502,6 +1504,7 @@ export type Database = {
           address?: string
           agent_id?: string | null
           created_at?: string
+          deleted_at?: string | null
           extra?: Json | null
           issue?: Json | null
           organization_id?: string
@@ -1757,6 +1760,14 @@ export type Database = {
     }
     Functions: {
       accept_invitation: { Args: { invitation_id: string }; Returns: string }
+      account_has_data: {
+        Args: {
+          address: string
+          organization_id: string
+          service: Database["public"]["Enums"]["service"]
+        }
+        Returns: boolean
+      }
       agent_identity_and_role_unchanged: {
         Args: {
           p_id: string

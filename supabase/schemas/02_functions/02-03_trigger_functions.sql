@@ -41,6 +41,65 @@ begin
 end;
 $$;
 
+-- Deleting an account marks it instead (deleted_at), as deleting its
+-- organization does: it is disconnected and hidden at once, its credentials
+-- go, and reap_data removes its history in the background, a cascade too large
+-- for one statement. The row stays. A deleted organization's accounts go for
+-- real: reap_data removes them last, and a second delete of a marked account
+-- changes nothing.
+create function public.before_delete_on_organizations_addresses()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  if exists (
+    select 1 from public.organizations
+    where id = old.organization_id and deleted_at is not null
+  ) then
+    return old;
+  end if;
+
+  update public.organizations_addresses
+  set deleted_at = now(),
+    status = 'disconnected',
+    vault = null
+  where organization_id = old.organization_id
+    and service = old.service
+    and address = old.address
+    and deleted_at is null;
+
+  return null;
+end;
+$$;
+
+-- Connecting a deleted account again: once reap_data has removed its history
+-- it starts afresh, and the request that deleted it is over; until then the
+-- connection is refused, as a conflict (409 through the API): reviving it
+-- would bring back half of what was deleted.
+create function public.revive_deleted_account() returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  if public.account_has_data(old.organization_id, old.service, old.address) then
+    raise exception 'This account is still being deleted'
+      using
+        errcode = '23505',
+        hint = 'Connect it again once its history is gone, usually within minutes.';
+  end if;
+
+  new.deleted_at := null;
+  -- Dropped by set_extra, which merges after this.
+  new.extra := coalesce(new.extra, '{}'::jsonb)
+    || '{"deletion_code": null}'::jsonb;
+
+  return new;
+end;
+$$;
+
 -- Create local address and owner agent after org creation
 create function public.after_insert_on_organizations() returns trigger
 language plpgsql

@@ -54,9 +54,12 @@ Monetization
       removes its data a batch at a time and storage-gc its files. The row stays
       with its invoices, payments, ledger and subscription.
 
-- [ ] Batched account deletion — deleting an account still cascades its
-      conversations and messages in one transaction, and the Meta data-deletion
-      callback fires it unauthenticated. Mark + reap like organizations.
+- [x] Batched account deletion — a delete marks the account (deleted_at),
+      disconnected, hidden and without credentials; reap_data removes its
+      history a batch at a time, and the row stays. Admins delete disconnected
+      accounts; Instagram's data deletion callback marks the account and its
+      status URL says whether the history is gone. Reconnecting waits (409)
+      until it is.
 
 - [x] Message retention (issue #17) — `extra.retention_days`, 1–3650, null keeps
       everything, new organizations start at 90, admins set it. Older messages

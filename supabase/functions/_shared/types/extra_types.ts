@@ -118,6 +118,10 @@ export type InstagramOrganizationAddressExtra = {
   // it. The link may be deleted since, and the account still says it came by
   // one.
   onboarding_token_id?: string | null;
+  // The confirmation code Meta was given when the account's owner asked for
+  // their data to be deleted: the status URL finds the request by it. Gone
+  // when the account is connected again.
+  deletion_code?: string;
 };
 
 // address = the account's open_id. The access token lives 24 hours, the
