@@ -43,7 +43,8 @@ add constraint organizations_retention_days_check
 check (
   case jsonb_typeof(extra -> 'retention_days')
     when 'number' then
-      (extra ->> 'retention_days')::numeric between 1 and 3650
+      (extra ->> 'retention_days')::numeric >= 1
+      and (extra ->> 'retention_days')::numeric <= 3650
       and (extra ->> 'retention_days')::numeric % 1 = 0
     else extra -> 'retention_days' is null
   end

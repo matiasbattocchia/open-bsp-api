@@ -140,27 +140,6 @@ begin
 end;
 $$;
 
--- An organization's retention as stored, for the update policy (05-00):
--- changing it deletes messages, so it is an owner's change, and WITH CHECK
--- sees only the new row. As the caller, so it reads only their organizations.
-create function public.organization_retention_unchanged(
-  p_id uuid,
-  p_extra jsonb
-) returns boolean
-language plpgsql
-stable
-set search_path to ''
-as $$
-begin
-  return exists (
-    select 1 from public.organizations
-    where id = p_id
-      and extra -> 'retention_days'
-        is not distinct from p_extra -> 'retention_days'
-  );
-end;
-$$;
-
 -- The caller's own agent rows, across every org they belong to. A user has at
 -- most one agent per organization (agents_organization_id_user_id_key), so
 -- this is "which agent am I here". Set-returning for the same reason as the

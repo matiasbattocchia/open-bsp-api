@@ -18,9 +18,8 @@ using (
   )
 );
 
--- The whole row, name included; what deletes stays owner-only: the retention
--- (extra.retention_days) and deletion below, which is also the only way to set
--- deleted_at.
+-- The whole row, name and retention included. Deletion stays owner-only
+-- (below), and it is the only way to set deleted_at.
 create policy "admins can update their orgs"
 on public.organizations
 for update
@@ -35,12 +34,6 @@ with check (
     select public.get_authorized_orgs('admin')
   )
   and deleted_at is null
-  and (
-    public.organization_retention_unchanged(id, extra)
-    or id in (
-      select public.get_authorized_orgs('owner')
-    )
-  )
 );
 
 create policy "owners can delete their orgs"

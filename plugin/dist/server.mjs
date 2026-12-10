@@ -171,7 +171,7 @@ Addresses are the service's own ids: a phone number or a group JID (\`\u2026@g.u
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
-**Retention:** \`extra.retention_days\` is how many days messages and logs are kept, counted from when each was stored: a whole number from 1 to 3650, and null keeps them. A new organization starts at 90. Only owners change it. Past it, a message is deleted, with its files when nothing else holds them and its conversation when no message is left.
+**Retention:** \`extra.retention_days\` is how many days messages and logs are kept, counted from when each was stored: a whole number from 1 to 3650, and null keeps them. A new organization starts at 90. Past it, a message is deleted, with its files when nothing else holds them and its conversation when no message is left.
 
 **Deleting** an organization, owners only, \`DELETE /rest/v1/organizations?id=eq.<id>\`: it is gone from the API at once and its accounts disconnect; its data (messages, contacts, members, files) is deleted in the background. Its invoices and payments are kept.
 

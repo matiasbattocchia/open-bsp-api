@@ -59,12 +59,13 @@ Monetization
       callback fires it unauthenticated. Mark + reap like organizations.
 
 - [x] Message retention (issue #17) — `extra.retention_days`, 1–3650, null keeps
-      everything, new organizations start at 90, owners only. Older messages go,
-      with the conversations they leave empty, old logs, and their files once
-      nothing else holds them.
+      everything, new organizations start at 90, admins set it. Older messages
+      go, with the conversations they leave empty, old logs, and their files
+      once nothing else holds them.
 
-- [ ] UI: the retention setting in the organization settings (owners), and the
-      delete dialog saying the data goes in the background
+- [x] UI: the retention setting in the organization settings
+
+- [ ] UI: the delete dialog saying the data goes in the background
 
 - [ ] Contact erasure (issue #17, point 6) — an endpoint the organization calls
       on a verified request: delete one contact's messages, conversations and

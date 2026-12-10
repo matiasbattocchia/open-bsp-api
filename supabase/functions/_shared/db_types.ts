@@ -1951,10 +1951,6 @@ export type Database = {
           service: Database["public"]["Enums"]["service"]
         }[]
       }
-      organization_retention_unchanged: {
-        Args: { p_extra: Json; p_id: string }
-        Returns: boolean
-      }
       reap_data: { Args: { budget?: number }; Returns: number }
       recipient_address: { Args: { typed: string }; Returns: string }
       reject_invitation: { Args: { invitation_id: string }; Returns: undefined }
