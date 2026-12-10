@@ -27,7 +27,7 @@ for select
 to authenticated, anon
 using (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
   -- Account rule, minus the restricted set; or participation. All three
   -- subqueries are InitPlans (evaluated once, then hash-probed per row). See
@@ -36,11 +36,11 @@ using (
     (
       (organization_id, service, organization_address) in (
         select v.organization_id, v.service, v.address
-        from public.get_visible_addresses() v
+        from private.get_visible_addresses() v
       )
-      and id not in (select public.get_restricted_conversations())
+      and id not in (select private.get_restricted_conversations())
     )
-    or id in (select public.get_participant_conversations())
+    or id in (select private.get_participant_conversations())
   )
 );
 
@@ -58,7 +58,7 @@ for insert
 to authenticated, anon
 with check (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
   and service = 'local'::public.service
 );
@@ -69,23 +69,23 @@ for update
 to authenticated, anon
 using (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
   and service = 'local'::public.service
   and (
     (
       (organization_id, service, organization_address) in (
         select v.organization_id, v.service, v.address
-        from public.get_visible_addresses() v
+        from private.get_visible_addresses() v
       )
-      and id not in (select public.get_restricted_conversations())
+      and id not in (select private.get_restricted_conversations())
     )
-    or id in (select public.get_participant_conversations())
+    or id in (select private.get_participant_conversations())
   )
 )
 with check (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
   and service = 'local'::public.service
 );
@@ -96,18 +96,18 @@ for delete
 to authenticated, anon
 using (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
   and service = 'local'::public.service
   and (
     (
       (organization_id, service, organization_address) in (
         select v.organization_id, v.service, v.address
-        from public.get_visible_addresses() v
+        from private.get_visible_addresses() v
       )
-      and id not in (select public.get_restricted_conversations())
+      and id not in (select private.get_restricted_conversations())
     )
-    or id in (select public.get_participant_conversations())
+    or id in (select private.get_participant_conversations())
   )
 );
 
@@ -125,13 +125,13 @@ for insert
 to authenticated, anon
 with check (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
   and type = 'publication'
   and service <> 'local'::public.service
   and (organization_id, service, organization_address) in (
     select v.organization_id, v.service, v.address
-    from public.get_visible_addresses() v
+    from private.get_visible_addresses() v
   )
 );
 
@@ -146,12 +146,12 @@ for delete
 to authenticated, anon
 using (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
   and type = 'publication'
   and external_id is null
   and (organization_id, service, organization_address) in (
     select v.organization_id, v.service, v.address
-    from public.get_visible_addresses() v
+    from private.get_visible_addresses() v
   )
 );

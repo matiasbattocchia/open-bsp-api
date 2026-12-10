@@ -263,7 +263,7 @@ begin
     ),
     signing_secret_rotated_at = now()
   where w.id = rotate_webhook_secret.webhook_id
-    and w.organization_id in (select public.get_authorized_orgs('owner'))
+    and w.organization_id in (select private.get_authorized_orgs('owner'))
   returning w.id into _id;
 
   if _id is null then

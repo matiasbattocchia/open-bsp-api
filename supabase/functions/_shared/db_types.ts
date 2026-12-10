@@ -1792,20 +1792,6 @@ export type Database = {
         }
         Returns: boolean
       }
-      agent_identity_and_role_unchanged: {
-        Args: {
-          p_id: string
-          p_organization_id: string
-          p_role: Database["public"]["Enums"]["role"]
-          p_user_id: string
-        }
-        Returns: boolean
-      }
-      agent_identity_unchanged: {
-        Args: { p_id: string; p_organization_id: string; p_user_id: string }
-        Returns: boolean
-      }
-      api_key_hash: { Args: { key: string }; Returns: string }
       campaign_message_content: {
         Args: {
           campaign: Omit<
@@ -1898,23 +1884,6 @@ export type Database = {
         Args: { role?: Database["public"]["Enums"]["role"] }
         Returns: string[]
       }
-      get_own_agents: { Args: Record<PropertyKey, never>; Returns: string[] }
-      get_participant_conversations: {
-        Args: Record<PropertyKey, never>
-        Returns: string[]
-      }
-      get_restricted_conversations: {
-        Args: Record<PropertyKey, never>
-        Returns: string[]
-      }
-      get_visible_addresses: {
-        Args: Record<PropertyKey, never>
-        Returns: {
-          address: string
-          organization_id: string
-          service: Database["public"]["Enums"]["service"]
-        }[]
-      }
       init_data: {
         Args: {
           p_limit?: number
@@ -1924,23 +1893,6 @@ export type Database = {
           p_until?: string
         }
         Returns: Json
-      }
-      is_conversation_visible: {
-        Args: {
-          conv_addr: string
-          conv_id: string
-          conv_org: string
-          conv_service: Database["public"]["Enums"]["service"]
-        }
-        Returns: boolean
-      }
-      is_media_visible: { Args: { object_name: string }; Returns: boolean }
-      may_read_vault: {
-        Args: {
-          least_role: Database["public"]["Enums"]["role"]
-          organization_id: string
-        }
-        Returns: boolean
       }
       media_files: { Args: { value: Json }; Returns: string[] }
       merge_update_jsonb: {

@@ -14,10 +14,10 @@ for select
 to authenticated, anon
 using (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
   and (organization_id, service, organization_address) in (
     select v.organization_id, v.service, v.address
-    from public.get_visible_addresses() v
+    from private.get_visible_addresses() v
   )
 );

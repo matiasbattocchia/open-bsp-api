@@ -51,7 +51,7 @@
 -- service is in the tuple because it is in the account key: the same address
 -- string can name a shared 'whatsapp' account and a personal 'whatsapp-web'
 -- one, and matching on the pair alone would let either decide for both.
-create function public.get_visible_addresses()
+create function private.get_visible_addresses()
 returns table (organization_id uuid, service public.service, address text)
 language sql
 stable
@@ -63,16 +63,16 @@ as $$
   -- key can satisfy.
   --
   -- The org filter is redundant with every policy that calls this — each one
-  -- already ANDs `organization_id in get_authorized_orgs(…)`. It is here
-  -- because policies are not the only caller: this is a public, SECURITY
-  -- DEFINER function, so PostgREST publishes it at /rpc/get_visible_addresses,
-  -- where nothing wraps it and RLS does not apply. Without the filter that
-  -- call answers with every shared inbox in the DATABASE — other tenants' org
-  -- ids and account addresses, WhatsApp business numbers among them.
+  -- already ANDs `organization_id in get_authorized_orgs(…)`. It is here so
+  -- the function answers for the caller whoever calls it: it is SECURITY
+  -- DEFINER, RLS does not apply inside it, and without the filter a call
+  -- outside a policy would answer with every shared inbox in the DATABASE —
+  -- other tenants' org ids and account addresses, WhatsApp business numbers
+  -- among them.
   select oa.organization_id, oa.service, oa.address
   from public.organizations_addresses oa
   where oa.agent_id is null
-    and oa.organization_id in (select public.get_authorized_orgs('member'))
+    and oa.organization_id in (select private.get_authorized_orgs('member'))
   union
   -- Personal accounts owned by the caller (their Slack identity, a personal
   -- WhatsApp/mailbox).
@@ -85,7 +85,7 @@ $$;
 -- Conversations the caller participates in: a conversations_agents row names
 -- an agent that is the caller. Mirrors channel/DM membership on the external
 -- service, and is the only way into a restricted conversation.
-create function public.get_participant_conversations()
+create function private.get_participant_conversations()
 returns setof uuid
 language sql
 stable
@@ -107,7 +107,7 @@ $$;
 -- restored from the old row on every API-role update
 -- (preserve_conversation_addressing), so a participant cannot retype a private
 -- room as a channel and publish it to the organization.
-create function public.get_restricted_conversations()
+create function private.get_restricted_conversations()
 returns setof uuid
 language sql
 stable
@@ -116,7 +116,7 @@ set search_path to ''
 as $$
   select c.id
   from public.conversations c
-  where c.organization_id in (select public.get_authorized_orgs('member'))
+  where c.organization_id in (select private.get_authorized_orgs('member'))
     and (
       -- Slack: shared iff the bot is in it.
       (
@@ -135,7 +135,7 @@ $$;
 -- filter (is_media_visible). Same rules, expressed through the same two
 -- functions so the two forms cannot drift apart. Do NOT use this in a policy
 -- over a large table: per-row arguments defeat the InitPlan.
-create function public.is_conversation_visible(
+create function private.is_conversation_visible(
   conv_id uuid,
   conv_org uuid,
   conv_addr text,
@@ -150,11 +150,11 @@ as $$
     (
       (conv_org, conv_service, conv_addr) in (
         select v.organization_id, v.service, v.address
-        from public.get_visible_addresses() v
+        from private.get_visible_addresses() v
       )
-      and conv_id not in (select public.get_restricted_conversations())
+      and conv_id not in (select private.get_restricted_conversations())
     )
-    or conv_id in (select public.get_participant_conversations());
+    or conv_id in (select private.get_participant_conversations());
 $$;
 
 -- Whether the caller may download a media object (storage path
@@ -166,7 +166,7 @@ $$;
 -- purpose: with invoker rights the invisible referencing messages would be
 -- hidden by RLS and the check could not distinguish "unreferenced" from
 -- "referenced but private".
-create function public.is_media_visible(object_name text) returns boolean
+create function private.is_media_visible(object_name text) returns boolean
 language sql
 stable
 security definer
@@ -182,7 +182,7 @@ as $$
     not exists (select 1 from refs)
     or exists (
       select 1 from refs r
-      where public.is_conversation_visible(
+      where private.is_conversation_visible(
         r.conversation_id, r.organization_id, r.organization_address, r.service
       )
     );

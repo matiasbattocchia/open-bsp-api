@@ -11,7 +11,7 @@ for select
 to authenticated, anon
 using (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
   and deleted_at is null
 );
@@ -24,7 +24,7 @@ for delete
 to authenticated, anon
 using (
   organization_id in (
-    select public.get_authorized_orgs('admin')
+    select private.get_authorized_orgs('admin')
   )
   and status <> 'connected'
   and service <> 'local'

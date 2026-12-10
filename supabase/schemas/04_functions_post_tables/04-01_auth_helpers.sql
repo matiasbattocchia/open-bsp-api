@@ -1,4 +1,4 @@
-create function public.get_authorized_orgs(role public.role default 'member') returns setof uuid
+create function private.get_authorized_orgs(role public.role default 'member') returns setof uuid
 language plpgsql
 security definer
 set search_path to ''
@@ -57,7 +57,7 @@ begin
     from public.api_keys a
     join public.organizations o
       on o.id = a.organization_id and o.deleted_at is null
-    where a.key_hash = public.api_key_hash(api_key)
+    where a.key_hash = private.api_key_hash(api_key)
     and (
       case (a.role::text)
         when 'owner' then 3
@@ -85,6 +85,15 @@ begin
 end;
 $$;
 
+-- The caller's organizations as the API offers them,
+-- /rest/v1/rpc/get_authorized_orgs: the helper above, as the caller.
+create function public.get_authorized_orgs(role public.role default 'member') returns setof uuid
+language sql
+set search_path to ''
+as $$
+  select private.get_authorized_orgs($1);
+$$;
+
 -- WITH CHECK sees the proposed row and nothing else, so "this column may not
 -- change" cannot be written as a policy expression — it needs the stored row
 -- to compare against. That is all these two do: re-read the row by id under
@@ -96,7 +105,7 @@ $$;
 -- organization_id would be a tenant escape, and one that could change user_id
 -- would be an impersonation. (`user_id` doubles as the AI test, so pinning
 -- it also pins that.)
-create function public.agent_identity_unchanged(
+create function private.agent_identity_unchanged(
   p_id uuid,
   p_user_id uuid,
   p_organization_id uuid
@@ -119,7 +128,7 @@ $$;
 -- promote anyone: a member editing themselves, and an admin editing a
 -- colleague. Granting a role is an owner's privilege, so owners get the
 -- function above instead.
-create function public.agent_identity_and_role_unchanged(
+create function private.agent_identity_and_role_unchanged(
   p_id uuid,
   p_user_id uuid,
   p_organization_id uuid,
@@ -147,7 +156,7 @@ $$;
 --
 -- Empty for API keys — they authenticate without auth.uid() and are nobody in
 -- particular, so no policy branch that means "my own row" can ever match one.
-create function public.get_own_agents() returns setof uuid
+create function private.get_own_agents() returns setof uuid
 language sql
 stable
 security definer

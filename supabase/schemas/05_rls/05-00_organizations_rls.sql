@@ -14,7 +14,7 @@ for select
 to authenticated, anon
 using (
   id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
 );
 
@@ -26,12 +26,12 @@ for update
 to authenticated, anon
 using (
   id in (
-    select public.get_authorized_orgs('admin')
+    select private.get_authorized_orgs('admin')
   )
 )
 with check (
   id in (
-    select public.get_authorized_orgs('admin')
+    select private.get_authorized_orgs('admin')
   )
   and deleted_at is null
 );
@@ -42,6 +42,6 @@ for delete
 to authenticated, anon
 using (
   id in (
-    select public.get_authorized_orgs('owner')
+    select private.get_authorized_orgs('owner')
   )
 );

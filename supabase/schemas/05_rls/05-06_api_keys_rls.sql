@@ -14,12 +14,12 @@ using (
   -- once per row. It still evaluates before the OR's right side, so the
   -- short-circuit above holds.
   key_hash = (
-    select public.api_key_hash(
+    select private.api_key_hash(
       current_setting('request.headers', true)::json->>'api-key'
     )
   )
   or organization_id in (
-    select public.get_authorized_orgs('owner')
+    select private.get_authorized_orgs('owner')
   )
 );
 
@@ -29,7 +29,7 @@ for insert
 to authenticated, anon
 with check (
   organization_id in (
-    select public.get_authorized_orgs('owner')
+    select private.get_authorized_orgs('owner')
   )
 );
 
@@ -39,6 +39,6 @@ for delete
 to authenticated, anon
 using (
   organization_id in (
-    select public.get_authorized_orgs('owner')
+    select private.get_authorized_orgs('owner')
   )
 );

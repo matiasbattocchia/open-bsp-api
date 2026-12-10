@@ -78,7 +78,9 @@ Monetization
 - [ ] User account deletion — someone whose organizations are all deleted keeps
       their auth.users row (email, sign-ins); nothing deletes it
 
-- [ ] Move the RLS helpers out of `public`.
+- [x] Move the RLS helpers out of `public` — they are in `private`, which
+      PostgREST does not serve; `/rpc/get_authorized_orgs` stays, a public
+      function that calls the helper as the caller.
 
 - [ ] Members' lists still show deleted agents — the SELECT policies keep them
       readable on purpose (message authorship, roster names), so the filtering

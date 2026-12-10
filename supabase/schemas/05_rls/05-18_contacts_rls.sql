@@ -8,11 +8,11 @@ for all
 to authenticated, anon
 using (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
 )
 with check (
   organization_id in (
-    select public.get_authorized_orgs('member')
+    select private.get_authorized_orgs('member')
   )
 );

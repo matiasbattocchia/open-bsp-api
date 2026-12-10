@@ -10,11 +10,11 @@ for select
 to authenticated, anon
 using (
   bucket_id = 'media'
-  and (storage.foldername(name))[2] in ( select get_authorized_orgs('member')::text )
+  and (storage.foldername(name))[2] in ( select private.get_authorized_orgs('member')::text )
   -- Attachments of membership-scoped conversations (e.g. a private Slack
   -- DM) are only downloadable by members who can see a referencing message;
   -- unreferenced objects (just-uploaded, legacy) stay org-scoped.
-  and public.is_media_visible(name)
+  and private.is_media_visible(name)
 );
 
 -- Members store attachments and their own files; artifacts and pictures are
@@ -26,7 +26,7 @@ to authenticated, anon
 with check (
   bucket_id = 'media'
   and (storage.foldername(name))[1] = 'organizations'
-  and (storage.foldername(name))[2] in ( select get_authorized_orgs('member')::text )
+  and (storage.foldername(name))[2] in ( select private.get_authorized_orgs('member')::text )
   and (storage.foldername(name))[3] in ('attachments', 'files')
 );
 
@@ -39,6 +39,6 @@ to authenticated, anon
 using (
   bucket_id = 'media'
   and (storage.foldername(name))[1] = 'organizations'
-  and (storage.foldername(name))[2] in ( select get_authorized_orgs('member')::text )
+  and (storage.foldername(name))[2] in ( select private.get_authorized_orgs('member')::text )
   and (storage.foldername(name))[3] = 'files'
 );

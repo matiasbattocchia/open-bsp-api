@@ -437,7 +437,7 @@ begin
     where c.id = new.conversation_id
       and (
         not _member
-        or c.organization_id in (select public.get_authorized_orgs('member'))
+        or c.organization_id in (select private.get_authorized_orgs('member'))
       );
 
     if not found then
@@ -479,7 +479,7 @@ begin
   -- that is not theirs: refused as RLS would refuse the row.
   if _member and (
     new.organization_id is null
-    or new.organization_id not in (select public.get_authorized_orgs('member'))
+    or new.organization_id not in (select private.get_authorized_orgs('member'))
   ) then
     raise exception using
       errcode = '42501',
@@ -1111,7 +1111,7 @@ $$;
 
 -- An API key's sha256, in hex: what api_keys.key_hash holds, so a request's
 -- `api-key` header finds its row while the key itself stays in the vault.
-create function public.api_key_hash(key text) returns text
+create function private.api_key_hash(key text) returns text
 language sql
 immutable
 set search_path = ''
@@ -1145,7 +1145,7 @@ begin
   );
 
   new.vault := jsonb_build_object('key', _key);
-  new.key_hash := public.api_key_hash(_key);
+  new.key_hash := private.api_key_hash(_key);
 
   return new;
 end;
