@@ -135,6 +135,26 @@ begin
 end;
 $$;
 
+-- The service writing an erased contact again (their message, a status, a
+-- sync) once reap_data has finished the erasure brings them back: the request
+-- is over, and what comes now is kept. While it runs they stay marked, so it
+-- erases all it was asked to, and a sync's remove is no return.
+create function public.revive_erased_contact() returns trigger
+language plpgsql
+set search_path to ''
+as $$
+begin
+  if new.deleted_at is not distinct from old.deleted_at
+    and coalesce(old.erased_at >= old.deleted_at, false)
+    and new.extra -> 'synced' ->> 'action' is distinct from 'remove'
+  then
+    new.deleted_at := null;
+  end if;
+
+  return new;
+end;
+$$;
+
 -- Connecting a deleted account again: once reap_data has removed its history
 -- it starts afresh, and the request that deleted it is over; until then the
 -- connection is refused, as a conflict (409 through the API): reviving it

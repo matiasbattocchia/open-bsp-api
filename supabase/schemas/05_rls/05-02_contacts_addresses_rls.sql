@@ -2,7 +2,9 @@ alter table public.contacts_addresses enable row level security;
 
 -- A contact row is an entry in one connection's address book, as the service
 -- tells it: the webhooks and syncs write it, with the service role, members
--- read it, and admins ask for a contact's erasure by deleting it. Reading applies the ACCOUNT rule via get_visible_addresses():
+-- read it, and admins ask for a contact's erasure by deleting it. An erased
+-- contact's row is read too, the record of the request (deleted_at).
+-- Reading applies the ACCOUNT rule via get_visible_addresses():
 -- shared inboxes (ownerless accounts) are org-wide, a personal connection's
 -- contacts belong to its owner — same rule the account's conversations follow.
 -- The org filter is redundant with the visibility set but kept for symmetry

@@ -7,11 +7,12 @@ create table public.contacts_addresses (
   status text default 'active'::text not null,
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null,
-  -- When an admin last asked for the contact's erasure: a delete through the
-  -- API marks the row (mark_deleted) and empties extra, and reap_data removes
+  -- When an admin asked for the contact's erasure: a delete through the API
+  -- marks the row (mark_deleted) and empties extra, and reap_data removes
   -- what was said with them up to then. The row stays, the record of the
-  -- request; what the contact writes later is kept, and another delete erases
-  -- that too.
+  -- request, which the app hides and the API reads. The service writing them
+  -- again once the erasure is done clears it (a_revive_deleted): what comes
+  -- then is kept, and another delete erases that too.
   deleted_at timestamp with time zone,
   -- When reap_data finished the erasure asked at deleted_at.
   erased_at timestamp with time zone
@@ -59,6 +60,15 @@ on public.contacts_addresses
 for each row
 execute function public.before_delete_on_contacts_addresses();
 
+-- `a_` so it runs before set_extra and skip_unchanged: coming back is a
+-- change even when nothing else is.
+create trigger a_revive_deleted
+before update
+on public.contacts_addresses
+for each row
+when (old.deleted_at is not null)
+execute function public.revive_erased_contact();
+
 -- The erasures reap_data has yet to finish.
 create index contacts_addresses_deleted_at_idx
 on public.contacts_addresses
@@ -104,7 +114,8 @@ execute function public.capture_webhook_deliveries();
 
 -- A synced REMOVE means the entry left the service's address book: drop the
 -- row too, unless conversation history still references the address — then it
--- stays (its extra keeps naming that history), flagged by synced.action.
+-- stays (its extra keeps naming that history), flagged by synced.action. An
+-- erased contact's row stays too: it is the record of the request.
 create trigger cleanup_removed_address_if_empty
 after update
 on public.contacts_addresses
@@ -112,6 +123,8 @@ for each row
 when (
   new.extra->'synced'->>'action' = 'remove'
   and old.extra->'synced'->>'action' is distinct from 'remove'
+  and new.deleted_at is null
+  and new.erased_at is null
 )
 execute function public.cleanup_removed_address_if_empty();
 
