@@ -343,6 +343,10 @@ $$;
 -- sends it. These files are named by their content, so one goes only when its
 -- last holder does. A deleted organization's folder goes whole (storage-gc),
 -- and the organization's own files (files/<name>) stay until deleted.
+--
+-- Each file costs a lookup in messages, about a millisecond: each hour of the
+-- day checks its own 24th of the files, by a hash of the name, so a request
+-- stays within the API's statement timeout and every file is checked daily.
 create function public.unreferenced_media(n integer) returns setof text
 language sql
 stable
@@ -366,6 +370,7 @@ as $$
     and o.name like 'organizations/%'
     and split_part(o.name, '/', 3) in ('attachments', 'artifacts', 'pictures')
     and o.created_at < now() - interval '1 day'
+    and (hashtext(o.name) & 2147483647) % 24 = extract(hour from now())::integer
     and o.name not in (select p.name from pictures p)
     and not exists (
       select 1 from public.messages m
