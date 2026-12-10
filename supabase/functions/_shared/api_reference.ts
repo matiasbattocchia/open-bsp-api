@@ -360,7 +360,6 @@ Read-only, owners: the changes waiting to go to a webhook, and those given up (k
 
 | Path | Description |
 |------|-------------|
-| /rest/v1/rpc/get_authorized_orgs | Get organizations the current user has access to |
 | /rest/v1/rpc/accept_invitation | Accept an invitation (body: {"invitation_id": "<uuid>"}); returns the agent id |
 | /rest/v1/rpc/reject_invitation | Reject an invitation (body: {"invitation_id": "<uuid>"}) |
 | /rest/v1/rpc/text_limit | Longest text a service sends (body: {"service": "whatsapp", "type": "text"}); null = no limit |

@@ -1890,10 +1890,6 @@ export type Database = {
         Args: { claimed_at: string; results: Json; webhook_id: string }
         Returns: undefined
       }
-      get_authorized_orgs: {
-        Args: { role?: Database["public"]["Enums"]["role"] }
-        Returns: string[]
-      }
       init_data: {
         Args: {
           p_limit?: number

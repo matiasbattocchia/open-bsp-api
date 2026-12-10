@@ -85,15 +85,6 @@ begin
 end;
 $$;
 
--- The caller's organizations as the API offers them,
--- /rest/v1/rpc/get_authorized_orgs: the helper above, as the caller.
-create function public.get_authorized_orgs(role public.role default 'member') returns setof uuid
-language sql
-set search_path to ''
-as $$
-  select private.get_authorized_orgs($1);
-$$;
-
 -- WITH CHECK sees the proposed row and nothing else, so "this column may not
 -- change" cannot be written as a policy expression — it needs the stored row
 -- to compare against. That is all these two do: re-read the row by id under

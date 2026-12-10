@@ -64,6 +64,8 @@
   its accounts first.
 - An admin's delete of a `contacts_addresses` row erases the contact: it is gone
   from the API, like a deleted account, and their messages stored until then go.
+- `rpc/get_authorized_orgs` is gone: `GET /rest/v1/organizations` lists the
+  caller's organizations.
 - A daily job deletes the organizations with no connected account, no member
   signing in and no paid plan for 90 days
   (`cron.unschedule('delete-inactive-organizations')` keeps them).
