@@ -921,6 +921,8 @@ export type Database = {
         Row: {
           address: string
           created_at: string
+          deleted_at: string | null
+          erased_at: string | null
           extra: Json | null
           organization_address: string
           organization_id: string
@@ -932,6 +934,8 @@ export type Database = {
         Insert: {
           address: string
           created_at?: string
+          deleted_at?: string | null
+          erased_at?: string | null
           extra?: Json | null
           organization_address: string
           organization_id: string
@@ -942,6 +946,8 @@ export type Database = {
         Update: {
           address?: string
           created_at?: string
+          deleted_at?: string | null
+          erased_at?: string | null
           extra?: Json | null
           organization_address?: string
           organization_id?: string
@@ -1841,6 +1847,10 @@ export type Database = {
               error: true
             } & "the function public.decrypted_vault with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
           }
+      delete_inactive_organizations: {
+        Args: { days?: number }
+        Returns: number
+      }
       deliver_webhooks: { Args: Record<PropertyKey, never>; Returns: undefined }
       dispatch_messages: {
         Args: Record<PropertyKey, never>

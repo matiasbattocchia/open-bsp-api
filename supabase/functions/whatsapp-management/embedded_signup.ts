@@ -684,6 +684,35 @@ async function deregisterPhoneNumber(
   return (await response.json()).success;
 }
 
+// Meta stops sending the WABA's webhooks to the app. A token Meta no longer
+// takes cannot, and is no reason to keep the account connected: the refusal
+// is logged and the disconnection goes on.
+async function unsubscribeFromWebhooks(
+  business_access_token: string,
+  waba_id: string,
+): Promise<void> {
+  log.info(`Unsubscribing from the webhooks of WABA ${waba_id}`);
+
+  const response = await fetch(
+    `https://graph.facebook.com/${API_VERSION}/${waba_id}/subscribed_apps`,
+    {
+      method: "DELETE",
+      headers: { Authorization: `Bearer ${business_access_token}` },
+    },
+  );
+
+  if (!response.ok) {
+    log.warn("Could not unsubscribe from the WABA's webhooks", {
+      waba_id,
+      status: response.status,
+      error: await response.json().catch(() => ({})),
+    });
+    return;
+  }
+
+  await response.body?.cancel();
+}
+
 export async function deleteSignup(
   client: ReturnType<typeof createClient>,
   payload: { phone_number_id: string; organization_id: string },
@@ -702,17 +731,30 @@ export async function deleteSignup(
     (organization_address.extra as WhatsAppOrganizationAddressExtra | null) ||
     {};
 
-  if (extra.flow_type !== "new_phone_number") {
-    throw new HTTPException(403, {
-      message:
-        "Cannot deregister organization address. Only new phone numbers can be deregistered.",
-    });
-  }
+  const token = organization_address.decrypted_vault?.access_token || "";
 
-  await deregisterPhoneNumber(
-    organization_address.decrypted_vault?.access_token || "",
-    phone_number_id,
-  );
+  if (extra.flow_type === "new_phone_number") {
+    await deregisterPhoneNumber(token, phone_number_id);
+  } else if (extra.waba_id) {
+    // A number the business also uses in the WhatsApp Business app
+    // (coexistence), or one connected before the flow was recorded: Meta
+    // refuses to deregister it, and only the business offboards it, in the
+    // app (Settings > Account > Business Platform). OpenBSP stops listening
+    // instead: the app leaves the WABA's webhooks, unless another connected
+    // account still lives on it.
+    const { count } = await client
+      .from("organizations_addresses")
+      .select("address", { count: "exact", head: true })
+      .eq("service", "whatsapp")
+      .eq("status", "connected")
+      .eq("extra->>waba_id", extra.waba_id)
+      .neq("address", phone_number_id)
+      .throwOnError();
+
+    if (!count) {
+      await unsubscribeFromWebhooks(token, extra.waba_id);
+    }
+  }
 
   // A deregistered number connects again by signing up, with a fresh token:
   // the one held goes.

@@ -58,3 +58,9 @@
   (`<label> 2`).
 - `extra` has a size cap, as JSON text: `agents` 128 KB, `organizations` 64 KB,
   `conversations` and `conversations_agents` 16 KB. A larger write is refused.
+- `organizations.extra.retention_days` is at most 365, and an update can't
+  remove it (403).
+- Deleting an organization with a connected account is refused (409): disconnect
+  its accounts first.
+- An admin's delete of a `contacts_addresses` row erases the contact: the row
+  stays, marked (`deleted_at`), and their messages stored until then go.

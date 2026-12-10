@@ -1,16 +1,39 @@
 -- A new organization keeps its messages 90 days (organizations' retention_days
--- check), unless it is created with a retention of its own; null for one keeps
--- them for ever.
-create function public.before_insert_on_organizations() returns trigger
+-- check), unless it is created with a retention of its own. Keeping them for
+-- ever (no retention) is the system's to set: a member or an API key may keep
+-- an organization without one as it is, but may neither create one nor take
+-- the retention away.
+create function public.set_retention() returns trigger
 language plpgsql
 set search_path to ''
 as $$
+declare
+  -- The API's roles; the service role, migrations and definer functions are
+  -- the system.
+  _system boolean := current_user not in ('anon', 'authenticated');
+  _given boolean :=
+    coalesce(jsonb_typeof(new.extra -> 'retention_days') = 'number', false);
 begin
-  if new.extra -> 'retention_days' = 'null'::jsonb then
-    new.extra := new.extra - 'retention_days';
-  elsif new.extra is null or not new.extra ? 'retention_days' then
-    new.extra := coalesce(new.extra, '{}'::jsonb)
-      || '{"retention_days": 90}'::jsonb;
+  if tg_op = 'INSERT' then
+    if new.extra -> 'retention_days' = 'null'::jsonb and _system then
+      new.extra := new.extra - 'retention_days';
+    elsif new.extra -> 'retention_days' = 'null'::jsonb then
+      raise exception 'Only the system keeps messages for ever'
+        using
+          errcode = 'insufficient_privilege',
+          hint = 'Give retention_days, from 1 to 365, or leave it out for 90.';
+    elsif not coalesce(new.extra ? 'retention_days', false) then
+      new.extra := coalesce(new.extra, '{}'::jsonb)
+        || '{"retention_days": 90}'::jsonb;
+    end if;
+  elsif not _given
+    and coalesce(jsonb_typeof(old.extra -> 'retention_days') = 'number', false)
+    and not _system
+  then
+    raise exception 'Only the system keeps messages for ever'
+      using
+        errcode = 'insufficient_privilege',
+        hint = 'Change retention_days, from 1 to 365, instead of removing it.';
   end if;
 
   return new;
@@ -18,24 +41,34 @@ end;
 $$;
 
 -- Deleting an organization marks it instead (deleted_at): its members and keys
--- lose it at once (get_authorized_orgs), its accounts stop taking messages, and
--- reap_data removes its data in the background, a cascade too large for one
--- statement. The row stays, for the billing records that outlive it.
+-- lose it at once (get_authorized_orgs), and reap_data removes its data in the
+-- background, a cascade too large for one statement. The row stays, for the
+-- billing records that outlive it. Its accounts are disconnected first, each
+-- through its service (a WhatsApp Web device logged out, a webhook
+-- subscription dropped): while one is connected the deletion is refused, as a
+-- conflict (409 through the API). The local account is not a connection.
 create function public.before_delete_on_organizations() returns trigger
 language plpgsql
 security definer
 set search_path to ''
 as $$
 begin
+  if exists (
+    select 1 from public.organizations_addresses a
+    where a.organization_id = old.id
+      and a.service <> 'local'
+      and a.status = 'connected'
+      and a.deleted_at is null
+  ) then
+    raise exception 'This organization still has connected accounts'
+      using
+        errcode = 'foreign_key_violation',
+        hint = 'Disconnect its accounts first.';
+  end if;
+
   update public.organizations
   set deleted_at = now()
   where id = old.id and deleted_at is null;
-
-  update public.organizations_addresses
-  set status = 'disconnected'
-  where organization_id = old.id
-    and service <> 'local'
-    and status = 'connected';
 
   return null;
 end;
@@ -69,6 +102,34 @@ begin
     and service = old.service
     and address = old.address
     and deleted_at is null;
+
+  return null;
+end;
+$$;
+
+-- Deleting a contact through the API (an admin, 05-02) asks for their
+-- erasure: the row is marked (deleted_at) and emptied of what the service told
+-- of them, and reap_data removes the messages stored until then. The row stays
+-- as the record of the request, and its update tells the webhooks. The
+-- system's deletes (a synced removal, reap_data) go for real.
+create function public.before_delete_on_contacts_addresses()
+returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  if coalesce((select auth.role()), '') not in ('anon', 'authenticated') then
+    return old;
+  end if;
+
+  update public.contacts_addresses
+  set deleted_at = now(),
+    extra = null
+  where organization_id = old.organization_id
+    and organization_address = old.organization_address
+    and service = old.service
+    and address = old.address;
 
   return null;
 end;

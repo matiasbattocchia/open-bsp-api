@@ -61,19 +61,28 @@ Monetization
       status URL says whether the history is gone. Reconnecting waits (409)
       until it is.
 
-- [x] Message retention (issue #17) — `extra.retention_days`, 1–3650, null keeps
-      everything, new organizations start at 90, admins set it. Older messages
-      go, with the conversations they leave empty, old logs, and their files
-      once nothing else holds them.
+- [x] Message retention (issue #17) — `extra.retention_days`, 1–365, new
+      organizations start at 90, admins set it; only the system keeps one for
+      ever (none). Older messages go, with the conversations they leave empty,
+      old logs, and their files once nothing else holds them.
+
+- [x] Inactive organizations — `delete_inactive_organizations(90)`: no connected
+      account, no member sign-in or session and no paid plan for 90 days. Hosted
+      runs it daily (a cron job on prod, not a migration's).
+
+- [x] Deleting an organization waits for its accounts to be disconnected (409) —
+      each through its service: a WhatsApp Web device logged out, a WhatsApp
+      number deregistered or, for coexistence, its WABA unsubscribed.
 
 - [x] UI: the retention setting in the organization settings
 
 - [ ] UI: the delete dialog saying the data goes in the background
 
-- [ ] Contact erasure (issue #17, point 6) — an endpoint the organization calls
-      on a verified request: delete one contact's messages, conversations and
-      address-book entries, answer a confirmation code with a status lookup,
-      backed by an audit table that outlives the organization
+- [x] Contact erasure (issue #17, point 6) — an admin deletes the contact's
+      contacts_addresses row: it is marked (deleted_at) and emptied, and
+      reap_data removes their chat, their messages in groups and channels and
+      their comments stored until then (erased_at). The marked row is the record
+      of the request.
 
 - [ ] User account deletion — someone whose organizations are all deleted keeps
       their auth.users row (email, sign-ins); nothing deletes it
@@ -101,7 +110,8 @@ Monetization
       is a device login, so several tenants can hold live sessions for one
       number at once. Optional: tenant discrimination in generic-webhook.
 
-- [ ] Data export / DB dump
+- [x] Data export — every table is readable as JSON through the REST API and
+      every file through storage; a one-file dump would be a convenience
 
 - [x] Encrypt API keys — stored as their sha256 only (key_hash)
 

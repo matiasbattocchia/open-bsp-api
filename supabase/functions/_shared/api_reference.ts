@@ -80,12 +80,12 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
-**Retention:** \`extra.retention_days\` is how many days messages and logs are kept, counted from when each was stored: a whole number from 1 to 3650, and null keeps them. A new organization starts at 90. Past it, a message is deleted, with its files when nothing else holds them and its conversation when no message is left.
+**Retention:** \`extra.retention_days\` is how many days messages and logs are kept, counted from when each was stored: a whole number from 1 to 365. A new organization starts at 90. It can be changed but not removed (a 403): only the system keeps an organization's messages for ever. Past it, a message is deleted, with its files when nothing else holds them and its conversation when no message is left.
 
-**Deleting** an organization, owners only, \`DELETE /rest/v1/organizations?id=eq.<id>\`: it is gone from the API at once and its accounts disconnect; its data (messages, contacts, members, files) is deleted in the background. Its invoices and payments are kept.
+**Deleting** an organization, owners only, \`DELETE /rest/v1/organizations?id=eq.<id>\`, once its accounts are disconnected (a 409 otherwise): it is gone from the API at once, and its data (messages, contacts, members, files) is deleted in the background. Its invoices and payments are kept. The hosted service deletes an organization that has had no connected account, no member signing in and no paid plan for 90 days.
 
 ### contacts_addresses
-Read only: each account's address book as its service tells it, kept by the webhooks and syncs. A contact is filed when the service names them: a message from or to them, or an entry of an address book the service syncs (\`extra.synced\`: the one a WhatsApp number shares with the WhatsApp Business app, a Slack workspace's directory). To reach a new contact, send them a message: its conversation is created with it.
+Each account's address book as its service tells it, kept by the webhooks and syncs; members read it, admins erase a contact. A contact is filed when the service names them: a message from or to them, or an entry of an address book the service syncs (\`extra.synced\`: the one a WhatsApp number shares with the WhatsApp Business app, a Slack workspace's directory). To reach a new contact, send them a message: its conversation is created with it.
 | Column | Type | Notes |
 |--------|------|-------|
 | organization_id | uuid | PK, FK → organizations.id |
@@ -96,6 +96,10 @@ Read only: each account's address book as its service tells it, kept by the webh
 | status | text | default: active |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
+| deleted_at | timestamptz | when an admin last asked for the contact's erasure |
+| erased_at | timestamptz | when that erasure finished |
+
+**Erasing a contact** (a person's request to be forgotten): admins \`DELETE /rest/v1/contacts_addresses?service=eq.<service>&address=eq.<address>\` (add \`organization_address\` for one account only). The row stays as the record of the request, \`deleted_at\` set and \`extra\` emptied, and webhooks get it as an update. In the background, usually within minutes, the messages stored until then go: their chat, what they wrote in the account's groups and channels, and their comments, with the conversations left empty and their files once nothing holds them; then \`erased_at\` is set. What they write later is kept; another delete erases it too. The organization's own \`contacts\` entry is its to delete.
 
 **WhatsApp addresses:** a contact's address is their phone number (digits, country code first) or, when WhatsApp hides the number of a user with a username, the user ID it gives instead (a BSUID, e.g. \`US.13491208655302741918\`). \`extra\` keeps \`phone_number\`, \`bsuid\` and \`username\`. Either kind of address sends the same way. An Argentine mobile typed without its 9 (\`54\` and ten digits) is filed as WhatsApp names its user, \`549\` and the ten. A Brazilian mobile typed with a 9 its user's WhatsApp ID goes without keeps the typed address: the first send records WhatsApp's number in \`extra.phone_number\`, and what the person sends from it lands in the same contact and conversation (whatsapp and whatsapp-web).
 

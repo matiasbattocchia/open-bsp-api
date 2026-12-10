@@ -21,6 +21,11 @@
 -- book and logs, then its campaigns, metrics and visibility rows. Its row
 -- stays (mark_deleted).
 --
+-- An erased contact (contacts_addresses.deleted_at) of a live account loses
+-- the messages stored up to the request: their chat, what they wrote in the
+-- account's groups and channels, and their comments, with the conversations
+-- left empty. Then the erasure is done (erased_at).
+--
 -- The files of a live organization's deleted messages are storage-gc's too,
 -- once nothing holds them (unreferenced_media). Deleting fires no webhook:
 -- those are for inserts and updates.
@@ -32,7 +37,9 @@ as $$
 declare
   _org record;
   _account record;
+  _contact record;
   _cutoff timestamptz;
+  _limit integer;
   _left integer := budget;
   _n integer;
   _conversations uuid[];
@@ -285,6 +292,94 @@ begin
       and service = _account.service;
   end loop;
 
+  for _contact in
+    select c.organization_id, c.organization_address, c.service, c.address,
+      c.deleted_at
+    from public.contacts_addresses c
+    join public.organizations o
+      on o.id = c.organization_id and o.deleted_at is null
+    join public.organizations_addresses a
+      on a.organization_id = c.organization_id
+      and a.service = c.service
+      and a.address = c.organization_address
+      and a.deleted_at is null
+    where c.deleted_at is not null
+      and (c.erased_at is null or c.erased_at < c.deleted_at)
+    order by c.deleted_at
+  loop
+    exit when _left <= 0;
+
+    _limit := _left;
+
+    with batch as (
+      (
+        select m.id
+        from public.conversations v
+        join public.messages m on m.conversation_id = v.id
+        where v.organization_id = _contact.organization_id
+          and v.organization_address = _contact.organization_address
+          and v.service = _contact.service
+          and v.address = _contact.address
+          and m.created_at <= _contact.deleted_at
+      )
+      union
+      (
+        select m.id
+        from public.conversations v
+        join public.messages m on m.conversation_id = v.id
+        where v.organization_id = _contact.organization_id
+          and v.organization_address = _contact.organization_address
+          and v.service = _contact.service
+          and v.type in ('group', 'channel')
+          and m.sender_address = _contact.address
+          and m.created_at <= _contact.deleted_at
+      )
+      union
+      (
+        select m.id
+        from public.messages m
+        where m.organization_id = _contact.organization_id
+          and m.sender_address = _contact.address
+          and m.content ->> 'kind' = 'comment'
+          and m.organization_address = _contact.organization_address
+          and m.service = _contact.service
+          and m.created_at <= _contact.deleted_at
+      )
+      limit _limit
+    ), gone as (
+      delete from public.messages m
+      using batch b
+      where m.id = b.id
+      returning m.conversation_id
+    )
+    select count(*), array_agg(distinct g.conversation_id)
+    into _n, _conversations
+    from gone g;
+
+    _left := _left - _n;
+
+    -- Short of the limit, the batch took them all.
+    if _n < _limit then
+      update public.contacts_addresses
+      set erased_at = _contact.deleted_at
+      where organization_id = _contact.organization_id
+        and organization_address = _contact.organization_address
+        and service = _contact.service
+        and address = _contact.address
+        and deleted_at = _contact.deleted_at;
+    end if;
+
+    delete from public.conversations v
+    where v.id = any (_conversations)
+      and not exists (
+        select 1 from public.messages m
+        where m.conversation_id = v.id
+      );
+
+    get diagnostics _n = row_count;
+    _left := _left - _n;
+  end loop;
+
   return budget - greatest(_left, 0);
 end;
 $$;
@@ -380,8 +475,64 @@ as $$
   limit n;
 $$;
 
+-- Deletes the organizations nobody uses any more and returns how many: older
+-- than `days`, none of whose accounts has been connected for `days` (counted
+-- from the last change to an account, its disconnection among them), that no
+-- member has signed in to or kept a session open in for `days`, and that pay
+-- nothing. The delete marks each one (mark_deleted) and reap_data does the
+-- rest. Hosted OpenBSP runs it daily with 90 days (a cron job of its own, not
+-- a migration's); a self-hosted instance schedules it if it wants the same.
+create function public.delete_inactive_organizations(days integer default 90)
+returns integer
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _since timestamptz := now() - make_interval(days => days);
+  _ids uuid[];
+begin
+  select array_agg(o.id) into _ids
+  from public.organizations o
+  where o.deleted_at is null
+    and o.created_at < _since
+    and not exists (
+      select 1 from public.organizations_addresses a
+      where a.organization_id = o.id
+        and a.service <> 'local'
+        and (a.status = 'connected' or a.updated_at >= _since)
+    )
+    and not exists (
+      select 1
+      from public.agents g
+      join auth.users u on u.id = g.user_id
+      where g.organization_id = o.id
+        and (
+          u.last_sign_in_at >= _since
+          or exists (
+            select 1 from auth.sessions s
+            where s.user_id = u.id
+              and coalesce(s.refreshed_at, s.updated_at, s.created_at) >= _since
+          )
+        )
+    )
+    and not exists (
+      select 1
+      from billing.subscriptions s
+      join billing.plans p on p.id = s.plan_id
+      where s.organization_id = o.id
+        and p.price > 0
+    );
+
+  delete from public.organizations where id = any (_ids);
+
+  return coalesce(cardinality(_ids), 0);
+end;
+$$;
+
 -- The cron runs reap_data, and storage-gc asks for unreferenced_media with the
 -- service role. A function is born executable by every API role.
 revoke execute on function public.reap_data(integer) from public, anon, authenticated;
 revoke execute on function public.unreferenced_media(integer) from public, anon, authenticated;
 revoke execute on function public.account_has_data(uuid, public.service, text) from public, anon, authenticated;
+revoke execute on function public.delete_inactive_organizations(integer) from public, anon, authenticated;

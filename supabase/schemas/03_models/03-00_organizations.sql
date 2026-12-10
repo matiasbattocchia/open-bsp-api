@@ -35,16 +35,17 @@ add constraint organizations_extra_size
 check (octet_length(extra::text) <= 65536);
 
 -- How many days the organization keeps its messages (`extra.retention_days`,
--- see reap_data): a whole number from 1 to 3650, counted from when each was
--- stored; absent, for ever. New organizations start at 90 (set_retention);
--- owners change it (05-00), since lowering it deletes.
+-- see reap_data): a whole number from 1 to 365, counted from when each was
+-- stored. New organizations start at 90; absent keeps them for ever, which
+-- only the system sets (set_retention). Whoever edits the organization (05-00)
+-- changes it.
 alter table only public.organizations
 add constraint organizations_retention_days_check
 check (
   case jsonb_typeof(extra -> 'retention_days')
     when 'number' then
       (extra ->> 'retention_days')::numeric >= 1
-      and (extra ->> 'retention_days')::numeric <= 3650
+      and (extra ->> 'retention_days')::numeric <= 365
       and (extra ->> 'retention_days')::numeric % 1 = 0
     else extra -> 'retention_days' is null
   end
@@ -56,11 +57,13 @@ check (
   domain ~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$'
 );
 
+-- After set_extra (triggers run by name), so an update is judged on the
+-- merged extra.
 create trigger set_retention
-before insert
+before insert or update
 on public.organizations
 for each row
-execute function public.before_insert_on_organizations();
+execute function public.set_retention();
 
 create trigger mark_deleted
 before delete

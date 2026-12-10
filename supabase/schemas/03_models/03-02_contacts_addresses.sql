@@ -6,11 +6,20 @@ create table public.contacts_addresses (
   extra jsonb,
   status text default 'active'::text not null,
   created_at timestamp with time zone default now() not null,
-  updated_at timestamp with time zone default now() not null
+  updated_at timestamp with time zone default now() not null,
+  -- When an admin last asked for the contact's erasure: a delete through the
+  -- API marks the row (mark_deleted) and empties extra, and reap_data removes
+  -- what was said with them up to then. The row stays, the record of the
+  -- request; what the contact writes later is kept, and another delete erases
+  -- that too.
+  deleted_at timestamp with time zone,
+  -- When reap_data finished the erasure asked at deleted_at.
+  erased_at timestamp with time zone
 );
 
 -- A row is an entry in ONE connection's address book, mirrored from the
--- service: its webhooks and syncs write it, members only read it (05-02).
+-- service: its webhooks and syncs write it, members read it and admins ask
+-- for a contact's erasure by deleting it (05-02).
 -- The account key (organization_id, service, organization_address) is part of
 -- the PK:
 --
@@ -43,6 +52,18 @@ add constraint contacts_addresses_organization_id_fkey
 foreign key (organization_id)
 references public.organizations(id)
 on delete cascade;
+
+create trigger mark_deleted
+before delete
+on public.contacts_addresses
+for each row
+execute function public.before_delete_on_contacts_addresses();
+
+-- The erasures reap_data has yet to finish.
+create index contacts_addresses_deleted_at_idx
+on public.contacts_addresses
+using btree (deleted_at)
+where deleted_at is not null;
 
 create trigger set_extra
 before update

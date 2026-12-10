@@ -25,8 +25,8 @@ export type PreprocessingConfig = {
 export type OrganizationExtra = {
   media_preprocessing?: PreprocessingConfig;
   error_messages_direction?: "internal" | "outgoing";
-  // Days messages and logs are kept, a whole number from 1 to 3650; absent
-  // keeps them. Null in an update removes it.
+  // Days messages and logs are kept, a whole number from 1 to 365. Absent
+  // keeps them, which only the system sets: an update can't remove it.
   retention_days?: number | null;
 };
 

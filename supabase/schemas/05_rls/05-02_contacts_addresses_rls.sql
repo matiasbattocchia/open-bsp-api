@@ -1,8 +1,8 @@
 alter table public.contacts_addresses enable row level security;
 
 -- A contact row is an entry in one connection's address book, as the service
--- tells it: the webhooks and syncs write it, with the service role, and members
--- only read it. Reading applies the ACCOUNT rule via get_visible_addresses():
+-- tells it: the webhooks and syncs write it, with the service role, members
+-- read it, and admins ask for a contact's erasure by deleting it. Reading applies the ACCOUNT rule via get_visible_addresses():
 -- shared inboxes (ownerless accounts) are org-wide, a personal connection's
 -- contacts belong to its owner — same rule the account's conversations follow.
 -- The org filter is redundant with the visibility set but kept for symmetry
@@ -15,6 +15,22 @@ to authenticated, anon
 using (
   organization_id in (
     select private.get_authorized_orgs('member')
+  )
+  and (organization_id, service, organization_address) in (
+    select v.organization_id, v.service, v.address
+    from private.get_visible_addresses() v
+  )
+);
+
+-- An admin asks for a contact's erasure by deleting their row: it is marked,
+-- not deleted (mark_deleted), and reap_data removes what was said with them.
+create policy "admins can erase visible contacts addresses"
+on public.contacts_addresses
+for delete
+to authenticated, anon
+using (
+  organization_id in (
+    select private.get_authorized_orgs('admin')
   )
   and (organization_id, service, organization_address) in (
     select v.organization_id, v.service, v.address
