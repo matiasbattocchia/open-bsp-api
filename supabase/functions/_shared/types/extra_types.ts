@@ -25,6 +25,9 @@ export type PreprocessingConfig = {
 export type OrganizationExtra = {
   media_preprocessing?: PreprocessingConfig;
   error_messages_direction?: "internal" | "outgoing";
+  // Days messages and logs are kept, a whole number from 1 to 3650; absent
+  // keeps them. Null in an update removes it. Owners only.
+  retention_days?: number | null;
 };
 
 export type WhatsAppOrganizationAddressExtra = {
