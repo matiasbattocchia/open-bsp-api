@@ -101,6 +101,16 @@ async function callBridge(
 
   const payload = await response.json().catch(() => ({}));
 
+  // The bridge holds no such session or pairing: one logged out, never
+  // paired, or a QR code left to expire. The caller asked for something that
+  // is not there; the bridge did not fail.
+  if (response.status === 404) {
+    throw new HTTPException(404, {
+      message: "No such WhatsApp Web session",
+      cause: payload,
+    });
+  }
+
   if (!response.ok) {
     throw new HTTPException(502, {
       message: `Bridge responded ${response.status}`,
@@ -229,6 +239,12 @@ app.delete(
         `/sessions/${encodeURIComponent(address)}`,
       );
     } catch (error) {
+      // Gone from the bridge already (WhatsApp logged it out): nothing is
+      // linked, as the row now says.
+      if (error instanceof HTTPException && error.status === 404) {
+        return c.json({});
+      }
+
       // Still linked: the row says so again.
       await setStatus("connected");
       throw error;
