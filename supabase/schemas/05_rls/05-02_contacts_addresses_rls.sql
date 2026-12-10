@@ -2,8 +2,9 @@ alter table public.contacts_addresses enable row level security;
 
 -- A contact row is an entry in one connection's address book, as the service
 -- tells it: the webhooks and syncs write it, with the service role, members
--- read it, and admins ask for a contact's erasure by deleting it. An erased
--- contact's row is read too, the record of the request (deleted_at).
+-- read it, and admins ask for a contact's erasure by deleting it: an erased
+-- contact is gone to the members, like a deleted account, while reap_data
+-- removes what was said with them.
 -- Reading applies the ACCOUNT rule via get_visible_addresses():
 -- shared inboxes (ownerless accounts) are org-wide, a personal connection's
 -- contacts belong to its owner — same rule the account's conversations follow.
@@ -22,6 +23,7 @@ using (
     select v.organization_id, v.service, v.address
     from private.get_visible_addresses() v
   )
+  and deleted_at is null
 );
 
 -- An admin asks for a contact's erasure by deleting their row: it is marked,

@@ -10,9 +10,10 @@ create table public.contacts_addresses (
   -- When an admin asked for the contact's erasure: a delete through the API
   -- marks the row (mark_deleted) and empties extra, and reap_data removes
   -- what was said with them up to then. The row stays, the record of the
-  -- request, which the app hides and the API reads. The service writing them
-  -- again once the erasure is done clears it (a_revive_deleted): what comes
-  -- then is kept, and another delete erases that too.
+  -- request, gone to the members like a deleted account (05-02). The service
+  -- writing them again once the erasure is done clears it
+  -- (a_revive_deleted): what comes then is kept, and another delete erases
+  -- that too.
   deleted_at timestamp with time zone,
   -- When reap_data finished the erasure asked at deleted_at.
   erased_at timestamp with time zone

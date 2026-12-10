@@ -411,8 +411,7 @@ export async function searchContacts(params: SearchContactsParams) {
     .select("phone:address, extra")
     .eq("organization_id", params.orgId)
     .eq("service", "whatsapp")
-    .eq("status", "active")
-    .is("deleted_at", null);
+    .eq("status", "active");
 
   if (allowedContacts.length) {
     query = query.in("address", allowedContacts);
