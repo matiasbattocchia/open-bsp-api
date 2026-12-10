@@ -29,3 +29,16 @@ with check (
   and (storage.foldername(name))[2] in ( select get_authorized_orgs('member')::text )
   and (storage.foldername(name))[3] in ('attachments', 'files')
 );
+
+-- Members delete the organization's own files, as they store them. The other
+-- folders' files go when nothing holds them (storage-gc).
+create policy "members can delete their orgs files"
+on storage.objects
+for delete
+to authenticated, anon
+using (
+  bucket_id = 'media'
+  and (storage.foldername(name))[1] = 'organizations'
+  and (storage.foldername(name))[2] in ( select get_authorized_orgs('member')::text )
+  and (storage.foldername(name))[3] = 'files'
+);
