@@ -72,6 +72,7 @@ import {
 } from "../_shared/supabase.ts";
 import { MAX_STORAGE_UPLOAD_SIZE, uploadToStorage } from "../_shared/media.ts";
 import { isQuotaError } from "../_shared/connections.ts";
+import { addressBook } from "../whatsapp-webhook/addresses.ts";
 import type { Database, Json } from "../_shared/db_types.ts";
 
 type Service = Database["public"]["Enums"]["service"];
@@ -84,6 +85,66 @@ function serviceFromRequest(req: Request): string {
   const slug = segments[0] ?? "";
   if (slug === "generic-webhook") return segments[1] ?? "";
   return slug.replace(/-webhook$/, "");
+}
+
+/** A phone number, as a connector writes one: digits alone. Groups and LIDs
+ * carry their server. */
+const PHONE = /^\d+$/;
+
+/**
+ * Rewrites the batch's phone numbers to the address the account's book files
+ * each person under (addressBook): a number the dispatcher recorded as a
+ * contact's address on the service becomes the address the account wrote.
+ */
+async function fileUnderTheAddressBook(
+  client: Parameters<typeof addressBook>[0],
+  organization_id: string,
+  organization_address: string,
+  service: Service,
+  batch: {
+    messages?: { conversation_address: string; sender_address?: string }[];
+    statuses?: { conversation_address: string }[];
+    contacts?: { address: string }[];
+    rooms?: { address: string }[];
+    edits?: { conversation_address?: string; sender_address?: string }[];
+    revokes?: { conversation_address?: string; sender_address?: string }[];
+  },
+): Promise<void> {
+  const holders: Record<string, unknown>[] = [
+    ...(batch.messages ?? []),
+    ...(batch.statuses ?? []),
+    ...(batch.contacts ?? []),
+    ...(batch.rooms ?? []),
+    ...(batch.edits ?? []),
+    ...(batch.revokes ?? []),
+  ];
+  const keys = ["conversation_address", "sender_address", "address"];
+
+  const phones = new Set<string>();
+  for (const holder of holders) {
+    for (const key of keys) {
+      const value = holder[key];
+      if (typeof value === "string" && PHONE.test(value)) phones.add(value);
+    }
+  }
+  if (phones.size === 0) return;
+
+  const addressOf = await addressBook(
+    client,
+    organization_id,
+    organization_address,
+    service,
+    [...phones].map((phone) => ({ phone })),
+  );
+
+  for (const holder of holders) {
+    for (const key of keys) {
+      const value = holder[key];
+      if (typeof value === "string" && PHONE.test(value)) {
+        holder[key] = addressOf({ phone: value })?.address ?? value;
+      }
+    }
+  }
 }
 
 /** Per-service shared bearer token the connector authenticates with. */
@@ -275,6 +336,20 @@ async function handle(req: Request): Promise<Response> {
   }
 
   const organization_address = batch.organization_address!;
+
+  // A number the service files its user under, where the account wrote
+  // another (a Brazilian mobile with the 9 an older WhatsApp user goes
+  // without): the connector names it in a send's answer, the dispatcher
+  // records it on the contact, and what comes from it is filed under the
+  // written number, one contact and one conversation (addressBook). Before
+  // anything is stored, so a sender's name lands on that contact too.
+  await fileUnderTheAddressBook(
+    client,
+    organization_id,
+    organization_address,
+    service,
+    batch,
+  );
 
   // Sender names ride the messages themselves; fold them into the same
   // upsert as the contacts feed, feed entries last so an explicit contact

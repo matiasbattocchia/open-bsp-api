@@ -12,11 +12,16 @@
 // Contract (single endpoint on the connector, bearer-authenticated):
 //
 //   POST {url}/dispatch  { type: "message", record: MessageRow, media_url? }
-//     → 2xx { external_id: string, status?: "accepted" | "sent" }
+//     → 2xx { external_id: string, status?: "accepted" | "sent",
+//             conversation_address?: string }
 //       Defaults to `accepted` — the connector took the message, same as
 //       every other dispatcher says. A connector that can tell the two apart
 //       may answer `sent` instead, and report `delivered`/`read` later
-//       through the statuses batch.
+//       through the statuses batch. `conversation_address` is the address the
+//       service files the person under, when the record's is written another
+//       way (a Brazilian mobile with the 9 an older WhatsApp user goes
+//       without): recorded on the contact, where the webhook's address book
+//       files what comes from it.
 //     → 4xx permanent failure (message marked failed, no retry), but
 //     → 429 or 503: wait (Retry-After, in seconds, when given), holding the
 //       account's other sends back; other 5xx: transient (kept pending,
@@ -149,6 +154,7 @@ async function dispatch(client: Client, message: MessageRow): Promise<void> {
       const result = (await response.json()) as {
         external_id?: string;
         status?: string;
+        conversation_address?: string;
       };
 
       await commitDispatchedMessage({
@@ -157,6 +163,31 @@ async function dispatch(client: Client, message: MessageRow): Promise<void> {
         externalId: result.external_id,
         status: { [result.status || "accepted"]: new Date().toISOString() },
       });
+
+      // The address the service files the person under, where the record's
+      // is written another way: recorded on the contact, where the webhook's
+      // addressBook files their answers, as whatsapp-dispatcher does.
+      const named = result.conversation_address;
+      const written = message.conversation_address;
+      if (named && written && named !== written) {
+        const { error } = await client
+          .from("contacts_addresses")
+          .upsert({
+            organization_id: message.organization_id,
+            organization_address: message.organization_address,
+            service: message.service,
+            address: written,
+            extra: { phone_number: named },
+          });
+
+        if (error) {
+          log.warn("Could not record a contact's address on the service", {
+            organization_id: message.organization_id,
+            address: message.conversation_address,
+            error: error.message,
+          });
+        }
+      }
     } catch (error) {
       // Network failures (connector down/unreachable) are transient.
       const transient = !(error instanceof ConnectorError) || error.transient;

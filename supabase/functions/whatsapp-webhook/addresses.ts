@@ -22,7 +22,8 @@ export type AddressOf = (identity: Identity) => {
  * their identifiers a message carries. That is their phone number when it is
  * an address of the book; else their BSUID when it is; else the contact that
  * recorded that number as its WhatsApp ID, filed under the number the account
- * typed (whatsapp-dispatcher records it from a send's answer); else, for a
+ * typed (whatsapp-dispatcher, or whatsapp-web-dispatcher for the bridge,
+ * records it from a send's answer); else, for a
  * BSUID alone (a user with a username whose number WhatsApp hides), the
  * address of the contact that recorded that BSUID; and a contact the book
  * does not hold yet gets their phone number, or their BSUID without one.
@@ -31,6 +32,7 @@ export async function addressBook(
   client: SupabaseClient<Database>,
   organization_id: string,
   organization_address: string,
+  service: Database["public"]["Enums"]["service"],
   identities: Identity[],
 ): Promise<AddressOf> {
   const named = identities.flatMap(({ phone, bsuid }) =>
@@ -47,7 +49,7 @@ export async function addressBook(
         .select("address")
         .eq("organization_id", organization_id)
         .eq("organization_address", organization_address)
-        .eq("service", "whatsapp")
+        .eq("service", service)
         .in("address", part)
         .throwOnError()),
   );
@@ -73,7 +75,7 @@ export async function addressBook(
       .select("address, phone_number:extra->>phone_number")
       .eq("organization_id", organization_id)
       .eq("organization_address", organization_address)
-      .eq("service", "whatsapp")
+      .eq("service", service)
       .in("extra->>phone_number", part)
       .order("address")
       .throwOnError());
@@ -104,7 +106,7 @@ export async function addressBook(
       .select("address, bsuid:extra->>bsuid")
       .eq("organization_id", organization_id)
       .eq("organization_address", organization_address)
-      .eq("service", "whatsapp")
+      .eq("service", service)
       .in("extra->>bsuid", part)
       .throwOnError());
 

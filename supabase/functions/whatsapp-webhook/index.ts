@@ -758,6 +758,7 @@ async function processMessage(request: Request): Promise<Response> {
           client,
           org.organization_id,
           org.address,
+          "whatsapp",
           value.user_preferences.map((preference) => ({
             phone: preference.wa_id,
             bsuid: preference.user_id,
@@ -858,6 +859,7 @@ async function processMessage(request: Request): Promise<Response> {
         client,
         organization_id,
         organization_address,
+        "whatsapp",
         identitiesOf(value),
       );
 

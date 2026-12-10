@@ -102,12 +102,12 @@ using btree ((extra->>'bsuid'))
 where service = 'whatsapp';
 
 -- Lookup by WhatsApp ID: the contact a number WhatsApp names is filed under
--- when the account typed it another way, as whatsapp-dispatcher records it
--- from a send's answer (whatsapp-webhook's addressBook).
+-- when the account typed it another way, as whatsapp-dispatcher and
+-- whatsapp-web-dispatcher record it from a send's answer (addressBook).
 create index contacts_addresses_phone_number_idx
 on public.contacts_addresses
 using btree ((extra->>'phone_number'))
-where service = 'whatsapp';
+where service in ('whatsapp', 'whatsapp-web');
 
 -- What changed since a time: a client syncing contacts asks for the rows
 -- updated since its last read, oldest first.

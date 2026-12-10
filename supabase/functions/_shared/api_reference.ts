@@ -97,7 +97,7 @@ Read only: each account's address book as its service tells it, kept by the webh
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
-**WhatsApp addresses:** a contact's address is their phone number (digits, country code first) or, when WhatsApp hides the number of a user with a username, the user ID it gives instead (a BSUID, e.g. \`US.13491208655302741918\`). \`extra\` keeps \`phone_number\`, \`bsuid\` and \`username\`. Either kind of address sends the same way. An Argentine mobile typed without its 9 (\`54\` and ten digits) is filed as WhatsApp names its user, \`549\` and the ten.
+**WhatsApp addresses:** a contact's address is their phone number (digits, country code first) or, when WhatsApp hides the number of a user with a username, the user ID it gives instead (a BSUID, e.g. \`US.13491208655302741918\`). \`extra\` keeps \`phone_number\`, \`bsuid\` and \`username\`. Either kind of address sends the same way. An Argentine mobile typed without its 9 (\`54\` and ten digits) is filed as WhatsApp names its user, \`549\` and the ten. A Brazilian mobile typed with a 9 its user's WhatsApp ID goes without keeps the typed address: the first send records WhatsApp's number in \`extra.phone_number\`, and what the person sends from it lands in the same contact and conversation (whatsapp and whatsapp-web).
 
 ### contacts
 The organization's contacts, kept by its members: a person or an entity, and the addresses that reach them. Nothing links a contact to contacts_addresses: it finds them by what its addresses say, so it can hold an address no account has seen yet, and an address can be in two contacts.
