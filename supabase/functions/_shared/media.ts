@@ -2,6 +2,7 @@ import ky from "ky";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { decodeBase64 } from "jsr:@std/encoding/base64";
 import { encodeBase64Url } from "jsr:@std/encoding/base64url";
+import { crypto as streamingCrypto } from "@std/crypto";
 import { isQuotaError } from "./connections.ts";
 import * as log from "./logger.ts";
 import { APP_URL } from "./urls.ts";
@@ -72,9 +73,12 @@ export async function uploadToStorage(
   file: Blob,
   name?: string,
 ) {
-  // Named after its bytes: the same file is stored once.
-  const buffer = await file.arrayBuffer();
-  const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
+  // Named after its bytes: the same file is stored once. Hashed as it streams,
+  // so the file is held in memory once, whatever its size.
+  const hashBuffer = await streamingCrypto.subtle.digest(
+    "SHA-256",
+    file.stream(),
+  );
   const file_hash = encodeBase64Url(hashBuffer);
 
   const key = `/organizations/${organization_id}/${folder}/${file_hash}`;

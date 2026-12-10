@@ -2,6 +2,7 @@
   "version": "5",
   "specifiers": {
     "jsr:@hono/hono@*": "4.12.24",
+    "jsr:@std/crypto@1.1.0": "1.1.0",
     "jsr:@std/csv@*": "1.0.6",
     "jsr:@std/encoding@*": "1.0.10",
     "jsr:@std/encoding@1.0.10": "1.0.10",
@@ -27,6 +28,9 @@
     },
     "@hono/hono@4.12.24": {
       "integrity": "a74a40f06ae6704ddd0e8e576f6da9d34666c3e1e0f5412a2c1ff800ffd092f4"
+    },
+    "@std/crypto@1.1.0": {
+      "integrity": "b8d6d0a6377a32b213af2661ed7bf1062d94feac0c57def5526a8e74a95c3ec8"
     },
     "@std/csv@1.0.6": {
       "integrity": "52ef0e62799a0028d278fa04762f17f9bd263fad9a8e7f98c14fbd371d62d9fd"
@@ -1296,6 +1300,7 @@
   "workspace": {
     "dependencies": [
       "jsr:@hono/hono@*",
+      "jsr:@std/crypto@1.1.0",
       "jsr:@std/encoding@1.0.10",
       "npm:@google/genai@*",
       "npm:@hono/mcp@*",
