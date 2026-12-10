@@ -49,10 +49,30 @@ Monetization
 - [x] Webhook delivery retries — a queue (webhook_deliveries) with attempts,
       backoff and paused webhooks
 
-- [ ] Batched/async mass deletions — org delete cascades to 15 tables, account
-      delete cascades conversations+messages, and the Meta data-deletion
-      callback fires it unauthenticated. Mark + reap in pg_cron instead of one
-      transaction.
+- [x] Batched organization deletion — a delete marks the organization
+      (deleted_at) and hides it at once; reap_data (pg_cron, every minute)
+      removes its data a batch at a time and storage-gc its files. The row stays
+      with its invoices, payments, ledger and subscription.
+
+- [ ] Batched account deletion — deleting an account still cascades its
+      conversations and messages in one transaction, and the Meta data-deletion
+      callback fires it unauthenticated. Mark + reap like organizations.
+
+- [x] Message retention (issue #17) — `extra.retention_days`, 1–3650, null keeps
+      everything, new organizations start at 90, owners only. Older messages go,
+      with the conversations they leave empty, old logs, and their files once
+      nothing else holds them.
+
+- [ ] UI: the retention setting in the organization settings (owners), and the
+      delete dialog saying the data goes in the background
+
+- [ ] Contact erasure (issue #17, point 6) — an endpoint the organization calls
+      on a verified request: delete one contact's messages, conversations and
+      address-book entries, answer a confirmation code with a status lookup,
+      backed by an audit table that outlives the organization
+
+- [ ] User account deletion — someone whose organizations are all deleted keeps
+      their auth.users row (email, sign-ins); nothing deletes it
 
 - [ ] Move the RLS helpers out of `public`.
 
