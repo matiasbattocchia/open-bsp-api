@@ -336,17 +336,15 @@ as $$
 $$;
 
 -- The files of live organizations that nothing holds, at most `n`, oldest
--- first, for storage-gc to remove from the media bucket: attachments,
--- artifacts and pictures stored more than a day ago that no message holds,
--- anywhere in its content (media_files), and that are no account's or
--- contact's picture. The day is for a file uploaded before the message that
--- sends it. These files are named by their content, so one goes only when its
--- last holder does. A deleted organization's folder goes whole (storage-gc),
--- and the organization's own files (files/<name>) stay until deleted.
---
--- Each file costs a lookup in messages, about a millisecond: each hour of the
--- day checks its own 24th of the files, by a hash of the name, so a request
--- stays within the API's statement timeout and every file is checked daily.
+-- first, for storage-gc to remove from the media bucket. A message holds the
+-- files its content names (messages_media), an account or a contact its
+-- picture: attachments and artifacts are held by messages alone, pictures by
+-- the profiles that show them or by a message. A file goes once nothing holds
+-- it, a day after it was stored, the day being for a file uploaded before the
+-- message that sends it. These files are named by their content, so one goes
+-- only when its last holder does. A deleted organization's folder goes whole
+-- (storage-gc), and the organization's own files (files/<name>) stay until
+-- deleted.
 create function public.unreferenced_media(n integer) returns setof text
 language sql
 stable
@@ -370,11 +368,13 @@ as $$
     and o.name like 'organizations/%'
     and split_part(o.name, '/', 3) in ('attachments', 'artifacts', 'pictures')
     and o.created_at < now() - interval '1 day'
-    and (hashtext(o.name) & 2147483647) % 24 = extract(hour from now())::integer
-    and o.name not in (select p.name from pictures p)
     and not exists (
-      select 1 from public.messages m
-      where public.media_files(m.content) @> array[o.name]
+      select 1 from public.messages_media h
+      where h.name = o.name
+    )
+    and (
+      split_part(o.name, '/', 3) <> 'pictures'
+      or o.name not in (select p.name from pictures p)
     )
   order by o.created_at, o.name
   limit n;

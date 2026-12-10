@@ -15,12 +15,12 @@ import { readIn } from "../_shared/in_list.ts";
  *   rows) or gone. Reconciling against `organizations` also cleans up anything
  *   orphaned by other means.
  * - A live organization's attachments, artifacts and pictures nothing holds
- *   any more: no message, wherever in its content, and no account's or
- *   contact's picture. Retention, a deleted conversation, an erased account or
- *   a new picture leave them behind; files are named by their content, so one
- *   goes only when its last holder does. unreferenced_media hands them over, a
- *   day after they were stored, each run the 24th of the files its hour
- *   checks. Its own files (`files/<name>`) stay until deleted.
+ *   any more: attachments and artifacts no message holds (messages_media),
+ *   pictures no account or contact shows and no message holds. Retention, a
+ *   deleted conversation, an erased account or a new picture leave them
+ *   behind; files are named by their content, so one goes only when its last
+ *   holder does. unreferenced_media hands them over, a day after they were
+ *   stored. Its own files (`files/<name>`) stay until deleted.
  *
  * Bounded + restartable: at most MAX_DELETES_PER_RUN objects are removed per
  * invocation. Because it deletes what it lists (no offset), the next run

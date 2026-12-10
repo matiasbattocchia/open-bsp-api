@@ -13,10 +13,14 @@
 // Contract (bearer-authenticated with the shared connector token):
 //
 //   POST /<slug>          JSON event batch (shape below)
-//   POST /<slug>/media    multipart form: file=<blob> [, name=<filename>],
-//                         plus organization_address; responds
+//   POST /<slug>/media    multipart form: file=<blob> [, name=<filename>]
+//                         [, folder=attachments|pictures], plus
+//                         organization_address; responds
 //                         { uri: "internal://media/..." } for use in a
-//                         subsequent FilePart.
+//                         subsequent FilePart, or `pictures` for a profile's
+//                         picture (contacts' and the account's extra): a
+//                         message holds an attachment, a profile its picture,
+//                         and storage-gc keeps each while its holder does.
 //
 // Event batch:
 //
@@ -233,9 +237,16 @@ async function handle(req: Request): Promise<Response> {
     const file = form.get("file");
     const name = form.get("name");
     const organization_address = form.get("organization_address");
+    const folder = form.get("folder") ?? "attachments";
 
     if (!(file instanceof Blob) || typeof organization_address !== "string") {
       return new Response("file and organization_address are required", {
+        status: 400,
+      });
+    }
+
+    if (folder !== "attachments" && folder !== "pictures") {
+      return new Response("folder is attachments or pictures", {
         status: 400,
       });
     }
@@ -254,7 +265,7 @@ async function handle(req: Request): Promise<Response> {
     const uri = await uploadToStorage(
       client,
       organization_id,
-      "attachments",
+      folder,
       file,
       typeof name === "string" ? name : undefined,
     );

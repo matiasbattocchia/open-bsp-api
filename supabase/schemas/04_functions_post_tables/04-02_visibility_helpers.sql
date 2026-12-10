@@ -161,7 +161,7 @@ $$;
 -- organizations/<org>/<folder>/<file>). Rule: an object no message holds
 -- stays org-scoped (covers freshly uploaded files whose message doesn't
 -- exist yet, and account and contact pictures); a held object requires at
--- least one message holding it, anywhere in its content (media_files), whose
+-- least one message holding it (messages_media), whose
 -- conversation the caller can see. SECURITY DEFINER on
 -- purpose: with invoker rights the invisible referencing messages would be
 -- hidden by RLS and the check could not distinguish "unreferenced" from
@@ -174,8 +174,9 @@ set search_path to ''
 as $$
   with refs as (
     select m.conversation_id, m.organization_id, m.service, m.organization_address
-    from public.messages m
-    where public.media_files(m.content) @> array[object_name]
+    from public.messages_media h
+    join public.messages m on m.id = h.message_id
+    where h.name = object_name
   )
   select
     not exists (select 1 from refs)

@@ -1319,6 +1319,30 @@ export type Database = {
           },
         ]
       }
+      messages_media: {
+        Row: {
+          message_id: string
+          name: string
+        }
+        ComputedFields: never
+        Insert: {
+          message_id: string
+          name: string
+        }
+        Update: {
+          message_id?: string
+          name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "messages_media_message_id_fkey"
+            columns: ["message_id"]
+            isOneToOne: false
+            referencedRelation: "messages"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       metrics: {
         Row: {
           breakdown: string | null

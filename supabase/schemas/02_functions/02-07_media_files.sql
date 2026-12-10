@@ -5,7 +5,7 @@
 -- as text, all of them are the same link, ended by the quote that closes its
 -- string, the backslash before that quote inside a string, or a space. A link
 -- closing a sentence leaves its punctuation: no file name ends in one.
--- Immutable, for the index on messages (messages_media_files_idx).
+-- Immutable: a value always names the same files.
 create function public.media_files(value jsonb) returns text[]
 language sql
 immutable
