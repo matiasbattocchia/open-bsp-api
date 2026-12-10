@@ -556,16 +556,12 @@ self-contained in GitHub Actions instead of relying on Supabase's integration.
 
 </details>
 
-**Inactive organizations.** The hosted service deletes, daily, the organizations
-that have had no connected account, no member signing in and no paid plan for 90
-days. A self-hosted instance does not, unless it schedules the same job in its
-database:
+**Inactive organizations.** A daily job deletes the organizations that have had
+no connected account, no member signing in and no paid plan for 90 days, with
+their data. To keep them, unschedule it:
 
 ```sql
-select cron.schedule(
-  'delete-inactive-organizations', '17 4 * * *',
-  'select public.delete_inactive_organizations(90)'
-);
+select cron.unschedule('delete-inactive-organizations');
 ```
 
 ## WhatsApp integration

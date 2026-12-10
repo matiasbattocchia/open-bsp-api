@@ -480,8 +480,7 @@ $$;
 -- from the last change to an account, its disconnection among them), that no
 -- member has signed in to or kept a session open in for `days`, and that pay
 -- nothing. The delete marks each one (mark_deleted) and reap_data does the
--- rest. Hosted OpenBSP runs it daily with 90 days (a cron job of its own, not
--- a migration's); a self-hosted instance schedules it if it wants the same.
+-- rest. A cron job runs it daily with 90 days (delete-inactive-organizations).
 create function public.delete_inactive_organizations(days integer default 90)
 returns integer
 language plpgsql

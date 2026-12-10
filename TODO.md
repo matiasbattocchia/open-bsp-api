@@ -67,8 +67,8 @@ Monetization
       old logs, and their files once nothing else holds them.
 
 - [x] Inactive organizations — `delete_inactive_organizations(90)`: no connected
-      account, no member sign-in or session and no paid plan for 90 days. Hosted
-      runs it daily (a cron job on prod, not a migration's).
+      account, no member sign-in or session and no paid plan for 90 days, run
+      daily by a cron job (self-hosters unschedule it to opt out).
 
 - [x] Deleting an organization waits for its accounts to be disconnected (409) —
       each through its service: a WhatsApp Web device logged out, a WhatsApp

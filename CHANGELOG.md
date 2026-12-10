@@ -64,3 +64,6 @@
   its accounts first.
 - An admin's delete of a `contacts_addresses` row erases the contact: the row
   stays, marked (`deleted_at`), and their messages stored until then go.
+- A daily job deletes the organizations with no connected account, no member
+  signing in and no paid plan for 90 days
+  (`cron.unschedule('delete-inactive-organizations')` keeps them).
