@@ -153,7 +153,7 @@ export async function fromMCP(
     }
     case "image": {
       const file = base64ToBlob(part.data, part.mimeType);
-      const uri = await uploadToStorage(client, org.id, file);
+      const uri = await uploadToStorage(client, org.id, "artifacts", file);
 
       return {
         type: "file",
@@ -167,7 +167,7 @@ export async function fromMCP(
     }
     case "audio": {
       const file = base64ToBlob(part.data, part.mimeType);
-      const uri = await uploadToStorage(client, org.id, file);
+      const uri = await uploadToStorage(client, org.id, "artifacts", file);
 
       return {
         type: "file",
@@ -184,7 +184,7 @@ export async function fromMCP(
         const file = new Blob([part.resource.text as string], {
           type: part.resource.mimeType || "text/plain",
         });
-        const uri = await uploadToStorage(client, org.id, file);
+        const uri = await uploadToStorage(client, org.id, "artifacts", file);
 
         return {
           type: "file",
@@ -202,7 +202,7 @@ export async function fromMCP(
           part.resource.blob as string,
           part.resource.mimeType,
         );
-        const uri = await uploadToStorage(client, org.id, file);
+        const uri = await uploadToStorage(client, org.id, "artifacts", file);
 
         return {
           type: "file",
@@ -218,7 +218,7 @@ export async function fromMCP(
     }
     case "resource_link": {
       const file = await fetchMedia(part.uri);
-      const uri = await uploadToStorage(client, org.id, file);
+      const uri = await uploadToStorage(client, org.id, "artifacts", file);
 
       return {
         type: "file",

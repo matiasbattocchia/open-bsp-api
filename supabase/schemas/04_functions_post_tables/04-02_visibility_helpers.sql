@@ -158,7 +158,7 @@ as $$
 $$;
 
 -- Whether the caller may download a media object (storage path
--- organizations/<org>/attachments/<file>). Rule: an object no message holds
+-- organizations/<org>/<folder>/<file>). Rule: an object no message holds
 -- stays org-scoped (covers freshly uploaded files whose message doesn't
 -- exist yet, and account and contact pictures); a held object requires at
 -- least one message holding it, anywhere in its content (media_files), whose

@@ -613,6 +613,7 @@ async function downloadMediaItem(
     message.content.file.uri = await uploadToStorage(
       client,
       event.account.organization_id,
+      "attachments",
       file,
       message.content.file.name,
     );

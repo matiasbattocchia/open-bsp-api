@@ -356,7 +356,13 @@ async function storeFile(
   }
 
   // Store the file, and overwrite the IG media URL with the internal uri
-  const uri = await uploadToStorage(client, organization_id, file, filename);
+  const uri = await uploadToStorage(
+    client,
+    organization_id,
+    "attachments",
+    file,
+    filename,
+  );
 
   return { ...part, file: { ...part.file, uri } };
 }

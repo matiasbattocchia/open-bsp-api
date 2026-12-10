@@ -178,13 +178,13 @@ end;
 $$;
 
 -- The files of live organizations that nothing holds, at most `n`, oldest
--- first, for storage-gc to remove from the media bucket: attachments stored
--- more than a day ago that no message holds, anywhere in its content
--- (media_files), and that are no account's or contact's picture. The day is
--- for a file uploaded before the message that sends it. Files are named by
--- their content, so a file goes only when its last holder does. A deleted
--- organization's folder goes whole (storage-gc), and files outside
--- attachments/ are left alone.
+-- first, for storage-gc to remove from the media bucket: attachments,
+-- artifacts and pictures stored more than a day ago that no message holds,
+-- anywhere in its content (media_files), and that are no account's or
+-- contact's picture. The day is for a file uploaded before the message that
+-- sends it. These files are named by their content, so one goes only when its
+-- last holder does. A deleted organization's folder goes whole (storage-gc),
+-- and the organization's own files (files/<name>) stay until deleted.
 create function public.unreferenced_media(n integer) returns setof text
 language sql
 stable
@@ -205,7 +205,8 @@ as $$
     on g.id::text = split_part(o.name, '/', 2)
     and g.deleted_at is null
   where o.bucket_id = 'media'
-    and o.name like 'organizations/%/attachments/%'
+    and o.name like 'organizations/%'
+    and split_part(o.name, '/', 3) in ('attachments', 'artifacts', 'pictures')
     and o.created_at < now() - interval '1 day'
     and o.name not in (select p.name from pictures p)
     and not exists (

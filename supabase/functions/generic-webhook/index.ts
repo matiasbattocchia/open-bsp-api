@@ -191,6 +191,7 @@ async function handle(req: Request): Promise<Response> {
     const uri = await uploadToStorage(
       client,
       organization_id,
+      "attachments",
       file,
       typeof name === "string" ? name : undefined,
     );

@@ -10,15 +10,17 @@ import { readIn } from "../_shared/in_list.ts";
  *
  * - A deleted organization's files. `storage.objects` has no FK to
  *   `organizations` (the org id only lives in the path
- *   `organizations/<org_id>/attachments/<file_id>`), so it lists the org
- *   folders and drains those whose organization is marked deleted (reap_data
- *   removes its rows) or gone. Reconciling against `organizations` also cleans
- *   up anything orphaned by other means.
- * - A live organization's files nothing holds any more: no message, wherever
- *   in its content, and no account's or contact's picture. Retention, a
- *   deleted conversation or an erased account leave them behind; files are
- *   named by their content, so one goes only when its last holder does.
- *   unreferenced_media hands them over, a day after they were stored.
+ *   `organizations/<org_id>/<folder>/<file>`), so it lists the org folders and
+ *   drains those whose organization is marked deleted (reap_data removes its
+ *   rows) or gone. Reconciling against `organizations` also cleans up anything
+ *   orphaned by other means.
+ * - A live organization's attachments, artifacts and pictures nothing holds
+ *   any more: no message, wherever in its content, and no account's or
+ *   contact's picture. Retention, a deleted conversation, an erased account or
+ *   a new picture leave them behind; files are named by their content, so one
+ *   goes only when its last holder does. unreferenced_media hands them over, a
+ *   day after they were stored. Its own files (`files/<name>`) stay until
+ *   deleted.
  *
  * Bounded + restartable: at most MAX_DELETES_PER_RUN objects are removed per
  * invocation. Because it deletes what it lists (no offset), the next run
@@ -86,7 +88,7 @@ async function drainPrefix(
       else files.push(`${prefix}/${item.name}`);
     }
 
-    // Drain nested folders first (rare; v1 paths are flat under attachments).
+    // Drain nested folders first (rare: stored files sit flat in their folder).
     for (const folder of folders) {
       removed += await drainPrefix(client, folder, budget);
       if (budget.left <= 0) return removed;

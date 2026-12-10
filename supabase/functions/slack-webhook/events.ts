@@ -710,6 +710,7 @@ async function downloadFile(
       uri: await uploadToStorage(
         ctx.client,
         ctx.organization_id,
+        "attachments",
         blob,
         file.name,
       ),

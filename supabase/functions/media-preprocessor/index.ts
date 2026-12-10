@@ -421,7 +421,7 @@ async function analyzeFile(
       type: "text/markdown",
     });
 
-    const uri = await uploadToStorage(client, org.id, file);
+    const uri = await uploadToStorage(client, org.id, "artifacts", file);
 
     artifacts.push({
       type: "file",
@@ -454,7 +454,7 @@ async function analyzeFile(
       type: "text/csv",
     });
 
-    const uri = await uploadToStorage(client, org.id, file);
+    const uri = await uploadToStorage(client, org.id, "artifacts", file);
 
     artifacts.push({
       type: "file",

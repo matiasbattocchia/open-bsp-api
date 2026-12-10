@@ -354,7 +354,13 @@ async function downloadMediaItem({
   const file = await fetchMedia(mediaMetadata.url, access_token);
 
   // Store the file
-  const uri = await uploadToStorage(client, organization_id, file, filename);
+  const uri = await uploadToStorage(
+    client,
+    organization_id,
+    "attachments",
+    file,
+    filename,
+  );
 
   message.content.file.uri = uri; // Overwrite WA media id with the internal uri
 

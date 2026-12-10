@@ -1230,6 +1230,7 @@ export async function selectAsCsvImplementation(
       file_uri: await uploadToStorage(
         supabaseClient,
         context.organization.id,
+        "artifacts",
         file,
         input.file_name,
       ),

@@ -171,9 +171,10 @@ export type FilePart = {
   kind: (typeof MediaTypes)[number];
   file: {
     mime_type: string;
-    // internal://media/organizations/${organization_id}/attachments/${hash},
-    // or an external http(s) URL — those are never downloaded on our side;
-    // dispatchers pass them as links for the service to fetch itself.
+    // A stored file, internal://media/organizations/<org>/<folder>/<file>
+    // (attachments, artifacts, pictures or files), or an external http(s)
+    // URL: those are never downloaded on our side; dispatchers pass them as
+    // links for the service to fetch itself.
     uri: string;
     name?: string;
     size?: number; // unknown for external URLs

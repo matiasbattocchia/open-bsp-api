@@ -190,7 +190,7 @@ end;
 $$;
 
 -- Trigger: check storage limit before upload
--- Path convention: organizations/<org_id>/attachments/<file_id>
+-- Path convention: organizations/<org_id>/<folder>/<file>
 create function billing.check_storage_limit() returns trigger
 language plpgsql
 security definer
@@ -212,7 +212,7 @@ end;
 $$;
 
 -- Trigger: update storage usage after insert or delete
--- Path convention: organizations/<org_id>/attachments/<file_id>
+-- Path convention: organizations/<org_id>/<folder>/<file>
 create function billing.update_storage_usage() returns trigger
 language plpgsql
 security definer

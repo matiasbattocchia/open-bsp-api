@@ -1,5 +1,5 @@
 -- The stored files a jsonb value holds, by their names in the media bucket
--- (organizations/<org>/attachments/<file>): every internal://media/ link in
+-- (organizations/<org>/<folder>/<file>): every internal://media/ link in
 -- it, wherever it sits. A file part, an artifact, a v0 message's media, a post's
 -- data, a tool call's arguments written as a string or a link in a text: read
 -- as text, all of them are the same link, ended by the quote that closes its

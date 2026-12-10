@@ -51,18 +51,33 @@ export function base64ToBlob(base64: string, mime_type?: string) {
   return new Blob([buffer], { type: mime_type || "application/octet-stream" });
 }
 
+/**
+ * The folders under `organizations/<org>/` that hold files named by the
+ * SHA-256 of their bytes, each removed by storage-gc once nothing holds it:
+ * - attachments: what a message carries, a contact's or a member's file, a
+ *   post's medium or cover;
+ * - artifacts: what AI makes, the preprocessor's transcripts and tables, an AI
+ *   agent's query results, the files its tools return;
+ * - pictures: the profile pictures of accounts and contacts.
+ *
+ * The organization's own files, `files/<name>`, come only through the API and
+ * stay until deleted.
+ */
+export type StorageFolder = "attachments" | "artifacts" | "pictures";
+
 export async function uploadToStorage(
   client: SupabaseClient,
   organization_id: string,
+  folder: StorageFolder,
   file: Blob,
   name?: string,
 ) {
-  // Use a hash of the file contents as the file id to help with deduplication
+  // Named after its bytes: the same file is stored once.
   const buffer = await file.arrayBuffer();
   const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
   const file_hash = encodeBase64Url(hashBuffer);
 
-  const key = `/organizations/${organization_id}/attachments/${file_hash}`;
+  const key = `/organizations/${organization_id}/${folder}/${file_hash}`;
 
   const { error } = await client.storage.from("media").upload(key, file, {
     upsert: true,
@@ -148,7 +163,12 @@ export async function storePostThumbnail(
     const file = await downloadImage(url, "a post's cover", details);
     if (!file) return;
 
-    const uri = await uploadToStorage(client, organization_id, file);
+    const uri = await uploadToStorage(
+      client,
+      organization_id,
+      "attachments",
+      file,
+    );
     return { uri, mime_type: file.type, size: file.size };
   } catch (error) {
     logUnstored("A post's cover was not stored", error, details);
@@ -177,7 +197,7 @@ export async function storePicture(
     const file = await downloadImage(url, "a profile picture", details);
     if (!file) return;
 
-    return await uploadToStorage(client, organization_id, file);
+    return await uploadToStorage(client, organization_id, "pictures", file);
   } catch (error) {
     logUnstored("A profile picture was not stored", error, details);
   }
