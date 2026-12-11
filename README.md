@@ -381,22 +381,27 @@ Partner**.
 
 ### Plans
 
-|                 | Free             | Starter     | Pro          | Business     |
-| --------------- | ---------------- | ----------- | ------------ | ------------ |
-| Price           | $0               | $5 / month  | $20 / month  | $99 / month  |
-| Messages        | 5k / month       | 15k / month | 100k / month | 750k / month |
-| Extra messages  | —                | $0.001 each | $0.0006 each | $0.0004 each |
-| Messages, up to | 5k / month       | 50k / month | 300k / month | 2M / month   |
-| Storage         | 1 GB             | 10 GB       | 50 GB        | 250 GB       |
-| Extra storage   | —                | $0.10 / GB  | $0.06 / GB   | $0.04 / GB   |
-| Storage, up to  | 1 GB             | 25 GB       | 250 GB       | 1 TB         |
-| Conversations   | Unlimited        | Unlimited   | Unlimited    | Unlimited    |
-| Connections     | 3                | Unlimited   | Unlimited    | Unlimited    |
-| AI Credits      | $1.00 (one-time) | —           | —            | —            |
+|                 | Free             | Starter            | Pro                | Business           |
+| --------------- | ---------------- | ------------------ | ------------------ | ------------------ |
+| Price           | $0               | $5 / month         | $20 / month        | $99 / month        |
+| Messages        | 5k / month       | 15k / month        | 100k / month       | 750k / month       |
+| Extra messages  | —                | $0.001 each        | $0.0006 each       | $0.0004 each       |
+| Messages, up to | 5k / month       | 50k / month        | 300k / month       | 2M / month         |
+| Storage         | 1 GB             | 10 GB              | 50 GB              | 250 GB             |
+| Extra storage   | —                | $0.10 / GB a month | $0.06 / GB a month | $0.04 / GB a month |
+| Storage, up to  | 1 GB             | 25 GB              | 250 GB             | 1 TB               |
+| Conversations   | Unlimited        | Unlimited          | Unlimited          | Unlimited          |
+| Connections     | 3                | Unlimited          | Unlimited          | Unlimited          |
+| AI Credits      | $1.00 (one-time) | —                  | —                  | —                  |
 
 Messages count both ways: sent and received, on any channel, including those
 sent from the phone or a linked device. On Free, once the month's messages run
 out, sending stops until the next month; received messages keep arriving.
+
+Extra storage is charged on the month's average: the storage kept at the end of
+each day, above the plan's included storage, averaged over the month's days.
+Extra messages and storage are billed for the month they were used; the plan
+itself, in advance.
 
 Plans run by calendar month (UTC). An upgrade takes effect at once: it costs the
 price difference for the days left in the month, and that month's included
