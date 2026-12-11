@@ -584,8 +584,9 @@ $$;
 -- one granted by hand; a downgrade takes the plan's own. A move from a free
 -- plan to a paid one starts a cycle: the anchor moves to that day. The
 -- billing edge function calls it right after writing an upgrade, and pg_cron
--- hourly for the downgrades due at the end of a cycle. A change that charges
--- is drafted an invoice (billing.draft_change_invoice). Harmless to whoever could call it: it only makes
+-- hourly for the downgrades due at the end of a cycle. A move to a paid plan
+-- gives the organization its billing account (billing.account_for), and a
+-- change that charges is drafted an invoice (billing.draft_change_invoice). Harmless to whoever could call it: it only makes
 -- changes already written, once they are due.
 create function billing.apply_subscription_changes(
   _organization_id uuid default null
@@ -606,6 +607,7 @@ begin
       c.to_plan_id,
       p.min_tier,
       c.amount,
+      p.price > 0 as to_paid,
       p.price > coalesce(f.price, 0) as is_upgrade,
       coalesce(f.price, 0) = 0 and p.price > 0 as starts_cycle
     from billing.subscription_changes c
@@ -646,6 +648,10 @@ begin
     set status = 'applied',
         applied_at = now()
     where id = _change.id;
+
+    if _change.to_paid then
+      perform billing.account_for(_change.organization_id);
+    end if;
 
     if _change.amount > 0 then
       perform billing.draft_change_invoice(_change.id);
@@ -706,8 +712,8 @@ end;
 $$;
 
 -- The account an organization's invoices are made out to: its
--- subscription's, or a new one named after the organization, which the
--- subscription then keeps.
+-- subscription's, or a new one, which the subscription then keeps: named
+-- after the organization, and with its owner's email when it has one owner.
 create function billing.account_for(_organization_id uuid) returns uuid
 language plpgsql
 security definer
@@ -725,8 +731,18 @@ begin
     return _account_id;
   end if;
 
-  insert into billing.accounts (name)
-  select o.name
+  insert into billing.accounts (name, email)
+  select
+    o.name,
+    (
+      select min(u.email)
+      from public.agents a
+      join auth.users u on u.id = a.user_id
+      where a.organization_id = o.id
+        and a.role = 'owner'
+        and a.deleted_at is null
+      having count(*) = 1
+    )
   from public.organizations o
   where o.id = _organization_id
   returning id into _account_id;

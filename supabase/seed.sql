@@ -892,6 +892,61 @@ group by interval, period
 on conflict (organization_id, product_id, interval, period)
 do update set quantity = billing.usage.quantity + excluded.quantity;
 
+-- Mountain Peaks paid for starter for two cycles, from the 1st two months
+-- ago, and moved back to free this month: its billing account, the plan
+-- changes and their invoices, as billing.draft_change_invoice and
+-- billing.draft_cycle_invoice write them, issued and partly paid. The last
+-- one, for the cycle that just ended, only charges what it used past starter.
+insert into billing.accounts (id, name, email, tax_id, country) values
+  ('c4d5e6f7-a8b9-4c0d-9e1f-2a3b4c5d6e7f', 'Mountain Peaks S.A.', 'billing@mountainpeaks.test', '30-71234567-8', 'AR');
+
+update billing.subscriptions
+set account_id = 'c4d5e6f7-a8b9-4c0d-9e1f-2a3b4c5d6e7f',
+  cycle_anchor = (date_trunc('month', current_date) - interval '2 months')::date
+where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c';
+
+with m as (select date_trunc('month', current_date)::date as m)
+insert into billing.subscription_changes (id, organization_id, from_plan_id, to_plan_id, status, effective_at, amount, applied_at)
+select * from (values
+  ('d5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80'::uuid, '3a182d8d-d6d8-44bd-b021-029915476b8c'::uuid, 'free', 'starter', 'applied',
+   (select m from m) - interval '2 months' + interval '10 hours', 5, (select m from m) - interval '2 months' + interval '10 hours'),
+  ('e6f7a8b9-c0d1-4e2f-9a3b-4c5d6e7f8091'::uuid, '3a182d8d-d6d8-44bd-b021-029915476b8c'::uuid, 'starter', 'free', 'applied',
+   (select m from m)::timestamp at time zone 'UTC', 0, (select m from m)::timestamp at time zone 'UTC' + interval '5 minutes')
+) as v;
+
+with m as (select date_trunc('month', current_date)::date as m)
+insert into billing.invoices (id, organization_id, account_id, number, subscription_change_id, period_start, period_end, status, currency, subtotal, issued_at)
+select v.id, '3a182d8d-d6d8-44bd-b021-029915476b8c', 'c4d5e6f7-a8b9-4c0d-9e1f-2a3b4c5d6e7f', v.number, v.change_id,
+  (m - v.start_months * interval '1 month')::date, (m - v.end_months * interval '1 month')::date,
+  v.status, 'USD', v.subtotal, m - v.start_months * interval '1 month' + v.issued_after
+from m, (values
+  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 1, 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80'::uuid, 2, 1, 'paid', 5.00, interval '10 hours 30 minutes'),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2, null, 2, 1, 'paid', 8.12, interval '1 month 15 minutes'),
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 3, null, 1, 0, 'issued', 1.45, interval '1 month 15 minutes')
+) as v (id, number, change_id, start_months, end_months, status, subtotal, issued_after);
+
+with m as (select date_trunc('month', current_date)::date as m)
+insert into billing.invoices_items (invoice_id, type, plan_id, product_id, quantity, unit_price, amount, period_start, period_end)
+select v.invoice_id, v.type, v.plan_id, v.product_id, v.quantity, v.unit_price, v.amount,
+  (m - v.start_months * interval '1 month')::date, (m - v.end_months * interval '1 month')::date
+from m, (values
+  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 'plan', 'starter', null, 1, 5, 5.00, 2, 1),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 'plan', 'starter', null, 1, 5, 5.00, 1, 0),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 'overage', 'starter', 'messages', 3120, 0.001, 3.12, 2, 1),
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'overage', 'starter', 'messages', 1400, 0.001, 1.40, 1, 0),
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'overage', 'starter', 'storage', 0.5, 0.10, 0.05, 1, 0)
+) as v (invoice_id, type, plan_id, product_id, quantity, unit_price, amount, start_months, end_months);
+
+-- The second invoice was paid in two transfers.
+with m as (select date_trunc('month', current_date)::date as m)
+insert into billing.payments (invoice_id, organization_id, amount, method, status, external_id, created_at)
+select v.invoice_id, '3a182d8d-d6d8-44bd-b021-029915476b8c', v.amount, 'bank_transfer', 'succeeded', v.external_id, m + v.paid_at
+from m, (values
+  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 5.00, 'TRX-1042', interval '-2 months 2 days'),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 5.00, 'TRX-1107', interval '-1 month 3 days'),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 3.12, 'TRX-1131', interval '-1 month 10 days')
+) as v (invoice_id, amount, external_id, paid_at);
+
 -- Ledger entries (AI consumption detail for Mountain Peaks)
 insert into billing.ledger (organization_id, product_id, type, quantity, agent_id, provider, model, metadata, billable, created_at) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'ai_credits', 'consumption', -0.012, 'b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e', 'groq', 'openai/gpt-oss-20b', '{"input_tokens": 850, "output_tokens": 120}', true, '2026-02-05 10:30:00+00'),

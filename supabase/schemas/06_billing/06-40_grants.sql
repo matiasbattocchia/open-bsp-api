@@ -34,3 +34,7 @@ to anon, authenticated;
 
 grant execute on function billing.cycle_end(billing.subscriptions)
 to anon, authenticated;
+
+-- Who pays, as its owners edit it (06-20): these columns alone.
+grant update (name, email, tax_id, country) on billing.accounts
+to authenticated, anon;

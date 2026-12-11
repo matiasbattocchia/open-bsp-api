@@ -11,7 +11,7 @@ export type Database = {
     Tables: {
       accounts: {
         Row: {
-          address: string | null
+          country: string | null
           created_at: string
           email: string | null
           id: string
@@ -21,7 +21,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          address?: string | null
+          country?: string | null
           created_at?: string
           email?: string | null
           id?: string
@@ -30,7 +30,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          address?: string | null
+          country?: string | null
           created_at?: string
           email?: string | null
           id?: string

@@ -98,13 +98,31 @@ using (
   ))
 );
 
--- Financial tables: readable by org owners only, writable only by system
+-- Financial tables: readable by org owners only, writable only by the
+-- system, besides the details of who pays. A draft invoice is the system's
+-- until it is issued: owners see neither it nor its items and payments.
 
 alter table billing.accounts enable row level security;
 
 create policy "owners can read their accounts"
 on billing.accounts
 for select
+to authenticated, anon
+using (
+  id in (
+    select s.account_id
+    from billing.subscriptions s
+    where s.organization_id = any (array(
+      select private.get_authorized_orgs('owner')
+    ))
+    and s.account_id is not null
+  )
+);
+
+-- Its name, email, tax ID and country (06-40 grants those columns alone).
+create policy "owners can update their accounts"
+on billing.accounts
+for update
 to authenticated, anon
 using (
   id in (
@@ -127,6 +145,7 @@ using (
   organization_id = any (array(
     select private.get_authorized_orgs('owner')
   ))
+  and status <> 'draft'
 );
 
 alter table billing.invoices_items enable row level security;
@@ -142,6 +161,7 @@ using (
     where i.organization_id = any (array(
       select private.get_authorized_orgs('owner')
     ))
+    and i.status <> 'draft'
   )
 );
 
@@ -152,9 +172,14 @@ on billing.payments
 for select
 to authenticated, anon
 using (
-  organization_id = any (array(
-    select private.get_authorized_orgs('owner')
-  ))
+  invoice_id in (
+    select i.id
+    from billing.invoices i
+    where i.organization_id = any (array(
+      select private.get_authorized_orgs('owner')
+    ))
+    and i.status <> 'draft'
+  )
 );
 
 -- A plan change carries what it charges, so it reads like the invoices.
