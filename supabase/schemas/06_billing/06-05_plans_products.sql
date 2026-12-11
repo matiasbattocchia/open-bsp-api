@@ -1,8 +1,15 @@
+-- What a plan includes of a product, and what it charges past that.
 create table billing.plans_products (
   plan_id text not null,
   product_id text not null,
+  -- The usage row the included amount is measured against: a month's count,
+  -- or the running total of a gauge.
   interval text not null,
   included numeric,
+  -- Price of a unit past the included amount, null where nothing extra is
+  -- sold. A counter's is per unit used in the month (a message); a gauge's,
+  -- per unit kept, a month, on the month's average of its daily levels (a GB
+  -- of storage).
   unit_price numeric,
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null
