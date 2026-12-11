@@ -73,3 +73,9 @@ before update
 on billing.subscription_changes
 for each row
 execute function public.moddatetime('updated_at');
+
+-- The invoice of a change that charges (06-10, created before this table).
+alter table only billing.invoices
+add constraint invoices_subscription_change_id_fkey
+foreign key (subscription_change_id)
+references billing.subscription_changes(id);

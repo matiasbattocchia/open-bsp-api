@@ -8,6 +8,10 @@ create table billing.invoices_items (
   quantity numeric not null,
   unit_price numeric not null,
   amount numeric not null,
+  -- What it pays for, in UTC days, the end excluded: a plan's cycle, or the
+  -- cycle whose usage went past what was included.
+  period_start date,
+  period_end date,
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null
 );

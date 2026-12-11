@@ -110,3 +110,19 @@ after insert
 on billing.alerts
 for each row
 execute function public.edge_function('/notifications', 'post');
+
+-- An invoice leaving draft for issued (or straight to paid) is numbered.
+create trigger number_billing_invoice
+before update of status
+on billing.invoices
+for each row
+when (old.status = 'draft' and new.status in ('issued', 'paid'))
+execute function billing.number_invoice();
+
+-- A payment that succeeds may settle its invoice.
+create trigger settle_billing_invoice
+after insert or update of status, amount
+on billing.payments
+for each row
+when (new.status = 'succeeded')
+execute function billing.settle_invoice();

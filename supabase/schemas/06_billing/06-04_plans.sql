@@ -2,6 +2,9 @@ create table billing.plans (
   id text not null,
   min_tier int not null,
   price numeric not null,
+  -- The currency of its price and of its products' unit prices (ISO 4217),
+  -- which its invoices are made out in.
+  currency text default 'USD' not null,
   billing_cycle text,
   is_default boolean not null default false,
   active boolean not null default true,
@@ -12,6 +15,10 @@ create table billing.plans (
 alter table only billing.plans
 add constraint plans_pkey
 primary key (id);
+
+alter table only billing.plans
+add constraint plans_currency_check
+check (currency ~ '^[A-Z]{3}$');
 
 alter table only billing.plans
 add constraint plans_billing_cycle_check
