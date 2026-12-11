@@ -11,30 +11,37 @@ export class PlanChangeError extends Error {
   }
 }
 
-/** The 1st of the month after `at`, 00:00 UTC: when a downgrade takes effect. */
-export function nextFirst(at: Date): Date {
-  return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1));
+/** A billing cycle: the UTC day it starts and the day the next one starts. */
+export type Cycle = { start: string; end: string };
+
+/** Days from one UTC date (YYYY-MM-DD) to another. */
+function daysBetween(from: string, to: string): number {
+  return (Date.parse(to) - Date.parse(from)) / 86_400_000;
 }
 
 /**
- * What an upgrade charges: the price difference for the days left in the
- * month (UTC), the day of the change included, to the cent.
+ * What an upgrade charges. From a free plan, the plan's price: the upgrade
+ * starts a cycle (billing.apply_subscription_changes). Between paid plans,
+ * the price difference for the days left in the cycle, the day of the change
+ * included, to the cent.
  */
-export function proratedAmount(
+export function upgradeAmount(
   fromPrice: number,
   toPrice: number,
+  cycle: Cycle,
   at: Date,
 ): number {
-  const days = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 0))
-    .getUTCDate();
-  const left = days - at.getUTCDate() + 1;
+  if (fromPrice === 0) return toPrice;
 
-  return Math.round((toPrice - fromPrice) * left / days * 100) / 100;
+  const left = daysBetween(at.toISOString().slice(0, 10), cycle.end);
+  const length = daysBetween(cycle.start, cycle.end);
+
+  return Math.round((toPrice - fromPrice) * left / length * 100) / 100;
 }
 
 /**
  * Moves an organization to a plan (billing.subscription_changes): a pricier
- * one now, charging the prorated difference; any other on the next 1st. A
+ * one now, charging upgradeAmount; any other when the billing cycle ends. A
  * new change cancels the one waiting, and picking the current plan only
  * cancels it. An upgrade is paid, so it needs `paid`: the caller vouching
  * that the charge is settled.
@@ -52,7 +59,7 @@ export async function changePlan(
 
   const { data: subscription } = await billing
     .from("subscriptions")
-    .select("plan_id, plans(price)")
+    .select("plan_id, plans(price), cycle_start, cycle_end")
     .eq("organization_id", organization_id)
     .maybeSingle()
     .throwOnError();
@@ -96,6 +103,10 @@ export async function changePlan(
   if (plan.id === subscription.plan_id) return null;
 
   const now = new Date();
+  const cycle = {
+    start: subscription.cycle_start!,
+    end: subscription.cycle_end!,
+  };
 
   const { data: change, error } = await billing
     .from("subscription_changes")
@@ -104,8 +115,8 @@ export async function changePlan(
       from_plan_id: subscription.plan_id,
       to_plan_id: plan.id,
       agent_id,
-      effective_at: (upgrade ? now : nextFirst(now)).toISOString(),
-      amount: upgrade ? proratedAmount(fromPrice, plan.price, now) : 0,
+      effective_at: upgrade ? now.toISOString() : `${cycle.end}T00:00:00Z`,
+      amount: upgrade ? upgradeAmount(fromPrice, plan.price, cycle, now) : 0,
     })
     .select()
     .single();

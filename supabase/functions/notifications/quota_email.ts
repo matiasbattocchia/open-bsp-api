@@ -27,15 +27,20 @@ function amount(quantity: number, unit: string) {
   return `${number} ${unit.toUpperCase()}`;
 }
 
-/** The quota email for one alert, the same for every member who gets it. */
+/**
+ * The quota email for one alert, the same for every member who gets it.
+ * `cycleEnd` is the day the organization's billing cycle ends (YYYY-MM-DD),
+ * when a cycle's quota renews.
+ */
 export function quotaEmail(
   org: string,
   product: Product,
   alert: AlertRow,
+  cycleEnd: string | null,
 ): Omit<Email, "to"> {
   const name = product.name;
   const capped = alert.level === "capped";
-  const monthly = alert.interval === "month";
+  const perCycle = alert.interval === "cycle";
   const used = amount(alert.quantity, product.unit);
   const cap = amount(alert.cap, product.unit);
   const consequence = CONSEQUENCE[alert.product_id] ??
@@ -57,7 +62,7 @@ export function quotaEmail(
       ? `${org} reached its ${name.toLowerCase()} limit`
       : `${org} is at ${percent}% of its ${name.toLowerCase()} limit`;
     summary = `${org} has used ${used} of ${cap} ${name.toLowerCase()}${
-      monthly ? " this month" : ""
+      perCycle ? " this billing period" : ""
     }.`;
   }
 
@@ -65,11 +70,9 @@ export function quotaEmail(
     ? `${consequence[0].toUpperCase()}${consequence.slice(1)}.`
     : `At the limit, ${consequence}.`;
 
-  const next = new Date(alert.period);
-  next.setUTCMonth(next.getUTCMonth() + 1);
-  const renewal = monthly
+  const renewal = perCycle && cycleEnd
     ? `The quota renews on ${
-      next.toLocaleDateString("en-US", {
+      new Date(cycleEnd).toLocaleDateString("en-US", {
         month: "long",
         day: "numeric",
         timeZone: "UTC",

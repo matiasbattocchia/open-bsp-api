@@ -1,3 +1,50 @@
+-- The start of a billing cycle, for cycles counted from `_anchor`: the cycle
+-- `_on` falls in, or the `_cycles`-th after it (1: the next one, which is
+-- when the cycle `_on` falls in ends). A cycle starts on the anchor's day of a
+-- month, or on the month's last day when it has no such day (an anchor on the
+-- 29th to 31st). Every start is counted from the anchor, never from the cycle
+-- before, so an anchor on Jan 31 starts cycles on Feb 28 and then Mar 31.
+create function billing.cycle_start_at(
+  _anchor date,
+  _on date,
+  _cycles integer default 0
+) returns date
+language plpgsql
+immutable
+set search_path to ''
+as $$
+declare
+  -- The cycle that starts in `_on`'s month, which may not have started yet.
+  _months integer := (extract(year from _on) - extract(year from _anchor)) * 12
+    + extract(month from _on) - extract(month from _anchor);
+begin
+  if (_anchor + make_interval(months => _months))::date > _on then
+    _months := _months - 1;
+  end if;
+
+  return (_anchor + make_interval(months => _months + _cycles))::date;
+end;
+$$;
+
+-- The subscription's current billing cycle, for PostgREST readers
+-- (`select=*,cycle_start,cycle_end`): the day it started, and the day the next
+-- one starts, which ends it.
+create function billing.cycle_start(billing.subscriptions) returns date
+language sql
+stable
+set search_path to ''
+as $$
+  select billing.cycle_start_at($1.cycle_anchor, current_date);
+$$;
+
+create function billing.cycle_end(billing.subscriptions) returns date
+language sql
+stable
+set search_path to ''
+as $$
+  select billing.cycle_start_at($1.cycle_anchor, current_date, 1);
+$$;
+
 -- How much of a product an organization may still use: what its plan's cap
 -- leaves of the current period (a balance: what it holds above its floor).
 -- null when nothing limits it:
@@ -17,13 +64,14 @@ set search_path to ''
 as $$
 declare
   _tier_id text;
+  _anchor date;
   _kind text;
   _cap numeric;
   _interval text;
   _current numeric;
   _period date;
 begin
-  select s.tier_id into _tier_id
+  select s.tier_id, s.cycle_anchor into _tier_id, _anchor
   from billing.subscriptions s
   where s.organization_id = _organization_id;
 
@@ -50,8 +98,7 @@ begin
   end if;
 
   _period := case _interval
-    when 'month' then date_trunc('month', current_date)::date
-    when 'day' then current_date
+    when 'cycle' then billing.cycle_start_at(_anchor, current_date)
     else '1970-01-01'::date
   end;
 
@@ -121,6 +168,19 @@ as $$
 declare
   _today date := current_date;
   _month date := date_trunc('month', current_date)::date;
+  -- An organization billing does not apply to (no subscription) counts its
+  -- cycles from a 1st, as a free one does.
+  _cycle date := billing.cycle_start_at(
+    coalesce(
+      (
+        select s.cycle_anchor
+        from billing.subscriptions s
+        where s.organization_id = _organization_id
+      ),
+      _month
+    ),
+    current_date
+  );
 begin
   -- No product = no billing for this resource
   if not exists (select 1 from billing.products where id = _product_id) then
@@ -136,6 +196,12 @@ begin
   -- Upsert month
   insert into billing.usage (organization_id, product_id, interval, period, quantity)
   values (_organization_id, _product_id, 'month', _month, _quantity)
+  on conflict (organization_id, product_id, interval, period)
+  do update set quantity = billing.usage.quantity + _quantity;
+
+  -- Upsert cycle
+  insert into billing.usage (organization_id, product_id, interval, period, quantity)
+  values (_organization_id, _product_id, 'cycle', _cycle, _quantity)
   on conflict (organization_id, product_id, interval, period)
   do update set quantity = billing.usage.quantity + _quantity;
 
@@ -491,8 +557,7 @@ begin
 
   update billing.subscriptions
   set tier_id = _tier_id,
-      plan_id = _plan.id,
-      current_period_start = now()
+      plan_id = _plan.id
   where organization_id = new.id;
 
   -- Grant balance products included in the plan
@@ -516,9 +581,10 @@ $$;
 
 -- Makes the plan changes whose time has come (06-15): the subscription takes
 -- the new plan and its tier. An upgrade keeps a tier already above the plan's,
--- one granted by hand; a downgrade takes the plan's own. The billing edge
--- function calls it right after writing an upgrade, and pg_cron hourly for the
--- downgrades due on the 1st. Harmless to whoever could call it: it only makes
+-- one granted by hand; a downgrade takes the plan's own. A move from a free
+-- plan to a paid one starts a cycle: the anchor moves to that day. The
+-- billing edge function calls it right after writing an upgrade, and pg_cron
+-- hourly for the downgrades due at the end of a cycle. Harmless to whoever could call it: it only makes
 -- changes already written, once they are due.
 create function billing.apply_subscription_changes(
   _organization_id uuid default null
@@ -538,7 +604,8 @@ begin
       c.organization_id,
       c.to_plan_id,
       p.min_tier,
-      p.price > coalesce(f.price, 0) as is_upgrade
+      p.price > coalesce(f.price, 0) as is_upgrade,
+      coalesce(f.price, 0) = 0 and p.price > 0 as starts_cycle
     from billing.subscription_changes c
     join billing.plans p on p.id = c.to_plan_id
     left join billing.plans f on f.id = c.from_plan_id
@@ -566,6 +633,10 @@ begin
             select t.level from billing.tiers t where t.id = s.tier_id
           ) > _tier.level then s.tier_id
           else _tier.id
+        end,
+        cycle_anchor = case
+          when _change.starts_cycle then current_date
+          else s.cycle_anchor
         end
     where s.organization_id = _change.organization_id;
 

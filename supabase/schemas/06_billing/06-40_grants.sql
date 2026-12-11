@@ -23,3 +23,14 @@
 revoke execute on all functions in schema billing from public;
 
 grant execute on all functions in schema billing to service_role;
+
+-- A subscription's current cycle is read with it (`cycle_start`, `cycle_end`),
+-- by whoever may read the subscription: plain date arithmetic.
+grant execute on function billing.cycle_start_at(date, date, integer)
+to anon, authenticated;
+
+grant execute on function billing.cycle_start(billing.subscriptions)
+to anon, authenticated;
+
+grant execute on function billing.cycle_end(billing.subscriptions)
+to anon, authenticated;

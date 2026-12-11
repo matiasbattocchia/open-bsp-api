@@ -503,19 +503,19 @@ export type Database = {
         Row: {
           account_id: string | null
           created_at: string
-          current_period_end: string | null
-          current_period_start: string | null
+          cycle_anchor: string
           organization_id: string
           plan_id: string | null
           tier_id: string
           updated_at: string
+          cycle_end: string | null
+          cycle_start: string | null
         }
-        ComputedFields: never
+        ComputedFields: "cycle_end" | "cycle_start"
         Insert: {
           account_id?: string | null
           created_at?: string
-          current_period_end?: string | null
-          current_period_start?: string | null
+          cycle_anchor?: string
           organization_id: string
           plan_id?: string | null
           tier_id: string
@@ -524,8 +524,7 @@ export type Database = {
         Update: {
           account_id?: string | null
           created_at?: string
-          current_period_end?: string | null
-          current_period_start?: string | null
+          cycle_anchor?: string
           organization_id?: string
           plan_id?: string | null
           tier_id?: string
@@ -681,6 +680,22 @@ export type Database = {
           _product_id: string
         }
         Returns: boolean
+      }
+      cycle_end: {
+        Args: { "": Database["billing"]["Tables"]["subscriptions"]["Row"] }
+        Returns: {
+          error: true
+        } & "the function billing.cycle_end with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+      }
+      cycle_start: {
+        Args: { "": Database["billing"]["Tables"]["subscriptions"]["Row"] }
+        Returns: {
+          error: true
+        } & "the function billing.cycle_start with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+      }
+      cycle_start_at: {
+        Args: { _anchor: string; _cycles?: number; _on: string }
+        Returns: string
       }
       quota_level: {
         Args: { _cap: number; _grant: number; _kind: string; _quantity: number }

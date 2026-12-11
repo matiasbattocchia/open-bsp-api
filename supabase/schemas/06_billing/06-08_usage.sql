@@ -1,3 +1,7 @@
+-- What an organization used of a product, one row per period of each
+-- interval: a day, a calendar month, a billing cycle (billing.cycle_start_at)
+-- and its whole lifetime. Limits, plans and invoices count cycles and
+-- lifetimes; days and calendar months are kept for statistics.
 create table billing.usage (
   organization_id uuid not null,
   product_id text not null,
@@ -26,7 +30,7 @@ on delete cascade;
 
 alter table only billing.usage
 add constraint usage_interval_check
-check (interval in ('day', 'month', 'lifetime'));
+check (interval in ('day', 'month', 'cycle', 'lifetime'));
 
 create trigger set_updated_at
 before update

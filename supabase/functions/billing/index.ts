@@ -50,8 +50,8 @@ app.use("*", async (c, next) => {
 });
 
 // Moves the organization to a plan: a pricier one now (the service role only,
-// until there is checkout), any other on the next 1st. Picking the current
-// plan cancels a change waiting for the 1st. Answers the change made or
+// until there is checkout), any other when the billing cycle ends. Picking the
+// current plan cancels a change waiting for it. Answers the change made or
 // scheduled, or null when none waits.
 app.post("/billing/plan", async (c) => {
   const { organization_id, plan_id } = await c.req.json<{

@@ -25,7 +25,7 @@ on delete cascade;
 
 alter table only billing.tiers_products
 add constraint tiers_products_interval_check
-check (interval in ('month', 'lifetime'));
+check (interval in ('cycle', 'lifetime'));
 
 create trigger set_updated_at
 before update

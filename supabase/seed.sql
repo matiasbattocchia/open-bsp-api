@@ -41,26 +41,26 @@ insert into billing.tiers (id, name, level) values
 -- worst-case overage bill to ~5-7x the plan's price (what an unpaid account
 -- can run up). Free's caps are its allowances: there is no overage to pay.
 insert into billing.tiers_products (tier_id, product_id, interval, cap) values
-  ('free',     'messages',   'month',    5000),
-  ('free',     'conversations', 'month', null),
+  ('free',     'messages',   'cycle',    5000),
+  ('free',     'conversations', 'cycle', null),
   ('free',     'storage',    'lifetime', 1),
   ('free',     'ai_credits', 'lifetime', 0),
   ('free',     'organizations_addresses', 'lifetime', 3),
 
-  ('starter',  'messages',   'month',    50000),   -- upgrade pays at 30k; max overage $35
-  ('starter',  'conversations', 'month', null),
+  ('starter',  'messages',   'cycle',    50000),   -- upgrade pays at 30k; max overage $35
+  ('starter',  'conversations', 'cycle', null),
   ('starter',  'storage',    'lifetime', 25),
   ('starter',  'ai_credits', 'lifetime', 0),
   ('starter',  'organizations_addresses', 'lifetime', null),
 
-  ('pro',      'messages',   'month',    300000),  -- upgrade pays at ~232k; max overage $120
-  ('pro',      'conversations', 'month', null),
+  ('pro',      'messages',   'cycle',    300000),  -- upgrade pays at ~232k; max overage $120
+  ('pro',      'conversations', 'cycle', null),
   ('pro',      'storage',    'lifetime', 250),
   ('pro',      'ai_credits', 'lifetime', 0),
   ('pro',      'organizations_addresses', 'lifetime', null),
 
-  ('business', 'messages',   'month',    2000000), -- max overage $500
-  ('business', 'conversations', 'month', null),
+  ('business', 'messages',   'cycle',    2000000), -- max overage $500
+  ('business', 'conversations', 'cycle', null),
   ('business', 'storage',    'lifetime', 1000),
   ('business', 'ai_credits', 'lifetime', 0),
   ('business', 'organizations_addresses', 'lifetime', null);
@@ -81,17 +81,17 @@ insert into billing.plans (id, min_tier, price, billing_cycle, is_default) value
 -- paying overage. Storage falls the same way.
 -- AI credits: $1 once, granted on Free; paid plans grant none.
 insert into billing.plans_products (plan_id, product_id, interval, included, unit_price) values
-  ('free',     'messages',   'month',    5000,   null),
+  ('free',     'messages',   'cycle',    5000,   null),
   ('free',     'storage',    'lifetime', 1,      null),
   ('free',     'ai_credits', 'lifetime', 1.00,   null),
 
-  ('starter',  'messages',   'month',    15000,  0.001),
+  ('starter',  'messages',   'cycle',    15000,  0.001),
   ('starter',  'storage',    'lifetime', 10,     0.10),
 
-  ('pro',      'messages',   'month',    100000, 0.0006),
+  ('pro',      'messages',   'cycle',    100000, 0.0006),
   ('pro',      'storage',    'lifetime', 50,     0.06),
 
-  ('business', 'messages',   'month',    750000, 0.0004),
+  ('business', 'messages',   'cycle',    750000, 0.0004),
   ('business', 'storage',    'lifetime', 250,    0.04);
 
 -- Costs (provider-specific pricing structures)
@@ -854,6 +854,41 @@ insert into billing.usage (organization_id, product_id, interval, period, quanti
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'ai_credits', 'month', '2026-02-01', -0.16),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'ai_credits', 'month', '2026-01-01', -0.22),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'ai_credits', 'month', '2025-12-01', -0.09)
+on conflict (organization_id, product_id, interval, period)
+do update set quantity = billing.usage.quantity + excluded.quantity;
+
+-- Mountain Peaks is free, so its cycles start on the 1st: each month row has
+-- a cycle row with the same count.
+insert into billing.usage (organization_id, product_id, interval, period, quantity)
+select organization_id, product_id, 'cycle', period, quantity
+from billing.usage
+where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c'
+  and interval = 'month'
+on conflict (organization_id, product_id, interval, period)
+do update set quantity = excluded.quantity;
+
+-- Plains has paid for starter since Nov 11, so its cycles run from the 11th of
+-- each month to the 10th of the next, and its quotas and usage view follow
+-- them rather than calendar months. Sixty days of messages up to today, in
+-- day, month, cycle and lifetime rows, as billing.update_usage writes them.
+update billing.subscriptions
+set plan_id = 'starter', tier_id = 'starter', cycle_anchor = '2026-11-11'
+where organization_id = '4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e';
+
+with days as (
+  select d::date as day, 40 + (extract(doy from d)::int * 37) % 360 as quantity
+  from generate_series(current_date - 59, current_date, interval '1 day') d
+)
+insert into billing.usage (organization_id, product_id, interval, period, quantity)
+select '4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e', 'messages', interval, period, sum(quantity)
+from days,
+  lateral (values
+    ('day', day),
+    ('month', date_trunc('month', day)::date),
+    ('cycle', billing.cycle_start_at('2026-11-11', day)),
+    ('lifetime', '1970-01-01'::date)
+  ) as rows (interval, period)
+group by interval, period
 on conflict (organization_id, product_id, interval, period)
 do update set quantity = billing.usage.quantity + excluded.quantity;
 

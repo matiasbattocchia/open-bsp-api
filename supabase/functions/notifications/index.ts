@@ -116,19 +116,27 @@ async function invitationAccepted(invitation: InvitationRow) {
 }
 
 async function quotaAlert(client: SupabaseClient<Database>, alert: AlertRow) {
-  const [{ data: organization }, { data: product }, { data: members }] =
-    await Promise.all([
-      client.from("organizations").select("name").eq(
-        "id",
-        alert.organization_id,
-      ).single().throwOnError(),
-      client.schema("billing").from("products").select("name, kind, unit")
-        .eq("id", alert.product_id).single().throwOnError(),
-      client.from("agents").select("user_id").eq(
-        "organization_id",
-        alert.organization_id,
-      ).not("user_id", "is", null).is("deleted_at", null).throwOnError(),
-    ]);
+  const [
+    { data: organization },
+    { data: product },
+    { data: members },
+    { data: subscription },
+  ] = await Promise.all([
+    client.from("organizations").select("name").eq(
+      "id",
+      alert.organization_id,
+    ).single().throwOnError(),
+    client.schema("billing").from("products").select("name, kind, unit")
+      .eq("id", alert.product_id).single().throwOnError(),
+    client.from("agents").select("user_id").eq(
+      "organization_id",
+      alert.organization_id,
+    ).not("user_id", "is", null).is("deleted_at", null).throwOnError(),
+    client.schema("billing").from("subscriptions").select("cycle_end").eq(
+      "organization_id",
+      alert.organization_id,
+    ).maybeSingle().throwOnError(),
+  ]);
 
   const emails = new Set<string>();
 
@@ -137,7 +145,12 @@ async function quotaAlert(client: SupabaseClient<Database>, alert: AlertRow) {
     if (data.user?.email) emails.add(data.user.email);
   }
 
-  const content = quotaEmail(organization.name, product, alert);
+  const content = quotaEmail(
+    organization.name,
+    product,
+    alert,
+    subscription?.cycle_end ?? null,
+  );
 
   await sendEmails(
     [...emails].map((to): Email => ({ to, ...content })),

@@ -395,19 +395,23 @@ Partner**.
 | AI Credits      | $1.00 (one-time) | —                  | —                  | —                  |
 
 Messages count both ways: sent and received, on any channel, including those
-sent from the phone or a linked device. On Free, once the month's messages run
-out, sending stops until the next month; received messages keep arriving.
+sent from the phone or a linked device. On Free, once the billing period's
+messages run out, sending stops until the next period; received messages keep
+arriving.
 
-Extra storage is charged on the month's average: the storage kept at the end of
-each day, above the plan's included storage, averaged over the month's days.
-Extra messages and storage are billed for the month they were used; the plan
+Extra storage is charged on the period's average: the storage kept at the end of
+each day, above the plan's included storage, averaged over the period's days.
+Extra messages and storage are billed for the period they were used; the plan
 itself, in advance.
 
-Plans run by calendar month (UTC). An upgrade takes effect at once: it costs the
-price difference for the days left in the month, and that month's included
-messages are blended, each plan's counted for the days it was in force. A
-downgrade takes effect on the 1st, when the month's counts start over. An owner
-can downgrade, or cancel a downgrade, in Settings → Plans or with
+Plans are billed by periods a month long, in UTC days. On Free a period is a
+calendar month. Moving from Free to a paid plan starts a period that day, at the
+plan's full price, and the next ones start on that day of each month (on its
+last day, in a month without it). An upgrade between paid plans takes effect at
+once: it costs the price difference for the days left in the period, and that
+period's included messages are blended, each plan's counted for the days it was
+in force. A downgrade takes effect when the period ends, as its counts start
+over. An owner can downgrade, or cancel a downgrade, in Settings → Plans or with
 `POST /functions/v1/billing/plan` (`organization_id`, `plan_id`; the current
 plan cancels a downgrade).
 

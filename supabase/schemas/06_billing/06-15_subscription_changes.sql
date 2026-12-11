@@ -1,10 +1,13 @@
--- A plan change. Billing periods are calendar months (UTC), the months usage
--- is counted in. An upgrade takes effect at once, and `amount` is the price
--- difference for the days left until the next 1st, the day of the change
--- included. A downgrade waits for the next 1st, when the month's counters
--- start over, so a plan's lower caps never meet a month already past them.
--- A month's included quantity blends its plans by the days each was in force,
--- which these rows date.
+-- A plan change. An organization is billed by cycles, a month long from its
+-- anchor (billing.subscriptions.cycle_anchor), in UTC days; usage is counted
+-- by them. An upgrade takes effect at once. From a free plan it starts a
+-- cycle that day, the anchor moving to it, and `amount` is the plan's price;
+-- between paid plans, `amount` is the price difference for the days left in
+-- the cycle, the day of the change included. A downgrade waits for the next
+-- cycle, when the counters start over, so a plan's lower caps never meet a
+-- cycle already past them, and leaves the anchor where it is. A cycle's
+-- included quantity blends its plans by the days each was in force, which
+-- these rows date.
 --
 -- Every change is written `scheduled` and made by
 -- billing.apply_subscription_changes once `effective_at` has come: right away
