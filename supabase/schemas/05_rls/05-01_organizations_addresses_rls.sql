@@ -10,9 +10,9 @@ on public.organizations_addresses
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
   and deleted_at is null
 );
 
@@ -23,9 +23,9 @@ on public.organizations_addresses
 for delete
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('admin')
-  )
+  ))
   and status <> 'connected'
   and service <> 'local'
 );

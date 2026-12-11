@@ -8,12 +8,12 @@ on public.webhooks
 for all
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 )
 with check (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );

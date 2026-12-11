@@ -7,12 +7,12 @@ on public.contacts
 for all
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
 )
 with check (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
 );

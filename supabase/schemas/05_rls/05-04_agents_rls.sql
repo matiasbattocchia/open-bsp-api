@@ -25,9 +25,9 @@ on public.agents
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
 );
 
 -- Name, picture, extra. Not your own role — that is the whole point of the
@@ -51,14 +51,14 @@ on public.agents
 for update
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('admin')
-  )
+  ))
 )
 with check (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('admin')
-  )
+  ))
   and private.agent_identity_and_role_unchanged(id, user_id, organization_id, role)
 );
 
@@ -72,9 +72,9 @@ on public.agents
 for insert
 to authenticated, anon
 with check (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('admin')
-  )
+  ))
   and user_id is null
 );
 
@@ -85,9 +85,9 @@ on public.agents
 for delete
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('admin')
-  )
+  ))
   and user_id is null
 );
 
@@ -98,14 +98,14 @@ on public.agents
 for update
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 )
 with check (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
   and private.agent_identity_unchanged(id, user_id, organization_id)
 );
 
@@ -114,9 +114,9 @@ on public.agents
 for delete
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );
 
 -- Leaving. The delete is turned into a mark by mark_agent_deleted, and refused

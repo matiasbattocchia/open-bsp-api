@@ -124,9 +124,15 @@ on public.messages
 using btree (agent_id)
 where agent_id is not null;
 
-create index messages_updated_at_idx
+-- What changed since a time: the UI's catch-up and API clients' polls (`where
+-- updated_at >= ? order by updated_at, id`). Organization first, so the
+-- policies' check of it (an index condition, see get_authorized_orgs) keeps
+-- the read to the caller's organizations even when a request names none
+-- (led by updated_at, a poll would read every organization's rows since its
+-- cursor). id orders rows changed at the same instant.
+create index messages_org_updated_at_idx
 on public.messages
-using btree (updated_at);
+using btree (organization_id, updated_at, id);
 
 create index messages_org_conv_timestamp_idx
 on public.messages

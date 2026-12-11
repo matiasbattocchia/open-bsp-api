@@ -8,7 +8,7 @@ on public.webhook_deliveries
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );

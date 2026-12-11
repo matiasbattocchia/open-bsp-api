@@ -7,9 +7,9 @@ on public.messages
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
   -- Account rule, minus the restricted set; or
   -- participation. All three subqueries are InitPlans (evaluated once, then
   -- hash-probed per row). See 04-02_visibility_helpers.sql.
@@ -32,9 +32,9 @@ on public.messages
 for insert
 to authenticated, anon
 with check (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
   -- Account rule, minus the restricted set; or
   -- participation. All three subqueries are InitPlans (evaluated once, then
   -- hash-probed per row). See 04-02_visibility_helpers.sql.

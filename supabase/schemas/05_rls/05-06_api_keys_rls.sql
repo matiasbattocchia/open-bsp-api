@@ -18,9 +18,9 @@ using (
       current_setting('request.headers', true)::json->>'api-key'
     )
   )
-  or organization_id in (
+  or organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );
 
 create policy "owners can create their orgs api keys"
@@ -28,9 +28,9 @@ on public.api_keys
 for insert
 to authenticated, anon
 with check (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );
 
 create policy "owners can delete their orgs api keys"
@@ -38,7 +38,7 @@ on public.api_keys
 for delete
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );

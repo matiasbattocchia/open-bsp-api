@@ -1,3 +1,13 @@
+-- The organizations the caller acts for, at the role asked or above: a
+-- member's through their agents rows, an API key's its own.
+--
+-- Policies check it as `organization_id = any (array(select
+-- private.get_authorized_orgs(...)))`. The array is computed once per
+-- statement, like `in (select ...)` would be, but it is also an index
+-- condition: a request that names no organization still reads only the
+-- caller's organizations' rows through an index that starts with
+-- organization_id, instead of every organization's and discarding the
+-- others'. Integrations written by others often leave that filter out.
 create function private.get_authorized_orgs(role public.role default 'member') returns setof uuid
 language plpgsql
 security definer

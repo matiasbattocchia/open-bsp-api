@@ -57,9 +57,9 @@ on billing.subscriptions
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
 );
 
 alter table billing.usage enable row level security;
@@ -69,9 +69,9 @@ on billing.usage
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
 );
 
 alter table billing.alerts enable row level security;
@@ -81,9 +81,9 @@ on billing.alerts
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
 );
 
 alter table billing.ledger enable row level security;
@@ -93,9 +93,9 @@ on billing.ledger
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
 );
 
 -- Financial tables: readable by org owners only, writable only by system
@@ -110,9 +110,9 @@ using (
   id in (
     select s.account_id
     from billing.subscriptions s
-    where s.organization_id in (
+    where s.organization_id = any (array(
       select private.get_authorized_orgs('owner')
-    )
+    ))
     and s.account_id is not null
   )
 );
@@ -124,9 +124,9 @@ on billing.invoices
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );
 
 alter table billing.invoices_items enable row level security;
@@ -139,9 +139,9 @@ using (
   invoice_id in (
     select i.id
     from billing.invoices i
-    where i.organization_id in (
+    where i.organization_id = any (array(
       select private.get_authorized_orgs('owner')
-    )
+    ))
   )
 );
 
@@ -152,9 +152,9 @@ on billing.payments
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );
 
 -- A plan change carries what it charges, so it reads like the invoices.
@@ -165,7 +165,7 @@ on billing.subscription_changes
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );

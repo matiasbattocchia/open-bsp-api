@@ -16,9 +16,9 @@ on public.contacts_addresses
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
   and (organization_id, service, organization_address) in (
     select v.organization_id, v.service, v.address
     from private.get_visible_addresses() v
@@ -33,9 +33,9 @@ on public.contacts_addresses
 for delete
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('admin')
-  )
+  ))
   and (organization_id, service, organization_address) in (
     select v.organization_id, v.service, v.address
     from private.get_visible_addresses() v

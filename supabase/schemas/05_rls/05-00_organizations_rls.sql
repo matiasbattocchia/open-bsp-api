@@ -13,9 +13,9 @@ on public.organizations
 for select
 to authenticated, anon
 using (
-  id in (
+  id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
 );
 
 -- The whole row, name and retention included. Deletion stays owner-only
@@ -25,14 +25,14 @@ on public.organizations
 for update
 to authenticated, anon
 using (
-  id in (
+  id = any (array(
     select private.get_authorized_orgs('admin')
-  )
+  ))
 )
 with check (
-  id in (
+  id = any (array(
     select private.get_authorized_orgs('admin')
-  )
+  ))
   and deleted_at is null
 );
 
@@ -41,7 +41,7 @@ on public.organizations
 for delete
 to authenticated, anon
 using (
-  id in (
+  id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );

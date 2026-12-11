@@ -63,7 +63,7 @@ as $$
   -- key can satisfy.
   --
   -- The org filter is redundant with every policy that calls this — each one
-  -- already ANDs `organization_id in get_authorized_orgs(…)`. It is here so
+  -- already ANDs `organization_id = any (get_authorized_orgs(…))`. It is here so
   -- the function answers for the caller whoever calls it: it is SECURITY
   -- DEFINER, RLS does not apply inside it, and without the filter a call
   -- outside a policy would answer with every shared inbox in the DATABASE —

@@ -9,9 +9,9 @@ on public.invitations
 for select
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('member')
-  )
+  ))
 );
 
 -- The invitee, who is by definition not in the organization yet and so cannot
@@ -38,12 +38,12 @@ on public.invitations
 for all
 to authenticated, anon
 using (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 )
 with check (
-  organization_id in (
+  organization_id = any (array(
     select private.get_authorized_orgs('owner')
-  )
+  ))
 );
