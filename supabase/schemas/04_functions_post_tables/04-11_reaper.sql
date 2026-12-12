@@ -440,11 +440,18 @@ $$;
 -- only when its last holder does. A deleted organization's folder goes whole
 -- (storage-gc), and the organization's own files (files/<name>) stay until
 -- deleted.
+--
+-- Without nested loops: the planner takes the bucket's files for a few
+-- hundred (it has no statistics on their paths) and would look each one up in
+-- messages_media, tens of thousands of random reads that pass the API's
+-- statement timeout when those pages are not cached. A hash join reads
+-- messages_media once instead.
 create function public.unreferenced_media(n integer) returns setof text
 language sql
 stable
 security definer
 set search_path to ''
+set enable_nestloop to off
 as $$
   with pictures as (
     select unnest(public.media_files(a.extra)) as name
