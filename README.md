@@ -1,9 +1,9 @@
 <h1 align="center">OpenBSP API</h1>
 <p align="center">
-  <strong>Open-source WhatsApp and Instagram Business Platform</strong>
+  <strong>Open-source WhatsApp, Instagram and TikTok Business Platform</strong>
 </p>
 <p align="center">
-  Self-hostable, multi-tenant, AI-agent ready. Built with Deno 🦕 and Postgres 🐘, powered by Supabase ⚡
+  Built with Deno 🦕 and Postgres 🐘, powered by Supabase ⚡
 </p>
 
 <p align="center">
@@ -15,10 +15,20 @@
 </p>
 
 OpenBSP is designed for both individual businesses and service providers. You
-can use it to manage your own WhatsApp and Instagram messaging, or leverage its
-features to become a
+can use it to manage your own, or leverage its features to become a
 [Meta Business Partner](https://developers.facebook.com/docs/whatsapp/solution-providers)
-and offer messaging services to other organizations.
+and offer services to other organizations.
+
+|                                                         |       WhatsApp        |  Instagram  |   TikTok    |
+| ------------------------------------------------------- | :-------------------: | :---------: | :---------: |
+| **Posting API**<br>Publish posts, reels and stories     |           —           |     ✅      |     ✅      |
+| **Comments API**<br>Reply to every comment              |           —           |     ✅      |     ✅      |
+| **Messaging API**<br>Send and receive DMs               |          ✅           |     ✅      |     ✅      |
+| **Analytics API**<br>Post and account metrics           |           —           |     ✅      |     ✅      |
+| **Inbox API**<br>One inbox for every channel            |          ✅           |     ✅      |     ✅      |
+| **Scheduler API**<br>Queue posts and messages for later |          ✅           |     ✅      |     ✅      |
+| **Comments to DM**<br>Auto-DM every commenter           |           —           |     ✅      |      —      |
+| **Ads API**<br>Run paid campaigns                       | ✅ Marketing messages | Coming soon | Coming soon |
 
 ## Table of contents
 
