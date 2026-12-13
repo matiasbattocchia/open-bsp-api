@@ -113,6 +113,8 @@ All \`/rest/v1/\` endpoints use [PostgREST](https://postgrest.org) syntax.
 | in | \`?status=in.(active,pending)\` | in set |
 | is | \`?extra=is.null\` | is null / is not null |
 
+A jsonb column is filtered at a path to one of its values: \`?content->>text=ilike.*hello*\`, with \`->\` stepping into an object on the way (\`?extra->synced->>name=eq.John\`). An operator on the column itself (\`?content=ilike.*hello*\`) is a 404.
+
 ### Selecting columns
 
 \`?select=name,address\` \u2014 only return these columns.
@@ -499,6 +501,9 @@ Connecting accounts runs through the MCP server's own tools (WhatsApp Business, 
 
 **Recent incoming messages:** (authored by a contact, i.e. sender_address set)
 \`GET /rest/v1/messages?sender_address=not.is.null&select=id,service,conversation_id,sender_address,content,timestamp&order=timestamp.desc&limit=20\`
+
+**Search messages by text:** (\`content.text\`, a caption's too)
+\`GET /rest/v1/messages?content->>text=ilike.*invoice*&select=id,conversation_id,sender_address,content,timestamp&order=timestamp.desc&limit=20\`
 
 **List AI agents:** (an agent with no user is an AI agent)
 \`GET /rest/v1/agents?user_id=is.null&deleted_at=is.null&select=id,name,extra\`
