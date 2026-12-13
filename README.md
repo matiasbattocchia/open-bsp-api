@@ -19,16 +19,17 @@ can use it to manage your own, or leverage its features to become a
 [Meta Business Partner](https://developers.facebook.com/docs/whatsapp/solution-providers)
 and offer services to other organizations.
 
-|                                                         |       WhatsApp        |  Instagram  |   TikTok    |
-| ------------------------------------------------------- | :-------------------: | :---------: | :---------: |
-| **Posting API**<br>Publish posts, reels and stories     |           —           |     ✅      |     ✅      |
-| **Comments API**<br>Reply to every comment              |           —           |     ✅      |     ✅      |
-| **Messaging API**<br>Send and receive DMs               |          ✅           |     ✅      |     ✅      |
-| **Analytics API**<br>Post and account metrics           |           —           |     ✅      |     ✅      |
-| **Inbox API**<br>One inbox for every channel            |          ✅           |     ✅      |     ✅      |
-| **Scheduler API**<br>Queue posts and messages for later |          ✅           |     ✅      |     ✅      |
-| **Comments to DM**<br>Auto-DM every commenter           |           —           |     ✅      |      —      |
-| **Ads API**<br>Run paid campaigns                       | ✅ Marketing messages | Coming soon | Coming soon |
+One API, MCP server and CLI for:
+
+|                                                     |       WhatsApp        |  Instagram  |   TikTok    |
+| --------------------------------------------------- | :-------------------: | :---------: | :---------: |
+| **Posting**<br>Publish posts, reels and stories     |           —           |     ✅      |     ✅      |
+| **Comments**<br>Reply to every comment              |           —           |     ✅      |     ✅      |
+| **Messaging**<br>Send and receive DMs               |          ✅           |     ✅      |     ✅      |
+| **Analytics**<br>Post and account metrics           |           —           |     ✅      |     ✅      |
+| **Scheduler**<br>Queue posts and messages for later |          ✅           |     ✅      |     ✅      |
+| **Comments to DM**<br>Auto-DM every commenter       |           —           |     ✅      |      —      |
+| **Ads**<br>Run paid campaigns                       | ✅ Marketing messages | Coming soon | Coming soon |
 
 ## Table of contents
 
