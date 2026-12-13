@@ -351,7 +351,9 @@ export type InstagramContactAddressExtra = {
   // The picture as stored (internal://), kept at each profile read.
   picture?: string;
   // ISO timestamp — set on every fetch (success or failure) so the TTL guard
-  // suppresses retries until the refresh window elapses.
+  // suppresses retries until the refresh window elapses. Not on a fetch
+  // refused because the contact is yet to write to the account (error 230):
+  // their first DM is read again.
   name_fetched_at?: string;
   replaces_address?: string;
   replaced_by_address?: string;

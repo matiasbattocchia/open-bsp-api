@@ -450,11 +450,17 @@ async function downloadMediaItem({
  * Graph error 190 (token expired/invalidated) — webhooks keep flowing after a
  * password change while the stored token is dead, making this the earliest
  * detection point for an expired token.
+ *
+ * `refused` marks Graph error 230: the contact hasn't consented to share their
+ * profile, which they do by writing to the account. A chat the account opens
+ * (from the Instagram app, or a private reply to a comment) is read before
+ * they have, so the caller records no `name_fetched_at` and their first DM
+ * reads them.
  */
 async function fetchProfile(
   igsid: string,
   accessToken: string,
-): Promise<{ profile?: IgProfile; tokenDead?: boolean }> {
+): Promise<{ profile?: IgProfile; tokenDead?: boolean; refused?: boolean }> {
   if (!accessToken) {
     log.warn(`No Instagram access token, cannot fetch profile for ${igsid}`);
     return {};
@@ -479,7 +485,7 @@ async function fetchProfile(
         // not JSON — leave code undefined
       }
 
-      return { tokenDead: code === 190 };
+      return { tokenDead: code === 190, refused: code === 230 };
     }
 
     return { profile: (await response.json()) as IgProfile };
@@ -1109,7 +1115,7 @@ async function processMessage(request: Request): Promise<Response> {
   // Fire all Graph fetches in parallel — no awaits inside the event loop.
   const fetchedProfiles = await Promise.all(
     fetchTasks.map(async (c) => {
-      const { profile, tokenDead } = await fetchProfile(
+      const { profile, tokenDead, refused } = await fetchProfile(
         c.igsid,
         c.orgAddress.decrypted_vault?.access_token ?? "",
       );
@@ -1127,6 +1133,7 @@ async function processMessage(request: Request): Promise<Response> {
         profile,
         picture,
         tokenDead,
+        refused,
       };
     }),
   );
@@ -1153,13 +1160,14 @@ async function processMessage(request: Request): Promise<Response> {
 
   // Build contacts_addresses upserts. Each fetch task produces one row; the
   // row is also written when the fetch failed (with only `name_fetched_at`)
-  // so the next webhook within the TTL doesn't retry.
+  // so the next webhook within the TTL doesn't retry, except when the contact
+  // is yet to consent (`refused`): then the next webhook asks again.
   const contacts_addresses: ContactAddressInsert[] = [];
   const fetchedAtIso = new Date().toISOString();
-  for (const { contact, profile, picture } of fetchedProfiles) {
-    const extra: InstagramContactAddressExtra = {
-      name_fetched_at: fetchedAtIso,
-    };
+  for (const { contact, profile, picture, refused } of fetchedProfiles) {
+    const extra: InstagramContactAddressExtra = refused
+      ? {}
+      : { name_fetched_at: fetchedAtIso };
     if (profile?.name) extra.name = profile.name;
     const username = profile?.username ?? contact.username;
     if (username) extra.username = username;
