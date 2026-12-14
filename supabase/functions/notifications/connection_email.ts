@@ -38,7 +38,7 @@ function label(row: AddressRow) {
  * The account as the email names it: the service and its number or
  * @username, a Slack workspace, or a member's own Slack account.
  */
-function named(row: AddressRow) {
+export function named(row: AddressRow) {
   const service = SERVICE[row.service] ?? row.service;
   if (row.service === "slack") {
     if (row.agent_id) return `your ${service} account`;
@@ -68,7 +68,7 @@ const REMOVED: Record<string, string> = {
   USER_RE_REGISTERED: "The number was registered on WhatsApp again.",
 };
 
-function date(iso: string) {
+export function date(iso: string) {
   return new Date(iso).toLocaleString("en-US", {
     month: "long",
     day: "numeric",

@@ -238,6 +238,8 @@ async function handleCampaign(
       values: args.values as Record<string, string> | undefined,
       start: args.start === true,
       at: args.at as string | undefined,
+      dailyLimit: args.daily_limit as number | undefined,
+      ramp: args.ramp as number | undefined,
     },
     (on, what) => approveCampaign(ui, on, what),
   );
@@ -281,7 +283,7 @@ const NO_ORG =
   "No organization yet — the `setup` tool creates one or joins an invitation";
 
 const mcp = new Server(
-  { name: "openbsp", version: "0.12.0" },
+  { name: "openbsp", version: "0.13.0" },
   {
     capabilities: { tools: { listChanged: true }, resources: {} },
     instructions: [
@@ -505,7 +507,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => {
     tools.push({
       name: "campaign",
       description:
-        "Send a WhatsApp template to a list: a campaign that sends as the account's limits allow, pausing itself on what Meta refuses (see the API reference: campaigns). The list is a file on this computer, read by the tool, not you: a CSV with an address column (the phone number) and one column per template variable, or JSON (an array of such objects, or of {address, components} as the API takes them). Called with a template and no list, it says the columns that template takes, making nothing. The whole list is checked before anything is made. Without start it stays a draft. With campaign, it adds the list to that campaign (draft, running or paused; those already in it are skipped) and start starts it or resumes a paused one. Pausing, canceling and its progress go through query.",
+        "Send a WhatsApp template to a list: a campaign that sends as the account's limits (and its own daily_limit) allow, pausing itself on what Meta refuses, a quality rating dropping, or one in ten it reached stopping the account's marketing (see the API reference: campaigns). The list is a file on this computer, read by the tool, not you: a CSV with an address column (the phone number) and one column per template variable, or JSON (an array of such objects, or of {address, components} as the API takes them). Called with a template and no list, it says the columns that template takes, making nothing. The whole list is checked before anything is made. Without start it stays a draft. With campaign, it adds the list to that campaign (draft, running or paused; those already in it are skipped) and start starts it or resumes a paused one. Pausing, canceling and its progress go through query.",
       inputSchema: {
         type: "object" as const,
         properties: {
@@ -548,10 +550,23 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => {
             type: "string",
             description: "When it sends, an ISO 8601 time",
           },
+          daily_limit: {
+            type: "integer",
+            minimum: 1,
+            description:
+              "At most so many messages a day, within the portfolio's own limit; with ramp, the first day's. For a new number, or a list that hasn't heard from the account in a while",
+          },
+          ramp: {
+            type: "integer",
+            minimum: 1,
+            maximum: 100,
+            description:
+              "With a daily limit: each day may send this percent more than the day before did (10: 10% more a day). A day it sent nothing starts over",
+          },
           campaign: {
             type: "string",
             description:
-              "An existing campaign's id: add the list to it, or start it",
+              "An existing campaign's id: add the list to it, start it, or change its daily_limit and ramp",
           },
         },
       },

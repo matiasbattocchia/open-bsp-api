@@ -50,12 +50,14 @@ publication's id: deleting that conversation
 published yet.
 
 `campaign` sends a WhatsApp template to everyone in a list, as a campaign that
-goes out as the account's limits allow and pauses itself on what Meta refuses.
-The list is a CSV (comma, semicolon or tab separated) with an `address` column,
-the phone number, and one column per template variable: by name for a named
-template (`first_name`), by number for a numbered one (`1`, `2`), `header` for a
-media header's link, `button2` for the end of the second button's link. Other
-columns are ignored. JSON works too: an array of such objects, or of
+goes out as the account's limits allow. It pauses itself, and emails you, on
+what Meta refuses, when the quality rating of the number or the template drops,
+or when one in ten of those it reached asks for no more marketing. The list is a
+CSV (comma, semicolon or tab separated) with an `address` column, the phone
+number, and one column per template variable: by name for a named template
+(`first_name`), by number for a numbered one (`1`, `2`), `header` for a media
+header's link, `button2` for the end of the second button's link. Other columns
+are ignored. JSON works too: an array of such objects, or of
 `{address, components}` as the API takes them; `-` reads stdin. Without a list,
 `openbsp campaign --template <name>` prints the columns that template takes.
 
@@ -64,11 +66,14 @@ The whole list is checked before anything is made. It stays a draft unless
 the same value, and `--account` picks the WhatsApp account when there are
 several. `--campaign <id>` adds a list to an existing campaign, skipping those
 already in it (so after a failure, run it again), and with `--start` starts it
-or resumes a paused one:
+or resumes a paused one. `--daily-limit <n>` sends at most n a day, and with
+`--ramp <percent>` that grows each day by up to that much over what the day
+before sent: a new number's volume rises gradually.
 
 ```bash
 openbsp campaign --template spring_sale                 # the columns it takes
 openbsp campaign list.csv --template spring_sale --start
+openbsp campaign list.csv --template spring_sale --daily-limit 200 --ramp 10 --start
 openbsp campaign more.csv --campaign <id>               # add, even while it runs
 openbsp api patch "/rest/v1/campaigns?id=eq.<id>" -d '{"status":"paused"}'
 ```

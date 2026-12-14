@@ -149,3 +149,11 @@ where service in ('whatsapp', 'whatsapp-web');
 create index contacts_addresses_updated_at_idx
 on public.contacts_addresses
 using btree (updated_at);
+
+-- Who stopped an account's marketing messages: few, read every minute by a
+-- running campaign (run_campaign) for how many it reached did.
+create index contacts_addresses_marketing_stopped_idx
+on public.contacts_addresses
+using btree (organization_id, organization_address)
+where service = 'whatsapp'
+  and extra #>> '{marketing_messages,value}' = 'stop';

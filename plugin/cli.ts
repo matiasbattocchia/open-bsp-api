@@ -73,7 +73,8 @@ Usage:
   openbsp campaign --template <name> [--account <account>]
                                     The columns that template's list takes
   openbsp campaign [list] --campaign <id> [--start]
-                                    Add to a campaign; start or resume it
+                                    Add to a campaign; start or resume it, or
+                                    change its --daily-limit and --ramp
   openbsp metrics [account|publication] [--days <n>]
                                     How the Instagram and TikTok accounts and
                                     their posts are doing; one account in
@@ -102,6 +103,10 @@ Options:
                        header's link (--set header=https://…)
   --start              campaign: set it running, now or --at a time
   --campaign <id>      campaign: add the list to this one, or --start it
+  --daily-limit <n>    campaign: at most n messages a day (the portfolio's
+                       own limit still applies)
+  --ramp <percent>     campaign: with a daily limit, each day up to this much
+                       more than the day before sent
   --days <n>           metrics: how many days back (default ${METRICS_DAYS})
   --json               status and orgs as JSON
   -h, --help           This help
@@ -413,7 +418,18 @@ type CampaignFlags = {
   set?: string[];
   start?: boolean;
   at?: string;
+  "daily-limit"?: string;
+  ramp?: string;
 };
+
+/** A whole-number flag, as given. */
+function whole(flag: string, value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) {
+    throw new UsageError(`--${flag} ${value}: a number`);
+  }
+  return Number(value);
+}
 
 async function campaign(args: string[], flags: CampaignFlags): Promise<void> {
   const [list] = args;
@@ -457,6 +473,8 @@ async function campaign(args: string[], flags: CampaignFlags): Promise<void> {
     values,
     start: flags.start,
     at: flags.at,
+    dailyLimit: whole("daily-limit", flags["daily-limit"]),
+    ramp: whole("ramp", flags.ramp),
   });
 
   console.log(describeCampaign(result));
@@ -607,6 +625,8 @@ async function main(): Promise<void> {
       name: { type: "string" },
       set: { type: "string", multiple: true },
       start: { type: "boolean" },
+      "daily-limit": { type: "string" },
+      ramp: { type: "string" },
       data: { type: "string", short: "d" },
       header: { type: "string", short: "H", multiple: true },
       json: { type: "boolean" },

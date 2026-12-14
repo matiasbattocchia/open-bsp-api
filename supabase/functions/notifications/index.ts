@@ -11,6 +11,7 @@ import { type Email, sendEmails } from "../_shared/email.ts";
 import { APP_URL } from "../_shared/urls.ts";
 import { type AlertRow, quotaEmail } from "./quota_email.ts";
 import { type AddressRow, connectionEmail } from "./connection_email.ts";
+import { campaignEmail, type CampaignRow } from "./campaign_email.ts";
 
 /**
  * Emails, sent through Resend from database triggers (public.edge_function):
@@ -20,6 +21,8 @@ import { type AddressRow, connectionEmail } from "./connection_email.ts";
  *   billing.alerts     INSERT (near / capped)      → every member
  *   public.organizations_addresses UPDATE, a new issue
  *                                                  → whoever can reconnect it
+ *   public.campaigns   UPDATE, paused by the cron  → who made it, or the
+ *                                                    admins and owners
  *
  * English only: nothing on the server knows a reader's language, and mail
  * clients translate.
@@ -33,7 +36,7 @@ Deno.serve(async (req) => {
   }
 
   const payload = (await req.json()) as WebhookPayload<
-    InvitationRow | AlertRow | AddressRow
+    InvitationRow | AlertRow | AddressRow | CampaignRow
   >;
   const source = `${payload.schema}.${payload.table}`;
 
@@ -58,6 +61,8 @@ Deno.serve(async (req) => {
       source === "public.organizations_addresses" && payload.type === "UPDATE"
     ) {
       await addressIssue(client, payload.record as AddressRow);
+    } else if (source === "public.campaigns" && payload.type === "UPDATE") {
+      await campaignPaused(client, payload.record as CampaignRow);
     }
 
     return new Response();
@@ -196,5 +201,55 @@ async function addressIssue(
   await sendEmails(
     [...emails].map((to): Email => ({ to, ...content })),
     `address-issue/${row.organization_id}/${row.service}/${row.address}/${row.updated_at}`,
+  );
+}
+
+/**
+ * A campaign the cron paused, saying why (notify_campaign_paused), to the
+ * member who made it, or the organization's admins and owners when an AI
+ * agent did, or its maker left.
+ */
+async function campaignPaused(
+  client: SupabaseClient<Database>,
+  campaign: CampaignRow,
+) {
+  const members = () =>
+    client.from("agents").select("user_id").eq(
+      "organization_id",
+      campaign.organization_id,
+    ).not("user_id", "is", null).is("deleted_at", null);
+
+  const [{ data: organization }, { data: account }, { data: maker }] =
+    await Promise.all([
+      client.from("organizations").select("name").eq(
+        "id",
+        campaign.organization_id,
+      ).single().throwOnError(),
+      client.from("organizations_addresses").select("*")
+        .eq("organization_id", campaign.organization_id)
+        .eq("service", campaign.service)
+        .eq("address", campaign.organization_address)
+        .maybeSingle().throwOnError(),
+      campaign.agent_id
+        ? members().eq("id", campaign.agent_id).throwOnError()
+        : Promise.resolve({ data: [] }),
+    ]);
+
+  const { data: recipients } = maker?.length
+    ? { data: maker }
+    : await members().in("role", ["admin", "owner"]).throwOnError();
+
+  const emails = new Set<string>();
+
+  for (const { user_id } of recipients ?? []) {
+    const { data } = await client.auth.admin.getUserById(user_id!);
+    if (data.user?.email) emails.add(data.user.email);
+  }
+
+  const content = campaignEmail(organization.name, campaign, account);
+
+  await sendEmails(
+    [...emails].map((to): Email => ({ to, ...content })),
+    `campaign-paused/${campaign.id}/${campaign.updated_at}`,
   );
 }

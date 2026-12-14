@@ -194,8 +194,13 @@ for each row
 execute function public.guard_campaign();
 
 -- A status a member set is told in the logs; the cron tells its own, with why.
+-- Starting and resuming keep the quality ratings of the number and the
+-- template then: the cron pauses the campaign when one drops below them
+-- (run_campaign), so a member resuming on a rating already low goes on until
+-- it drops again. Definer: the ratings are read whatever the member may read.
 create function public.log_campaign_status() returns trigger
 language plpgsql
+security definer
 set search_path = ''
 as $$
 begin
@@ -203,14 +208,37 @@ begin
     return new;
   end if;
 
-  new.logs := new.logs || jsonb_build_array(jsonb_build_object(
-    'at', now(),
-    'event', case
-      when old.status = 'draft' and new.status = 'running' then 'started'
-      when old.status = 'paused' and new.status = 'running' then 'resumed'
-      else new.status
+  new.logs := new.logs || jsonb_build_array(
+    jsonb_build_object(
+      'at', now(),
+      'event', case
+        when old.status = 'draft' and new.status = 'running' then 'started'
+        when old.status = 'paused' and new.status = 'running' then 'resumed'
+        else new.status
+      end
+    ) || case
+      when new.status = 'running' then jsonb_build_object(
+        'quality', jsonb_build_object(
+          'number', (
+            select a.extra #>> '{quality_rating,value}'
+            from public.organizations_addresses a
+            where a.organization_id = new.organization_id
+              and a.service = new.service
+              and a.address = new.organization_address
+          ),
+          'template', (
+            public.whatsapp_template_of(
+              new.organization_id,
+              new.organization_address,
+              new.content #>> '{data,name}',
+              new.content #>> '{data,language,code}'
+            )
+          ).quality_score
+        )
+      )
+      else '{}'::jsonb
     end
-  ));
+  );
 
   return new;
 end;
@@ -565,21 +593,44 @@ for each row
 when (old.status = 'held' and old.message_id is not null)
 execute function public.recipient_removed();
 
+-- A quality rating as Meta gives it, worse higher: GREEN 0, YELLOW 1, RED 2.
+-- Not rated (UNKNOWN, none yet) counts as GREEN, so a rating appearing low is
+-- a drop.
+create function public.quality_rank(rating text) returns integer
+language sql
+immutable
+set search_path = ''
+as $$
+  select case upper(rating)
+    when 'YELLOW' then 1
+    when 'MEDIUM' then 1
+    when 'RED' then 2
+    when 'LOW' then 2
+    else 0
+  end
+$$;
+
 -- One minute of a running campaign (see run_campaigns):
 --   1. The account must be connected and able to send, the template approved
---      and the plan's messages not spent: else the campaign pauses, saying
---      why, until a member resumes it. What only a send tells (a payment, a
---      lock) the sends tell (campaign_message_failed).
+--      and the plan's messages not spent; the quality ratings of the number
+--      and the template no lower than when it started or resumed; and of the
+--      contacts its messages reached since then (100 at least), fewer than
+--      one in ten stopped the account's marketing messages after theirs: a
+--      Stop is the nearest thing to a block that WhatsApp tells, and it tells
+--      it at once, while the ratings take days. Else the campaign pauses,
+--      saying why, until a member resumes it. What only a send tells (a
+--      payment, a lock) the sends tell (campaign_message_failed).
 --   2. What a pause held goes out again, but to who stopped the account's
 --      marketing meanwhile (a marketing template): theirs fails. A message
 --      the pause pulled back is queued; one that failed for what paused the
 --      campaign (campaign_message_failed) is armed again.
 --   3. Recipients become messages, as many as the account sends in a minute
---      less what it has waiting, the plan's messages and the portfolio's
---      daily messaging limit allow. One who stopped the account's marketing,
---      or whose values no longer fit the template, is skipped.
---   4. The portfolio's limit reached, the campaign waits for the same time
---      the next day (start_at); nothing left to send, it is done.
+--      less what it has waiting, the plan's messages, the portfolio's daily
+--      messaging limit and the campaign's own (daily_limit, ramp) allow. One
+--      who stopped the account's marketing, or whose values no longer fit the
+--      template, is skipped.
+--   4. A daily limit reached, the campaign waits for the same time the next
+--      day (start_at); nothing left to send, it is done.
 create function public.run_campaign(_campaign public.campaigns) returns void
 language plpgsql
 security definer
@@ -595,9 +646,27 @@ declare
   _messages numeric;
   _room bigint;
   _count integer;
-  _queued integer;
+  _queued integer := 0;
+  _made integer := 0;
   _why text;
+  _stop text;
   _next timestamptz;
+  -- The latest start or resume, with the quality ratings then.
+  _run jsonb;
+  _since timestamptz;
+  -- Of the contacts its messages reached since then, how many stopped the
+  -- account's marketing after theirs, and how many it reached.
+  _stops integer;
+  _reached integer;
+  _stop_share constant numeric := 0.10;
+  _stop_sample constant integer := 100;
+  -- The campaign's own day: when it began, what it sent that day and the one
+  -- before, what it may send, and what it still may.
+  _day timestamptz;
+  _today integer;
+  _yesterday integer;
+  _allowed integer;
+  _day_room integer;
 begin
   select a.* into _account
   from public.organizations_addresses a
@@ -610,6 +679,52 @@ begin
   );
 
   _messages := billing.remaining(_campaign.organization_id, 'messages');
+
+  select l.e into _run
+  from jsonb_array_elements(_campaign.logs) with ordinality as l(e, i)
+  where l.e->>'event' in ('started', 'resumed')
+  order by l.i desc
+  limit 1;
+
+  _since := coalesce(
+    case
+      when pg_input_is_valid(_run->>'at', 'timestamptz')
+      then (_run->>'at')::timestamptz
+    end,
+    _campaign.created_at
+  );
+
+  select count(*) into _stops
+  from public.contacts_addresses c
+  join public.recipients r
+    on r.campaign_id = _campaign.id
+    and r.address = c.address
+  join public.messages m
+    on m.id = r.message_id
+  where c.organization_id = _campaign.organization_id
+    and c.organization_address = _campaign.organization_address
+    and c.service = 'whatsapp'
+    and c.extra #>> '{marketing_messages,value}' = 'stop'
+    and m.created_at >= _since
+    and m.status ?| array['delivered', 'read']
+    and case
+      when pg_input_is_valid(c.extra #>> '{marketing_messages,timestamp}', 'timestamptz')
+      then (c.extra #>> '{marketing_messages,timestamp}')::timestamptz >= m.created_at
+      else false
+    end;
+
+  -- Counted only when the stops could be enough.
+  if _stops >= _stop_share * _stop_sample then
+    select count(*) into _reached
+    from public.messages m
+    where m.organization_id = _campaign.organization_id
+      and m.organization_address = _campaign.organization_address
+      and m.content->>'kind' = 'template'
+      and m.sender_address is null
+      and m.created_at >= _since
+      and m.content->>'campaign_id' = _campaign.id::text
+      and m.status ?| array['delivered', 'read'];
+  end if;
 
   _why := case
     when _account.status is distinct from 'connected' then
@@ -629,6 +744,26 @@ begin
       format('The account has no template %s in %s', _name, _language)
     when _template.status <> 'APPROVED' then
       format('The template %s (%s) is %s', _name, _language, lower(_template.status))
+    when public.quality_rank(_account.extra #>> '{quality_rating,value}')
+      > public.quality_rank(_run #>> '{quality,number}')
+    then format(
+      'The number''s quality rating dropped to %s',
+      lower(_account.extra #>> '{quality_rating,value}')
+    )
+    when public.quality_rank(_template.quality_score)
+      > public.quality_rank(_run #>> '{quality,template}')
+    then format(
+      'The template %s (%s) quality rating dropped to %s',
+      _name, _language, lower(_template.quality_score)
+    )
+    when _reached >= _stop_sample and _stops >= _reached * _stop_share then
+      format(
+        '%s of the %s contacts it reached since it %s stopped the account''s marketing messages (%s%%)',
+        _stops,
+        _reached,
+        coalesce(_run->>'event', 'started'),
+        round(100.0 * _stops / _reached)
+      )
     when _messages is not null and _messages <= 0 then
       'The plan''s messages ran out'
   end;
@@ -648,8 +783,39 @@ begin
   _marketing := _template.category = 'MARKETING';
   _room := public.messaging_room(_campaign.organization_id, _campaign.organization_address);
 
+  -- The campaign's own day begins at its time of day, and may send
+  -- daily_limit, or with a ramp that much more than the day before sent.
+  if _campaign.daily_limit is not null then
+    _day := _start + floor(
+      extract(epoch from now() - _start) / 86400
+    ) * interval '1 day';
+
+    select
+      count(*) filter (where m.created_at >= _day),
+      count(*) filter (where m.created_at < _day)
+    into _today, _yesterday
+    from public.messages m
+    where m.organization_id = _campaign.organization_id
+      and m.organization_address = _campaign.organization_address
+      and m.content->>'kind' = 'template'
+      and m.sender_address is null
+      and m.created_at >= _day - interval '1 day'
+      and m.content->>'campaign_id' = _campaign.id::text
+      and m.status->>'failed' is null;
+
+    _allowed := case
+      when _campaign.ramp is null then _campaign.daily_limit
+      else greatest(
+        _campaign.daily_limit,
+        floor(_yesterday * (100 + _campaign.ramp) / 100.0)::integer
+      )
+    end;
+
+    _day_room := _allowed - _today;
+  end if;
+
   -- What fits in this minute: the account's minute, less what it has waiting,
-  -- within the plan's messages and the portfolio's limit.
+  -- within the plan's messages and the day's limits.
   _count := least(
     public.dispatch_rate(_campaign.service, _account.extra) * 60 - (
       select count(*)
@@ -660,7 +826,8 @@ begin
         and q.priority = 'bulk'
     ),
     coalesce(_messages, 2147483647),
-    coalesce(_room, 2147483647)
+    coalesce(_room, 2147483647),
+    coalesce(_day_room, 2147483647)
   );
 
   -- Held by a pause: theirs fails who stopped the marketing since.
@@ -810,6 +977,8 @@ begin
     from sent
     where r.campaign_id = _campaign.id
       and r.address = sent.conversation_address;
+
+    get diagnostics _made = row_count;
   end if;
 
   if not exists (
@@ -828,9 +997,23 @@ begin
     return;
   end if;
 
-  -- The portfolio's limit reached: the same time tomorrow, or the first one
-  -- of those still ahead.
-  if public.messaging_room(_campaign.organization_id, _campaign.organization_address) <= 0 then
+  -- A day's limit reached, the portfolio's or the campaign's: the same time
+  -- tomorrow, or the first one of those still ahead.
+  _stop := case
+    when public.messaging_room(_campaign.organization_id, _campaign.organization_address) <= 0 then
+      format(
+        'The portfolio reached its messaging limit (%s contacts a day)',
+        coalesce(_account.extra #>> '{messaging_limit,value}', 'not known yet: 250 taken')
+      )
+    when _day_room - _queued - _made <= 0 then
+      format(
+        'The campaign reached its daily limit (%s %s)',
+        _allowed,
+        case when _campaign.ramp is null then 'a day' else 'today' end
+      )
+  end;
+
+  if _stop is not null then
     _next := _start + ceil(
       greatest(extract(epoch from now() - _start), 1) / 86400
     ) * interval '1 day';
@@ -841,10 +1024,7 @@ begin
       logs = logs || jsonb_build_array(jsonb_build_object(
         'at', now(),
         'event', 'stopped',
-        'reason', format(
-          'The portfolio reached its messaging limit (%s contacts a day)',
-          coalesce(_account.extra #>> '{messaging_limit,value}', 'not known yet: 250 taken')
-        ),
+        'reason', _stop,
         'until', _next
       ))
     where id = _campaign.id;
@@ -902,6 +1082,7 @@ $$;
 revoke execute on function public.run_campaigns() from public, anon, authenticated;
 revoke execute on function public.run_campaign(public.campaigns) from public, anon, authenticated;
 revoke execute on function public.campaign_status_changed() from public, anon, authenticated;
+revoke execute on function public.log_campaign_status() from public, anon, authenticated;
 revoke execute on function public.campaign_message_failed() from public, anon, authenticated;
 revoke execute on function public.recipient_removed() from public, anon, authenticated;
 revoke execute on function public.messaging_room(uuid, text) from public, anon, authenticated;

@@ -829,11 +829,13 @@ export type Database = {
           agent_id: string | null
           content: NonNullable<Json>
           created_at: string
+          daily_limit: number | null
           id: string
           logs: NonNullable<Json>
           name: string
           organization_address: string
           organization_id: string
+          ramp: number | null
           service: Database["public"]["Enums"]["service"]
           start_at: string | null
           status: string
@@ -845,11 +847,13 @@ export type Database = {
           agent_id?: string | null
           content: NonNullable<Json>
           created_at?: string
+          daily_limit?: number | null
           id?: string
           logs?: NonNullable<Json>
           name: string
           organization_address: string
           organization_id: string
+          ramp?: number | null
           service?: Database["public"]["Enums"]["service"]
           start_at?: string | null
           status?: string
@@ -859,11 +863,13 @@ export type Database = {
           agent_id?: string | null
           content?: NonNullable<Json>
           created_at?: string
+          daily_limit?: number | null
           id?: string
           logs?: NonNullable<Json>
           name?: string
           organization_address?: string
           organization_id?: string
+          ramp?: number | null
           service?: Database["public"]["Enums"]["service"]
           start_at?: string | null
           status?: string
@@ -1944,6 +1950,7 @@ export type Database = {
           service: Database["public"]["Enums"]["service"]
         }[]
       }
+      quality_rank: { Args: { rating: string }; Returns: number }
       reap_data: { Args: { budget?: number }; Returns: number }
       recipient_address: { Args: { typed: string }; Returns: string }
       reject_invitation: { Args: { invitation_id: string }; Returns: undefined }

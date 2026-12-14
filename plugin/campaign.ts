@@ -37,6 +37,10 @@ export type CampaignOrder = {
   start?: boolean;
   /** When it sends, an ISO 8601 time. */
   at?: string;
+  /** At most so many messages a day; with `ramp`, the first day's. */
+  dailyLimit?: number;
+  /** A percent: each day may send this much more than the day before did. */
+  ramp?: number;
 };
 
 export type CampaignResult = {
@@ -47,6 +51,8 @@ export type CampaignResult = {
   template: string;
   language: string;
   startAt: string | null;
+  dailyLimit: number | null;
+  ramp: number | null;
   /** Recipients added by this call. */
   added: number;
   /** The list's rows already in the campaign, or repeated in the list. */
@@ -579,10 +585,13 @@ type CampaignRow = {
   status: string;
   organization_address: string;
   start_at: string | null;
+  daily_limit: number | null;
+  ramp: number | null;
   content: { data?: { name?: string; language?: { code?: string } } };
 };
 
-const CAMPAIGN = "id, name, status, organization_address, start_at, content";
+const CAMPAIGN =
+  "id, name, status, organization_address, start_at, daily_limit, ramp, content";
 
 /** A list's text and what to call it. */
 async function listText(
@@ -634,6 +643,20 @@ export async function runCampaign(
 ): Promise<CampaignResult> {
   if (order.at && Number.isNaN(Date.parse(order.at))) {
     throw new Error(`at: ${order.at} is not a time (2026-12-10T15:00:00Z)`);
+  }
+  if (
+    order.dailyLimit !== undefined &&
+    !(Number.isInteger(order.dailyLimit) && order.dailyLimit > 0)
+  ) {
+    throw new Error(
+      `daily limit: ${order.dailyLimit} is not a whole number above 0`,
+    );
+  }
+  if (
+    order.ramp !== undefined &&
+    !(Number.isInteger(order.ramp) && order.ramp >= 1 && order.ramp <= 100)
+  ) {
+    throw new Error(`ramp: ${order.ramp} is not a percent from 1 to 100`);
   }
 
   let existing: CampaignRow | undefined;
@@ -700,9 +723,29 @@ export async function runCampaign(
     throw new Error(
       `A list is required: a CSV or JSON file with ${describeColumns(columns)}`,
     );
-  } else if (!order.start) {
-    throw new Error("Nothing to do: give a list to add, or start it");
+  } else if (
+    !order.start && order.dailyLimit === undefined && order.ramp === undefined
+  ) {
+    throw new Error(
+      "Nothing to do: give a list to add, start it, or set its daily limit",
+    );
   }
+
+  // A ramp grows a daily limit: the one given, or the campaign's.
+  if (
+    order.ramp !== undefined && order.dailyLimit === undefined &&
+    !existing?.daily_limit
+  ) {
+    throw new Error(
+      "ramp: it grows a daily limit, and there is none: give one too",
+    );
+  }
+  const limits = {
+    ...(order.dailyLimit !== undefined && { daily_limit: order.dailyLimit }),
+    ...(order.ramp !== undefined && { ramp: order.ramp }),
+  };
+  const dailyLimit = order.dailyLimit ?? existing?.daily_limit ?? null;
+  const ramp = order.ramp ?? existing?.ramp ?? null;
 
   if (approve) {
     await approve(
@@ -715,6 +758,7 @@ export async function runCampaign(
           } recipients from ${source},`
           : undefined,
         `template ${template.name} (${template.language}),`,
+        dailyLimit ? `${describeLimit(dailyLimit, ramp)},` : undefined,
         order.start
           ? `sending ${order.at ? `at ${order.at}` : "now"}`
           : "kept a draft",
@@ -737,6 +781,7 @@ export async function runCampaign(
           data: { name: template.name, language: { code: template.language } },
         },
         start_at: order.at ? new Date(order.at).toISOString() : null,
+        ...limits,
         agent_id: org.agentId ?? null,
       })
       .select(CAMPAIGN)
@@ -778,6 +823,19 @@ export async function runCampaign(
       );
     }
     added += data?.length ?? 0;
+  }
+
+  if (existing && Object.keys(limits).length) {
+    const { data, error } = await supabase
+      .from("campaigns")
+      .update(limits)
+      .eq("id", campaign.id)
+      .select(CAMPAIGN)
+      .single();
+    if (error) {
+      throw new Error(apiError("Could not set its daily limit", error));
+    }
+    campaign = data as CampaignRow;
   }
 
   if (
@@ -824,6 +882,8 @@ export async function runCampaign(
     template: template.name,
     language: template.language,
     startAt: campaign.start_at,
+    dailyLimit: campaign.daily_limit,
+    ramp: campaign.ramp,
     added,
     skipped: recipients.length - added,
     total: count ?? added,
@@ -839,6 +899,14 @@ function apiError(
 }
 
 /** What a campaign run did, for a person or a model. */
+/** A campaign's own daily limit, in words. */
+function describeLimit(dailyLimit: number, ramp: number | null) {
+  const n = dailyLimit.toLocaleString("en");
+  return ramp
+    ? `${n} the first day, then up to ${ramp}% more each day than the day before sent`
+    : `at most ${n} a day`;
+}
+
 export function describeCampaign(result: CampaignResult): string {
   const n = (x: number) => x.toLocaleString("en");
   const lines = [
@@ -852,6 +920,13 @@ export function describeCampaign(result: CampaignResult): string {
   if (result.ignored.length) {
     lines.push(
       `Columns no variable takes, ignored: ${result.ignored.join(", ")}.`,
+    );
+  }
+  if (result.dailyLimit) {
+    lines.push(
+      `It sends ${
+        describeLimit(result.dailyLimit, result.ramp)
+      }, within the portfolio's own limit.`,
     );
   }
   lines.push(

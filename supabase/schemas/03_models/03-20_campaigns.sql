@@ -9,10 +9,12 @@
 -- status:
 --   draft     being written: its recipients are added and removed
 --   running   sending from start_at; reaching the portfolio's daily
---             messaging limit moves start_at a day on, at the same time
+--             messaging limit, or its own (daily_limit), moves start_at a day
+--             on, at the same time
 --   paused    by a member, or by the cron when the account or the template
---             can no longer send, or the plan's messages ran out; what was
---             about to go is held until it runs again
+--             can no longer send, the plan's messages ran out, a quality
+--             rating dropped, or too many it reached stopped the account's
+--             marketing; what was about to go is held until it runs again
 --   done      every recipient got their message or was skipped
 --   canceled  what was held failed, and nothing else goes
 -- `logs` tells each of these, and why, as the cron or the change saw it.
@@ -28,10 +30,21 @@ create table public.campaigns (
   -- "components"?}}, a recipient's components taking the place of these.
   content jsonb not null,
   status text default 'draft' not null,
-  -- What happened, oldest first: [{"at", "event", "reason"?, "until"?}].
+  -- What happened, oldest first: [{"at", "event", "reason"?, "until"?,
+  -- "quality"?}]. Starting and resuming keep the quality ratings of the number
+  -- and the template then, {"number", "template"}: the cron pauses the
+  -- campaign when either drops below it.
   logs jsonb default '[]'::jsonb not null,
-  -- When it sends (null: as soon as it runs; the cron then sets it).
+  -- When it sends (null: as soon as it runs; the cron then sets it). A
+  -- campaign's days begin at its time of day.
   start_at timestamp with time zone,
+  -- At most so many messages a day (null: what the portfolio's messaging
+  -- limit allows). With `ramp`, the first day's.
+  daily_limit integer,
+  -- A percent: each day may send this much more than the day before did, and
+  -- never less than daily_limit. A new number's volume grows gradually, and a
+  -- day it sent nothing (paused) starts it over.
+  ramp integer,
   -- Who made it: a member's agent or an AI agent.
   agent_id uuid,
   created_at timestamp with time zone default now() not null,
@@ -93,6 +106,14 @@ check (
 alter table only public.campaigns
 add constraint campaigns_logs_check
 check (jsonb_typeof(logs) = 'array');
+
+alter table only public.campaigns
+add constraint campaigns_daily_limit_check
+check (daily_limit > 0);
+
+alter table only public.campaigns
+add constraint campaigns_ramp_check
+check (ramp is null or (ramp between 1 and 100 and daily_limit is not null));
 
 -- The cron's: the running ones, by when they send.
 create index campaigns_running_idx
@@ -172,6 +193,20 @@ before update
 on public.campaigns
 for each row
 execute function public.moddatetime('updated_at');
+
+-- A campaign the cron paused (its last log says why; a member's says
+-- nothing) is an email to who made it, or the organization's admins and
+-- owners when an AI agent did.
+create trigger notify_campaign_paused
+after update of status
+on public.campaigns
+for each row
+when (
+  new.status = 'paused'
+  and old.status is distinct from 'paused'
+  and new.logs->-1 ? 'reason'
+)
+execute function public.edge_function('/notifications', 'post');
 
 create trigger set_updated_at
 before update
