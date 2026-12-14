@@ -1,25 +1,20 @@
 <h1 align="center">OpenBSP API</h1>
 <p align="center">
-  <strong>Open-source WhatsApp, Instagram and TikTok Business Platform</strong>
+  <strong>A single API, MCP, CLI or UI for WhatsApp, Instagram and TikTok</strong>
 </p>
 <p align="center">
-  Built with Deno 🦕 and Postgres 🐘, powered by Supabase ⚡
+  Give your agents tools for a self-improvement loop: publish, promote, message, measure. Then repeat.
+</p>
+<p align="center">
+  Open-source Business Service Provider. Built with Deno 🦕 and Postgres 🐘, powered by Supabase ⚡.
 </p>
 
 <p align="center">
-  <a href="https://web.openbsp.dev"><img src="https://img.shields.io/badge/%F0%9F%9A%80_try_it-web.openbsp.dev-C26A3D" alt="Try it"></a>&nbsp;
   <a href="https://unlicense.org/"><img src="https://img.shields.io/badge/license-Unlicense-blue.svg" alt="License: Unlicense"></a>&nbsp;
   <a href="https://github.com/matiasbattocchia/open-bsp-api/stargazers"><img src="https://img.shields.io/github/stars/matiasbattocchia/open-bsp-api" alt="GitHub Stars"></a>&nbsp;
   <a href="https://github.com/matiasbattocchia/open-bsp-api/commits/main"><img src="https://img.shields.io/github/last-commit/matiasbattocchia/open-bsp-api" alt="Last Commit"></a>&nbsp;
   <a href="https://chat.whatsapp.com/Ch6AwZizSDt5quzHodcYh5"><img src="https://img.shields.io/badge/Community-25D366?logo=whatsapp&logoColor=white" alt="Community"></a>
 </p>
-
-OpenBSP is designed for both individual businesses and service providers. You
-can use it to manage your own, or leverage its features to become a
-[Meta Business Partner](https://developers.facebook.com/docs/whatsapp/solution-providers)
-and offer services to other organizations.
-
-One API, MCP server and CLI for:
 
 |                                                     |       WhatsApp        |  Instagram  |   TikTok    |
 | --------------------------------------------------- | :-------------------: | :---------: | :---------: |
@@ -30,6 +25,20 @@ One API, MCP server and CLI for:
 | **Scheduler**<br>Queue posts and messages for later |          ✅           |     ✅      |     ✅      |
 | **Comments to DM**<br>Auto-DM every commenter       |           —           |     ✅      |      —      |
 | **Ads**<br>Run paid campaigns                       | ✅ Marketing messages | Coming soon | Coming soon |
+
+On the hosted version, comments and metrics are under app review.
+
+> [!NOTE]
+> OpenBSP is designed for both individual businesses and service providers. You
+> can use it to manage your own, or leverage its features to become a
+> [Meta Business Partner](https://developers.facebook.com/docs/whatsapp/solution-providers)
+> and offer services to other organizations.
+
+<p align="center">
+  <a href="https://web.openbsp.dev"><strong>Start at web.openbsp.dev</strong></a>
+  &nbsp;·&nbsp;
+  <a href="#self-host-deployment"><strong>Self-host it</strong></a>
+</p>
 
 ## Table of contents
 
