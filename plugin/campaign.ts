@@ -37,10 +37,12 @@ export type CampaignOrder = {
   start?: boolean;
   /** When it sends, an ISO 8601 time. */
   at?: string;
-  /** At most so many messages a day; with `ramp`, the first day's. */
-  dailyLimit?: number;
+  /** At most so many messages a day; with `dailyBatchRamp`, the first day's. */
+  dailyBatchSize?: number;
   /** A percent: each day may send this much more than the day before did. */
-  ramp?: number;
+  dailyBatchRamp?: number;
+  /** A percent: it pauses when this share of those it reached stop its marketing. */
+  stopRateThreshold?: number;
 };
 
 export type CampaignResult = {
@@ -51,8 +53,9 @@ export type CampaignResult = {
   template: string;
   language: string;
   startAt: string | null;
-  dailyLimit: number | null;
-  ramp: number | null;
+  dailyBatchSize: number | null;
+  dailyBatchRamp: number | null;
+  stopRateThreshold: number;
   /** Recipients added by this call. */
   added: number;
   /** The list's rows already in the campaign, or repeated in the list. */
@@ -585,13 +588,14 @@ type CampaignRow = {
   status: string;
   organization_address: string;
   start_at: string | null;
-  daily_limit: number | null;
-  ramp: number | null;
+  daily_batch_size: number | null;
+  daily_batch_ramp: number | null;
+  stop_rate_threshold: number;
   content: { data?: { name?: string; language?: { code?: string } } };
 };
 
 const CAMPAIGN =
-  "id, name, status, organization_address, start_at, daily_limit, ramp, content";
+  "id, name, status, organization_address, start_at, daily_batch_size, daily_batch_ramp, stop_rate_threshold, content";
 
 /** A list's text and what to call it. */
 async function listText(
@@ -644,19 +648,31 @@ export async function runCampaign(
   if (order.at && Number.isNaN(Date.parse(order.at))) {
     throw new Error(`at: ${order.at} is not a time (2026-12-10T15:00:00Z)`);
   }
+  const { dailyBatchSize, dailyBatchRamp, stopRateThreshold } = order;
   if (
-    order.dailyLimit !== undefined &&
-    !(Number.isInteger(order.dailyLimit) && order.dailyLimit > 0)
+    dailyBatchSize !== undefined &&
+    !(Number.isInteger(dailyBatchSize) && dailyBatchSize > 0)
   ) {
     throw new Error(
-      `daily limit: ${order.dailyLimit} is not a whole number above 0`,
+      `daily batch size: ${dailyBatchSize} is not a whole number above 0`,
     );
   }
   if (
-    order.ramp !== undefined &&
-    !(Number.isInteger(order.ramp) && order.ramp >= 1 && order.ramp <= 100)
+    dailyBatchRamp !== undefined &&
+    !(Number.isInteger(dailyBatchRamp) && dailyBatchRamp >= 1 &&
+      dailyBatchRamp <= 100)
   ) {
-    throw new Error(`ramp: ${order.ramp} is not a percent from 1 to 100`);
+    throw new Error(
+      `daily batch ramp: ${dailyBatchRamp} is not a percent from 1 to 100`,
+    );
+  }
+  if (
+    stopRateThreshold !== undefined &&
+    !(stopRateThreshold > 0 && stopRateThreshold <= 100)
+  ) {
+    throw new Error(
+      `stop rate threshold: ${stopRateThreshold} is not a percent above 0 and up to 100`,
+    );
   }
 
   let existing: CampaignRow | undefined;
@@ -724,28 +740,31 @@ export async function runCampaign(
       `A list is required: a CSV or JSON file with ${describeColumns(columns)}`,
     );
   } else if (
-    !order.start && order.dailyLimit === undefined && order.ramp === undefined
+    !order.start && dailyBatchSize === undefined &&
+    dailyBatchRamp === undefined && stopRateThreshold === undefined
   ) {
     throw new Error(
-      "Nothing to do: give a list to add, start it, or set its daily limit",
+      "Nothing to do: give a list to add, start it, or change its daily batch or stop rate threshold",
     );
   }
 
-  // A ramp grows a daily limit: the one given, or the campaign's.
+  // A ramp grows a daily batch: the one given, or the campaign's.
   if (
-    order.ramp !== undefined && order.dailyLimit === undefined &&
-    !existing?.daily_limit
+    dailyBatchRamp !== undefined && dailyBatchSize === undefined &&
+    !existing?.daily_batch_size
   ) {
     throw new Error(
-      "ramp: it grows a daily limit, and there is none: give one too",
+      "daily batch ramp: it grows a daily batch, and there is none: give its size too",
     );
   }
-  const limits = {
-    ...(order.dailyLimit !== undefined && { daily_limit: order.dailyLimit }),
-    ...(order.ramp !== undefined && { ramp: order.ramp }),
+  const settings = {
+    ...(dailyBatchSize !== undefined && { daily_batch_size: dailyBatchSize }),
+    ...(dailyBatchRamp !== undefined && { daily_batch_ramp: dailyBatchRamp }),
+    ...(stopRateThreshold !== undefined &&
+      { stop_rate_threshold: stopRateThreshold }),
   };
-  const dailyLimit = order.dailyLimit ?? existing?.daily_limit ?? null;
-  const ramp = order.ramp ?? existing?.ramp ?? null;
+  const size = dailyBatchSize ?? existing?.daily_batch_size ?? null;
+  const ramp = dailyBatchRamp ?? existing?.daily_batch_ramp ?? null;
 
   if (approve) {
     await approve(
@@ -758,7 +777,10 @@ export async function runCampaign(
           } recipients from ${source},`
           : undefined,
         `template ${template.name} (${template.language}),`,
-        dailyLimit ? `${describeLimit(dailyLimit, ramp)},` : undefined,
+        size ? `${describeBatch(size, ramp)},` : undefined,
+        stopRateThreshold !== undefined
+          ? `pausing when ${stopRateThreshold}% of those it reached stop its marketing,`
+          : undefined,
         order.start
           ? `sending ${order.at ? `at ${order.at}` : "now"}`
           : "kept a draft",
@@ -781,7 +803,7 @@ export async function runCampaign(
           data: { name: template.name, language: { code: template.language } },
         },
         start_at: order.at ? new Date(order.at).toISOString() : null,
-        ...limits,
+        ...settings,
         agent_id: org.agentId ?? null,
       })
       .select(CAMPAIGN)
@@ -825,15 +847,15 @@ export async function runCampaign(
     added += data?.length ?? 0;
   }
 
-  if (existing && Object.keys(limits).length) {
+  if (existing && Object.keys(settings).length) {
     const { data, error } = await supabase
       .from("campaigns")
-      .update(limits)
+      .update(settings)
       .eq("id", campaign.id)
       .select(CAMPAIGN)
       .single();
     if (error) {
-      throw new Error(apiError("Could not set its daily limit", error));
+      throw new Error(apiError("Could not change its settings", error));
     }
     campaign = data as CampaignRow;
   }
@@ -882,8 +904,9 @@ export async function runCampaign(
     template: template.name,
     language: template.language,
     startAt: campaign.start_at,
-    dailyLimit: campaign.daily_limit,
-    ramp: campaign.ramp,
+    dailyBatchSize: campaign.daily_batch_size,
+    dailyBatchRamp: campaign.daily_batch_ramp,
+    stopRateThreshold: campaign.stop_rate_threshold,
     added,
     skipped: recipients.length - added,
     total: count ?? added,
@@ -898,15 +921,15 @@ function apiError(
   return `${what}: ${error.message}${error.hint ? ` (${error.hint})` : ""}`;
 }
 
-/** What a campaign run did, for a person or a model. */
-/** A campaign's own daily limit, in words. */
-function describeLimit(dailyLimit: number, ramp: number | null) {
-  const n = dailyLimit.toLocaleString("en");
+/** A campaign's daily batch, in words. */
+function describeBatch(size: number, ramp: number | null) {
+  const n = size.toLocaleString("en");
   return ramp
     ? `${n} the first day, then up to ${ramp}% more each day than the day before sent`
     : `at most ${n} a day`;
 }
 
+/** What a campaign run did, for a person or a model. */
 export function describeCampaign(result: CampaignResult): string {
   const n = (x: number) => x.toLocaleString("en");
   const lines = [
@@ -922,13 +945,16 @@ export function describeCampaign(result: CampaignResult): string {
       `Columns no variable takes, ignored: ${result.ignored.join(", ")}.`,
     );
   }
-  if (result.dailyLimit) {
+  if (result.dailyBatchSize) {
     lines.push(
       `It sends ${
-        describeLimit(result.dailyLimit, result.ramp)
+        describeBatch(result.dailyBatchSize, result.dailyBatchRamp)
       }, within the portfolio's own limit.`,
     );
   }
+  lines.push(
+    `It pauses itself when ${result.stopRateThreshold}% of those it reached (5 at least) stop the account's marketing messages.`,
+  );
   lines.push(
     result.status === "running"
       ? `Running: it sends ${

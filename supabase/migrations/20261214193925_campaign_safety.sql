@@ -1,16 +1,22 @@
-alter table "public"."campaigns" add column "daily_limit" integer;
+alter table "public"."campaigns" add column "daily_batch_ramp" integer;
 
-alter table "public"."campaigns" add column "ramp" integer;
+alter table "public"."campaigns" add column "daily_batch_size" integer;
+
+alter table "public"."campaigns" add column "stop_rate_threshold" numeric not null default 2;
 
 CREATE INDEX contacts_addresses_marketing_stopped_idx ON public.contacts_addresses USING btree (organization_id, organization_address) WHERE ((service = 'whatsapp'::public.service) AND ((extra #>> '{marketing_messages,value}'::text[]) = 'stop'::text));
 
-alter table "public"."campaigns" add constraint "campaigns_daily_limit_check" CHECK ((daily_limit > 0)) not valid;
+alter table "public"."campaigns" add constraint "campaigns_daily_batch_ramp_check" CHECK (((daily_batch_ramp IS NULL) OR ((daily_batch_ramp >= 1) AND (daily_batch_ramp <= 100) AND (daily_batch_size IS NOT NULL)))) not valid;
 
-alter table "public"."campaigns" validate constraint "campaigns_daily_limit_check";
+alter table "public"."campaigns" validate constraint "campaigns_daily_batch_ramp_check";
 
-alter table "public"."campaigns" add constraint "campaigns_ramp_check" CHECK (((ramp IS NULL) OR (((ramp >= 1) AND (ramp <= 100)) AND (daily_limit IS NOT NULL)))) not valid;
+alter table "public"."campaigns" add constraint "campaigns_daily_batch_size_check" CHECK ((daily_batch_size > 0)) not valid;
 
-alter table "public"."campaigns" validate constraint "campaigns_ramp_check";
+alter table "public"."campaigns" validate constraint "campaigns_daily_batch_size_check";
+
+alter table "public"."campaigns" add constraint "campaigns_stop_rate_threshold_check" CHECK (((stop_rate_threshold > (0)::numeric) AND (stop_rate_threshold <= (100)::numeric))) not valid;
+
+alter table "public"."campaigns" validate constraint "campaigns_stop_rate_threshold_check";
 
 set check_function_bodies = off;
 
@@ -103,11 +109,11 @@ declare
   _run jsonb;
   _since timestamptz;
   -- Of the contacts its messages reached since then, how many stopped the
-  -- account's marketing after theirs, and how many it reached.
+  -- account's marketing after theirs (5 at least to count), and how many it
+  -- reached.
   _stops integer;
   _reached integer;
-  _stop_share constant numeric := 0.10;
-  _stop_sample constant integer := 100;
+  _least_stops constant integer := 5;
   -- The campaign's own day: when it began, what it sent that day and the one
   -- before, what it may send, and what it still may.
   _day timestamptz;
@@ -162,7 +168,7 @@ begin
     end;
 
   -- Counted only when the stops could be enough.
-  if _stops >= _stop_share * _stop_sample then
+  if _stops >= _least_stops then
     select count(*) into _reached
     from public.messages m
     where m.organization_id = _campaign.organization_id
@@ -204,13 +210,15 @@ begin
       'The template %s (%s) quality rating dropped to %s',
       _name, _language, lower(_template.quality_score)
     )
-    when _reached >= _stop_sample and _stops >= _reached * _stop_share then
+    when _stops >= _least_stops
+      and _stops >= _reached * _campaign.stop_rate_threshold / 100
+    then
       format(
         '%s of the %s contacts it reached since it %s stopped the account''s marketing messages (%s%%)',
         _stops,
         _reached,
         coalesce(_run->>'event', 'started'),
-        round(100.0 * _stops / _reached)
+        trim_scale(round(100.0 * _stops / _reached, 1))
       )
     when _messages is not null and _messages <= 0 then
       'The plan''s messages ran out'
@@ -232,8 +240,8 @@ begin
   _room := public.messaging_room(_campaign.organization_id, _campaign.organization_address);
 
   -- The campaign's own day begins at its time of day, and may send
-  -- daily_limit, or with a ramp that much more than the day before sent.
-  if _campaign.daily_limit is not null then
+  -- daily_batch_size, or with a ramp that much more than the day before sent.
+  if _campaign.daily_batch_size is not null then
     _day := _start + floor(
       extract(epoch from now() - _start) / 86400
     ) * interval '1 day';
@@ -252,10 +260,10 @@ begin
       and m.status->>'failed' is null;
 
     _allowed := case
-      when _campaign.ramp is null then _campaign.daily_limit
+      when _campaign.daily_batch_ramp is null then _campaign.daily_batch_size
       else greatest(
-        _campaign.daily_limit,
-        floor(_yesterday * (100 + _campaign.ramp) / 100.0)::integer
+        _campaign.daily_batch_size,
+        floor(_yesterday * (100 + _campaign.daily_batch_ramp) / 100.0)::integer
       )
     end;
 
@@ -445,8 +453,8 @@ begin
     return;
   end if;
 
-  -- A day's limit reached, the portfolio's or the campaign's: the same time
-  -- tomorrow, or the first one of those still ahead.
+  -- A day's limit reached, the portfolio's or the campaign's batch: the same
+  -- time tomorrow, or the first one of those still ahead.
   _stop := case
     when public.messaging_room(_campaign.organization_id, _campaign.organization_address) <= 0 then
       format(
@@ -454,11 +462,7 @@ begin
         coalesce(_account.extra #>> '{messaging_limit,value}', 'not known yet: 250 taken')
       )
     when _day_room - _queued - _made <= 0 then
-      format(
-        'The campaign reached its daily limit (%s %s)',
-        _allowed,
-        case when _campaign.ramp is null then 'a day' else 'today' end
-      )
+      format('The campaign sent today''s batch (%s)', _allowed)
   end;
 
   if _stop is not null then

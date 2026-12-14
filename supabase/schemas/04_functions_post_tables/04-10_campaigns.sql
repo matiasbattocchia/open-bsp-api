@@ -614,10 +614,11 @@ $$;
 --   1. The account must be connected and able to send, the template approved
 --      and the plan's messages not spent; the quality ratings of the number
 --      and the template no lower than when it started or resumed; and of the
---      contacts its messages reached since then (100 at least), fewer than
---      one in ten stopped the account's marketing messages after theirs: a
---      Stop is the nearest thing to a block that WhatsApp tells, and it tells
---      it at once, while the ratings take days. Else the campaign pauses,
+--      contacts its messages reached since then, fewer than
+--      stop_rate_threshold percent (or fewer than 5) stopped the account's
+--      marketing messages after theirs: a Stop is the nearest thing to a
+--      block that WhatsApp tells, and it tells it at once, while the ratings
+--      take days. Else the campaign pauses,
 --      saying why, until a member resumes it. What only a send tells (a
 --      payment, a lock) the sends tell (campaign_message_failed).
 --   2. What a pause held goes out again, but to who stopped the account's
@@ -626,10 +627,11 @@ $$;
 --      campaign (campaign_message_failed) is armed again.
 --   3. Recipients become messages, as many as the account sends in a minute
 --      less what it has waiting, the plan's messages, the portfolio's daily
---      messaging limit and the campaign's own (daily_limit, ramp) allow. One
+--      messaging limit and the campaign's own (daily_batch_size,
+--      daily_batch_ramp) allow. One
 --      who stopped the account's marketing, or whose values no longer fit the
 --      template, is skipped.
---   4. A daily limit reached, the campaign waits for the same time the next
+--   4. A daily limit or batch reached, the campaign waits for the same time the next
 --      day (start_at); nothing left to send, it is done.
 create function public.run_campaign(_campaign public.campaigns) returns void
 language plpgsql
@@ -655,11 +657,11 @@ declare
   _run jsonb;
   _since timestamptz;
   -- Of the contacts its messages reached since then, how many stopped the
-  -- account's marketing after theirs, and how many it reached.
+  -- account's marketing after theirs (5 at least to count), and how many it
+  -- reached.
   _stops integer;
   _reached integer;
-  _stop_share constant numeric := 0.10;
-  _stop_sample constant integer := 100;
+  _least_stops constant integer := 5;
   -- The campaign's own day: when it began, what it sent that day and the one
   -- before, what it may send, and what it still may.
   _day timestamptz;
@@ -714,7 +716,7 @@ begin
     end;
 
   -- Counted only when the stops could be enough.
-  if _stops >= _stop_share * _stop_sample then
+  if _stops >= _least_stops then
     select count(*) into _reached
     from public.messages m
     where m.organization_id = _campaign.organization_id
@@ -756,13 +758,15 @@ begin
       'The template %s (%s) quality rating dropped to %s',
       _name, _language, lower(_template.quality_score)
     )
-    when _reached >= _stop_sample and _stops >= _reached * _stop_share then
+    when _stops >= _least_stops
+      and _stops >= _reached * _campaign.stop_rate_threshold / 100
+    then
       format(
         '%s of the %s contacts it reached since it %s stopped the account''s marketing messages (%s%%)',
         _stops,
         _reached,
         coalesce(_run->>'event', 'started'),
-        round(100.0 * _stops / _reached)
+        trim_scale(round(100.0 * _stops / _reached, 1))
       )
     when _messages is not null and _messages <= 0 then
       'The plan''s messages ran out'
@@ -784,8 +788,8 @@ begin
   _room := public.messaging_room(_campaign.organization_id, _campaign.organization_address);
 
   -- The campaign's own day begins at its time of day, and may send
-  -- daily_limit, or with a ramp that much more than the day before sent.
-  if _campaign.daily_limit is not null then
+  -- daily_batch_size, or with a ramp that much more than the day before sent.
+  if _campaign.daily_batch_size is not null then
     _day := _start + floor(
       extract(epoch from now() - _start) / 86400
     ) * interval '1 day';
@@ -804,10 +808,10 @@ begin
       and m.status->>'failed' is null;
 
     _allowed := case
-      when _campaign.ramp is null then _campaign.daily_limit
+      when _campaign.daily_batch_ramp is null then _campaign.daily_batch_size
       else greatest(
-        _campaign.daily_limit,
-        floor(_yesterday * (100 + _campaign.ramp) / 100.0)::integer
+        _campaign.daily_batch_size,
+        floor(_yesterday * (100 + _campaign.daily_batch_ramp) / 100.0)::integer
       )
     end;
 
@@ -997,8 +1001,8 @@ begin
     return;
   end if;
 
-  -- A day's limit reached, the portfolio's or the campaign's: the same time
-  -- tomorrow, or the first one of those still ahead.
+  -- A day's limit reached, the portfolio's or the campaign's batch: the same
+  -- time tomorrow, or the first one of those still ahead.
   _stop := case
     when public.messaging_room(_campaign.organization_id, _campaign.organization_address) <= 0 then
       format(
@@ -1006,11 +1010,7 @@ begin
         coalesce(_account.extra #>> '{messaging_limit,value}', 'not known yet: 250 taken')
       )
     when _day_room - _queued - _made <= 0 then
-      format(
-        'The campaign reached its daily limit (%s %s)',
-        _allowed,
-        case when _campaign.ramp is null then 'a day' else 'today' end
-      )
+      format('The campaign sent today''s batch (%s)', _allowed)
   end;
 
   if _stop is not null then

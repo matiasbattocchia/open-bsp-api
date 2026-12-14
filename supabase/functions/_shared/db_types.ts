@@ -829,16 +829,17 @@ export type Database = {
           agent_id: string | null
           content: NonNullable<Json>
           created_at: string
-          daily_limit: number | null
+          daily_batch_ramp: number | null
+          daily_batch_size: number | null
           id: string
           logs: NonNullable<Json>
           name: string
           organization_address: string
           organization_id: string
-          ramp: number | null
           service: Database["public"]["Enums"]["service"]
           start_at: string | null
           status: string
+          stop_rate_threshold: number
           updated_at: string
           run_campaign: undefined | null
         }
@@ -847,32 +848,34 @@ export type Database = {
           agent_id?: string | null
           content: NonNullable<Json>
           created_at?: string
-          daily_limit?: number | null
+          daily_batch_ramp?: number | null
+          daily_batch_size?: number | null
           id?: string
           logs?: NonNullable<Json>
           name: string
           organization_address: string
           organization_id: string
-          ramp?: number | null
           service?: Database["public"]["Enums"]["service"]
           start_at?: string | null
           status?: string
+          stop_rate_threshold?: number
           updated_at?: string
         }
         Update: {
           agent_id?: string | null
           content?: NonNullable<Json>
           created_at?: string
-          daily_limit?: number | null
+          daily_batch_ramp?: number | null
+          daily_batch_size?: number | null
           id?: string
           logs?: NonNullable<Json>
           name?: string
           organization_address?: string
           organization_id?: string
-          ramp?: number | null
           service?: Database["public"]["Enums"]["service"]
           start_at?: string | null
           status?: string
+          stop_rate_threshold?: number
           updated_at?: string
         }
         Relationships: [

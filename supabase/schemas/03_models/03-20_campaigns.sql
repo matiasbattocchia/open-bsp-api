@@ -9,12 +9,13 @@
 -- status:
 --   draft     being written: its recipients are added and removed
 --   running   sending from start_at; reaching the portfolio's daily
---             messaging limit, or its own (daily_limit), moves start_at a day
---             on, at the same time
+--             messaging limit, or its own (daily_batch_size), moves start_at
+--             a day on, at the same time
 --   paused    by a member, or by the cron when the account or the template
 --             can no longer send, the plan's messages ran out, a quality
 --             rating dropped, or too many it reached stopped the account's
---             marketing; what was about to go is held until it runs again
+--             marketing (stop_rate_threshold); what was about to go is held
+--             until it runs again
 --   done      every recipient got their message or was skipped
 --   canceled  what was held failed, and nothing else goes
 -- `logs` tells each of these, and why, as the cron or the change saw it.
@@ -39,12 +40,16 @@ create table public.campaigns (
   -- campaign's days begin at its time of day.
   start_at timestamp with time zone,
   -- At most so many messages a day (null: what the portfolio's messaging
-  -- limit allows). With `ramp`, the first day's.
-  daily_limit integer,
+  -- limit allows). With daily_batch_ramp, the first day's.
+  daily_batch_size integer,
   -- A percent: each day may send this much more than the day before did, and
-  -- never less than daily_limit. A new number's volume grows gradually, and a
-  -- day it sent nothing (paused) starts it over.
-  ramp integer,
+  -- never less than daily_batch_size. A new number's volume grows gradually,
+  -- and a day it sent nothing (paused) starts it over.
+  daily_batch_ramp integer,
+  -- A percent: the cron pauses the campaign when this share of the contacts
+  -- it reached since it started or resumed stopped the account's marketing
+  -- messages after theirs (5 of them at least).
+  stop_rate_threshold numeric default 2 not null,
   -- Who made it: a member's agent or an AI agent.
   agent_id uuid,
   created_at timestamp with time zone default now() not null,
@@ -108,12 +113,25 @@ add constraint campaigns_logs_check
 check (jsonb_typeof(logs) = 'array');
 
 alter table only public.campaigns
-add constraint campaigns_daily_limit_check
-check (daily_limit > 0);
+add constraint campaigns_daily_batch_size_check
+check (daily_batch_size > 0);
 
 alter table only public.campaigns
-add constraint campaigns_ramp_check
-check (ramp is null or (ramp between 1 and 100 and daily_limit is not null));
+add constraint campaigns_daily_batch_ramp_check
+check (
+  daily_batch_ramp is null
+  -- No between: Postgres keeps it nested in the and, and db diff then sees
+  -- the migration's flat and as another constraint.
+  or (
+    daily_batch_ramp >= 1
+    and daily_batch_ramp <= 100
+    and daily_batch_size is not null
+  )
+);
+
+alter table only public.campaigns
+add constraint campaigns_stop_rate_threshold_check
+check (stop_rate_threshold > 0 and stop_rate_threshold <= 100);
 
 -- The cron's: the running ones, by when they send.
 create index campaigns_running_idx

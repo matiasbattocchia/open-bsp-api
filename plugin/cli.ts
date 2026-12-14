@@ -74,7 +74,9 @@ Usage:
                                     The columns that template's list takes
   openbsp campaign [list] --campaign <id> [--start]
                                     Add to a campaign; start or resume it, or
-                                    change its --daily-limit and --ramp
+                                    change its --daily-batch-size,
+                                    --daily-batch-ramp and
+                                    --stop-rate-threshold
   openbsp metrics [account|publication] [--days <n>]
                                     How the Instagram and TikTok accounts and
                                     their posts are doing; one account in
@@ -103,10 +105,15 @@ Options:
                        header's link (--set header=https://…)
   --start              campaign: set it running, now or --at a time
   --campaign <id>      campaign: add the list to this one, or --start it
-  --daily-limit <n>    campaign: at most n messages a day (the portfolio's
+  --daily-batch-size <n>
+                       campaign: at most n messages a day (the portfolio's
                        own limit still applies)
-  --ramp <percent>     campaign: with a daily limit, each day up to this much
+  --daily-batch-ramp <percent>
+                       campaign: with a daily batch, each day up to this much
                        more than the day before sent
+  --stop-rate-threshold <percent>
+                       campaign: pause it when this share of those it reached
+                       (5 at least) stop the account's marketing (default 2)
   --days <n>           metrics: how many days back (default ${METRICS_DAYS})
   --json               status and orgs as JSON
   -h, --help           This help
@@ -418,8 +425,9 @@ type CampaignFlags = {
   set?: string[];
   start?: boolean;
   at?: string;
-  "daily-limit"?: string;
-  ramp?: string;
+  "daily-batch-size"?: string;
+  "daily-batch-ramp"?: string;
+  "stop-rate-threshold"?: string;
 };
 
 /** A whole-number flag, as given. */
@@ -429,6 +437,15 @@ function whole(flag: string, value: string | undefined): number | undefined {
     throw new UsageError(`--${flag} ${value}: a number`);
   }
   return Number(value);
+}
+
+/** A percent flag, as given: 0.5, 2. */
+function percent(flag: string, value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+(\.\d+)?%?$/.test(value)) {
+    throw new UsageError(`--${flag} ${value}: a percent`);
+  }
+  return Number(value.replace("%", ""));
 }
 
 async function campaign(args: string[], flags: CampaignFlags): Promise<void> {
@@ -473,8 +490,12 @@ async function campaign(args: string[], flags: CampaignFlags): Promise<void> {
     values,
     start: flags.start,
     at: flags.at,
-    dailyLimit: whole("daily-limit", flags["daily-limit"]),
-    ramp: whole("ramp", flags.ramp),
+    dailyBatchSize: whole("daily-batch-size", flags["daily-batch-size"]),
+    dailyBatchRamp: whole("daily-batch-ramp", flags["daily-batch-ramp"]),
+    stopRateThreshold: percent(
+      "stop-rate-threshold",
+      flags["stop-rate-threshold"],
+    ),
   });
 
   console.log(describeCampaign(result));
@@ -625,8 +646,9 @@ async function main(): Promise<void> {
       name: { type: "string" },
       set: { type: "string", multiple: true },
       start: { type: "boolean" },
-      "daily-limit": { type: "string" },
-      ramp: { type: "string" },
+      "daily-batch-size": { type: "string" },
+      "daily-batch-ramp": { type: "string" },
+      "stop-rate-threshold": { type: "string" },
       data: { type: "string", short: "d" },
       header: { type: "string", short: "H", multiple: true },
       json: { type: "boolean" },
