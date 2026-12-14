@@ -29,7 +29,7 @@ import { whatsappToMarkdown } from "../_shared/markdown.ts";
 import { handleAccountUpdate } from "./account_update.ts";
 import { rescheduleHeldBack } from "./reschedule.ts";
 import { addressBook, identitiesOf } from "./addresses.ts";
-import { type Billing, noteBilling, recordBilling } from "./payment.ts";
+import { noteRefusals, recordRefusals, type Refusals } from "./refusals.ts";
 import { syncWabaTemplates } from "../_shared/whatsapp_templates.ts";
 import {
   type MarketingPreference,
@@ -683,7 +683,7 @@ async function processMessage(request: Request): Promise<Response> {
   // Recorded after the contacts are, so a contact named in the same payload
   // keeps what it said there.
   const preferences: MarketingPreference[] = [];
-  const billing = new Map<string, Billing>();
+  const refusals = new Map<string, Refusals>();
 
   for (const entry of payload.entry) {
     const waba_id = entry.id; // WhatsApp business account ID (WABA ID)
@@ -1008,8 +1008,8 @@ async function processMessage(request: Request): Promise<Response> {
             },
           });
 
-          noteBilling(
-            billing,
+          noteRefusals(
+            refusals,
             orgAddressMap.get(organization_address)!.organization_id,
             organization_address,
             status,
@@ -1571,7 +1571,7 @@ async function processMessage(request: Request): Promise<Response> {
     await recordMarketingPreference(client, preference);
   }
 
-  await recordBilling(client, billing);
+  await recordRefusals(client, refusals);
 
   return new Response();
 }

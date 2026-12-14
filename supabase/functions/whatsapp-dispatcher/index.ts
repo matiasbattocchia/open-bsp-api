@@ -686,12 +686,12 @@ async function dispatch(
         }
       }
 
-      // A send that went through: the lock a send last found is over, and so
-      // is a dead token, when the send was on the account's own.
+      // A send that went through on the account's own token: its dead token
+      // is over. A lock isn't, yet: Meta takes a locked account's messages
+      // and refuses them in their statuses, so the lock is over at a
+      // message's `sent` status (whatsapp-webhook/refusals.ts).
       const issue = account.issue as OrganizationAddressIssue | null;
-      if (issue?.reason === "locked") {
-        await updateAccount({ issue: null });
-      } else if (issue?.reason === "expired" && account.access_token) {
+      if (issue?.reason === "expired" && account.access_token) {
         await clearDeadToken(
           client,
           message.organization_id,
