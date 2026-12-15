@@ -82,6 +82,8 @@ Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 
+**Creating one:** a person creates it, not an API key: \`POST /rest/v1/organizations\` with \`{"id": "<a uuid you make>", "name": "<name>"}\` and no \`Prefer: return=representation\`. Its creator becomes its owner, and the row is readable only once that membership exists, so asking for it back is refused.
+
 **Retention:** \`extra.retention_days\` is how many days messages and logs are kept, counted from when each was stored: a whole number from 1 to 365. A new organization starts at 90. It can be changed but not removed (a 403): only the system keeps an organization's messages for ever. Past it, a message is deleted, with its files when nothing else holds them and its conversation when no message is left.
 
 **Deleting** an organization, owners only, \`DELETE /rest/v1/organizations?id=eq.<id>\`, once its accounts are disconnected (a 409 otherwise): it is gone from the API at once, and its data (messages, contacts, members, files) is deleted in the background. Its invoices and payments are kept. An organization that has had no connected account, no member signing in and no paid plan for 90 days is deleted the same way.
