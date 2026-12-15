@@ -206,6 +206,9 @@ execute function public.local_message_to_agent();
 -- of several members, so "the message was read" is not a fact about the
 -- conversation. See TODO.
 --
+-- A comment is excluded too: it is public, so reading it owes its writer no
+-- receipt, and no service takes one for a comment.
+--
 -- A message's first read or typing has no earlier value: `is distinct from`
 -- counts null → value as a change, where `<>` yields null and never fires.
 create trigger handle_mark_as_read_to_dispatcher
@@ -215,6 +218,7 @@ for each row
 when (
   new.sender_address is not null
   and new.service not in ('local'::public.service, 'slack'::public.service)
+  and new.content ->> 'kind' is distinct from 'comment'
   and (
     (old.status ->> 'read') is distinct from (new.status ->> 'read')
     or (old.status ->> 'typing') is distinct from (new.status ->> 'typing')
