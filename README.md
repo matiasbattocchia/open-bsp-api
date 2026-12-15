@@ -26,7 +26,7 @@
 | **Comments to DM**<br>Auto-DM every commenter       |           —           |     ✅      |      —      |
 | **Ads**<br>Run paid campaigns                       | ✅ Marketing messages | Coming soon | Coming soon |
 
-On the hosted version, comments and metrics are under app review.
+On the hosted version, metrics are under app review.
 
 > [!NOTE]
 > OpenBSP is designed for both individual businesses and service providers. You
