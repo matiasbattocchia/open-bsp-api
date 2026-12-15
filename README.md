@@ -902,8 +902,8 @@ Configure the Instagram app
 
 8. Click **Business login settings**
 9. Set the following fields:
-   - OAuth redirect URIs: `{PUBLIC_URL}/oauth/instagram` and
-     `{PUBLIC_URL}/onboard-instagram/callback`
+   - OAuth redirect URIs: `{PUBLIC_URL}/oauth/instagram`. It is the only one:
+     the in-app connect and the onboarding links both come back to it.
    - Deauthorize callback URL:
      `https://{SUPABASE_PROJECT_ID}.supabase.co/functions/v1/instagram-management/deauthorize`
    - Data deletion request URL:
