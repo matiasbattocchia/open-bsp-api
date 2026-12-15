@@ -215,8 +215,54 @@ test("setup asks the server's questions in the picker", async ($, on) => {
 
   const { result } = await $.tool.call({ tool: SETUP });
   expect(result).toBe("Signed in as a@b.c.");
-  expect(calls).toEqual([["setup", {}], ["setup", { answer: "GitHub" }]]);
+  expect(calls).toEqual([
+    ["hooks", {}],
+    ["setup", {}],
+    ["setup", { answer: "GitHub" }],
+  ]);
 });
+
+test(
+  "an answer to a question the server put to Claude goes back to it",
+  async ($, on) => {
+    // A server first called before the handshake words its questions for Claude.
+    const calls = engine(
+      on,
+      {},
+      {},
+      (args) =>
+        args.answer === "↓ More"
+          ? "Ask the user this with AskUserQuestion: which organization, page 2"
+          : "Ask the user this with AskUserQuestion: which organization",
+    );
+    on("tool.call", { tool: SETUP }, () => ({ result: "the server answered" }));
+
+    const { result } = await $.tool.call({ tool: SETUP, answer: "↓ More" });
+    expect(result).toContain("page 2");
+    expect(calls).toEqual([["hooks", {}], ["setup", { answer: "↓ More" }]]);
+  },
+);
+
+test(
+  "the server hears the handshake before each of Claude's calls",
+  async ($, on) => {
+    // No session.start: the server started after it (late, or from /mcp).
+    const calls = engine(on);
+    on("tool.call", { tool: QUERY }, () => ({ result: "[]" }));
+
+    await $.tool.call({
+      tool: QUERY,
+      method: "GET",
+      path: "/rest/v1/contacts",
+    });
+    await $.tool.call({
+      tool: QUERY,
+      method: "GET",
+      path: "/rest/v1/contacts",
+    });
+    expect(calls).toEqual([["hooks", {}], ["hooks", {}]]);
+  },
+);
 
 test("closing the picker stops the setup at its step", async ($, on) => {
   engine(on, {}, {}, () =>

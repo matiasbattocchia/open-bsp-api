@@ -284,7 +284,7 @@ const NO_ORG =
   "No organization yet — the `setup` tool creates one or joins an invitation";
 
 const mcp = new Server(
-  { name: "openbsp", version: "0.13.0" },
+  { name: "openbsp", version: "0.13.1" },
   {
     capabilities: { tools: { listChanged: true }, resources: {} },
     instructions: [
@@ -687,8 +687,8 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
         );
 
       case "hooks":
-        // Later, it could be Claude: the hooks module calls it first thing
-        // (and again on each reload, for the folder).
+        // Later, it could be Claude: the hooks module calls it first thing,
+        // and again before each of Claude's calls (for a server started anew).
         if (first) guardedByHooks();
         return {
           content: [{

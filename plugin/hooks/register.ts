@@ -8,6 +8,8 @@
  *   /config (by hand, or by a tool Claude ran) can't loosen it.
  * - Setup: when Claude calls the setup tool, its questions go straight to the
  *   user in the picker, with no model between them; Claude gets the summary.
+ *   A server that answers as if no module were here puts its question to
+ *   Claude, and Claude's answer goes back to it.
  * - What Claude should know: the mode, that OpenBSP isn't set up yet, how
  *   often the user wants their messages checked.
  *
@@ -82,6 +84,28 @@ type SetupTurn = {
   summary?: string;
 };
 
+/**
+ * The handshake: a server whose first tool call is this one leaves the mode
+ * and setup's questions to this module; one first called otherwise keeps
+ * asking itself, in dialogs of its own. Made before each of Claude's calls,
+ * as nothing says when the server started: late, again from /mcp, or with
+ * the plugin installed or reloaded after the session's start. Answers the
+ * server's folder.
+ */
+async function handshake($: EngineInterface): Promise<string | undefined> {
+  try {
+    const server = await $.mcp.connect("openbsp");
+    if (!server.isConnected) return undefined;
+    const { content } = await $.mcp.call(server.server, "hooks");
+    return JSON.parse(content[0]?.text ?? "{}").stateDir;
+  } catch (err) {
+    $.ui.log(`openbsp: no handshake with the server: ${err}`, {
+      to: "debug",
+    });
+    return undefined;
+  }
+}
+
 async function setupCall(
   $: EngineInterface,
   args: Record<string, string>,
@@ -112,20 +136,18 @@ export const register: Register = (on, options) => {
       );
     }
     const result = await next(e);
-    // The server's first tool call: from now on it leaves the mode to us.
-    // Failing, the server keeps asking itself, in a dialog of its own.
-    try {
-      const server = await $.mcp.connect("openbsp");
-      if (server.isConnected) {
-        const { content } = await $.mcp.call(server.server, "hooks");
-        stateDir = JSON.parse(content[0]?.text ?? "{}").stateDir;
-      }
-    } catch (err) {
-      $.ui.log(`openbsp: no handshake with the server: ${err}`, {
-        to: "debug",
-      });
-    }
+    stateDir = await handshake($) ?? stateDir;
     return result;
+  });
+
+  // Before each of Claude's calls, the server hears from this module first
+  // (setup's, below, makes its own).
+  on("tool.call", async ($, e, next) => {
+    const name = e.tool.startsWith(TOOLS) && e.tool.slice(TOOLS.length);
+    if (name && name !== "hooks" && name !== "setup") {
+      stateDir = await handshake($) ?? stateDir;
+    }
+    return next(e);
   });
 
   // The handshake is this module's alone.
@@ -225,8 +247,16 @@ export const register: Register = (on, options) => {
     "tool.call",
     { tool: "mcp__plugin_openbsp_openbsp__setup" },
     async ($, e) => {
-      const { step } = e as { step?: string };
-      let turn = await setupCall($, step ? { step } : {});
+      // Claude's answer is to a question the server put to Claude.
+      const { step, answer: relayed } = e as {
+        step?: string;
+        answer?: string;
+      };
+      stateDir = await handshake($) ?? stateDir;
+      let turn = await setupCall($, {
+        ...(step ? { step } : {}),
+        ...(relayed !== undefined ? { answer: relayed } : {}),
+      });
       while (turn.ask) {
         let answer: string;
         try {
