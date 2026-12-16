@@ -26,19 +26,18 @@ async function getBusinessCredentials(
   organization_id: string,
   organization_address: string,
 ): Promise<{ waba_id: string; access_token: string }> {
-  const { data, error } = await client
+  const { data } = await client
     .from("organizations_addresses")
     .select("status, issue, extra->>waba_id")
     .eq("organization_id", organization_id)
     .eq("service", "whatsapp")
     .eq("address", organization_address)
-    .single();
+    .maybeSingle()
+    .throwOnError();
 
-  if (error || !data) {
-    log.error("Could not fetch business access token", error);
-    throw new HTTPException(403, {
-      message: "Could not fetch business access token",
-      cause: error,
+  if (!data) {
+    throw new HTTPException(404, {
+      message: "No such WhatsApp account in this organization",
     });
   }
 
