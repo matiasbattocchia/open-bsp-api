@@ -572,4 +572,8 @@ function judge(error: unknown): Verdict | undefined {
   return undefined;
 }
 
-serveDispatcher({ dispatch, judge });
+serveDispatcher({
+  dispatch,
+  judge,
+  answered: (error) => error instanceof InstagramError,
+});

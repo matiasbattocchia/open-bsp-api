@@ -455,4 +455,8 @@ function judge(error: unknown): Verdict | undefined {
   return isRateLimited(error) ? { stop: true } : undefined;
 }
 
-serveDispatcher({ dispatch, judge });
+serveDispatcher({
+  dispatch,
+  judge,
+  answered: (error) => error instanceof TikTokError,
+});

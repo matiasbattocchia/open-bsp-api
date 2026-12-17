@@ -17,7 +17,9 @@ import * as log from "./logger.ts";
  * retries or defers each one by what became of its message.
  *
  * A row's own request, `{record}`, is sent alone as before: read receipts and
- * typing indicators come that way.
+ * typing indicators come that way. They are best effort and nothing sends
+ * them again, so one the service refused (`answered`) is logged as a warning
+ * and answered 200; any other failure is ours and stays an error.
  */
 
 export type Client = ReturnType<typeof createUnsecureClient>;
@@ -51,6 +53,8 @@ const CHUNK = 100;
 export function serveDispatcher(options: {
   dispatch: Dispatch;
   judge?: (error: unknown) => Verdict | undefined;
+  /** Whether the service itself answered with this error. */
+  answered?: (error: unknown) => boolean;
 }): void {
   Deno.serve(async (req) => {
     if (!isServiceRole(req.headers.get("Authorization"))) {
@@ -63,10 +67,20 @@ export function serveDispatcher(options: {
     if (
       typeof body?.claimed_at !== "string" || typeof body?.service !== "string"
     ) {
-      await options.dispatch(
-        client,
-        (body as WebhookPayload<MessageRow>).record!,
-      );
+      const record = (body as WebhookPayload<MessageRow>).record!;
+
+      try {
+        await options.dispatch(client, record);
+      } catch (error) {
+        if (!options.answered?.(error)) throw error;
+
+        log.warn("Could not send a read receipt or typing indicator", {
+          service: record.service,
+          message_id: record.id,
+          error: error instanceof Error ? error.message : error,
+        });
+      }
+
       return new Response();
     }
 

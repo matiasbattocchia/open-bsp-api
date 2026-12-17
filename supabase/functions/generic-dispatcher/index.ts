@@ -254,11 +254,19 @@ async function dispatch(client: Client, message: MessageRow): Promise<void> {
     });
 
     if (!response.ok) {
-      throw new Error(
+      throw new ConnectorError(
         `Connector responded ${response.status} to status forward`,
+        {
+          transient: response.status >= 500 || response.status === 429,
+          status: response.status,
+        },
       );
     }
   }
 }
 
-serveDispatcher({ dispatch, judge });
+serveDispatcher({
+  dispatch,
+  judge,
+  answered: (error) => error instanceof ConnectorError,
+});
