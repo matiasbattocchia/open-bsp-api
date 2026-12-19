@@ -125,7 +125,7 @@ export async function performTikTokLogin(
   };
 
   log.info("Persisting TikTok account data", ctx);
-  const { data, error } = await client
+  const { data: rows, error } = await client
     .from("organizations_addresses")
     .upsert({
       service: "tiktok",
@@ -138,8 +138,7 @@ export async function performTikTokLogin(
       extra,
       vault: tokens.vault,
     })
-    .select()
-    .single();
+    .select();
 
   if (error) {
     // The check above passed, but another account connected in between.
@@ -158,6 +157,17 @@ export async function performTikTokLogin(
       cause: error,
     });
   }
+
+  // A reconnect that changes nothing but the token leaves the row as it was
+  // (skip_unchanged) and returns none; the token is stored all the same.
+  const data = rows?.[0] ?? (await client
+    .from("organizations_addresses")
+    .select()
+    .eq("organization_id", payload.organization_id)
+    .eq("service", "tiktok")
+    .eq("address", open_id)
+    .single()
+    .throwOnError()).data;
 
   log.info("Account connected", ctx);
 

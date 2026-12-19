@@ -445,7 +445,7 @@ export async function performInstagramLogin(
   };
 
   log.info("Persisting Instagram account data", ctx);
-  const { data, error } = await client
+  const { data: rows, error } = await client
     .from("organizations_addresses")
     .upsert({
       service: "instagram",
@@ -460,8 +460,7 @@ export async function performInstagramLogin(
         access_token: longLived.access_token,
       } satisfies OrganizationAddressVault,
     })
-    .select()
-    .single();
+    .select();
 
   if (error) {
     // The check above passed, but another account connected in between.
@@ -480,6 +479,17 @@ export async function performInstagramLogin(
       cause: error,
     });
   }
+
+  // A reconnect that changes nothing but the token leaves the row as it was
+  // (skip_unchanged) and returns none; the token is stored all the same.
+  const data = rows?.[0] ?? (await client
+    .from("organizations_addresses")
+    .select()
+    .eq("organization_id", payload.organization_id)
+    .eq("service", "instagram")
+    .eq("address", ig_user_id)
+    .single()
+    .throwOnError()).data;
 
   log.info("Account connected", ctx);
 

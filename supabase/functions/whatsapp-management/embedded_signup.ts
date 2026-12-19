@@ -492,7 +492,7 @@ export async function performEmbeddedSignup(
   );
 
   log.info("Persisting phone number data", ctx);
-  const { data, error } = await client
+  const { data: rows, error } = await client
     .from("organizations_addresses")
     .upsert({
       service: "whatsapp",
@@ -514,8 +514,7 @@ export async function performEmbeddedSignup(
       },
       vault: { access_token: business_access_token },
     })
-    .select()
-    .single();
+    .select();
 
   if (error) {
     // The check above passed, but another account connected in between.
@@ -534,6 +533,17 @@ export async function performEmbeddedSignup(
       cause: error,
     });
   }
+
+  // A reconnect that changes nothing but the token leaves the row as it was
+  // (skip_unchanged) and returns none; the token is stored all the same.
+  const data = rows?.[0] ?? (await client
+    .from("organizations_addresses")
+    .select()
+    .eq("organization_id", payload.organization_id)
+    .eq("service", "whatsapp")
+    .eq("address", payload.phone_number_id)
+    .single()
+    .throwOnError()).data;
 
   log.info("Account connected", ctx);
 
