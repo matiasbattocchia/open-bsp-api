@@ -657,9 +657,21 @@ export class ChatCompletionsHandler
         .throwOnError();
     }
 
+    const [choice] = response.choices ?? [];
+
+    // An endpoint can answer 200 without a completion (a proxy, or a server
+    // that only looks OpenAI-compatible): say so, with what it sent.
+    if (!choice?.message) {
+      throw new Error(
+        `The model endpoint answered without a completion: ${
+          JSON.stringify(response).slice(0, 300)
+        }`,
+      );
+    }
+
     return {
-      finish_reason: response.choices[0].finish_reason,
-      message: response.choices[0].message,
+      finish_reason: choice.finish_reason,
+      message: choice.message,
     };
   }
 
