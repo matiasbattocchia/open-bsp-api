@@ -111,13 +111,14 @@ on billing.alerts
 for each row
 execute function public.edge_function('/notifications', 'post');
 
--- An invoice leaving draft for issued (or straight to paid) is numbered.
-create trigger number_billing_invoice
+-- An invoice leaving draft for issued (or straight to paid) is numbered and
+-- addressed.
+create trigger issue_billing_invoice
 before update of status
 on billing.invoices
 for each row
 when (old.status = 'draft' and new.status in ('issued', 'paid'))
-execute function billing.number_invoice();
+execute function billing.issue_invoice();
 
 -- A payment that succeeds may settle its invoice.
 create trigger settle_billing_invoice

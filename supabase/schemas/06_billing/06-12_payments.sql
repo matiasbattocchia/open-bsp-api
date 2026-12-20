@@ -2,7 +2,6 @@ create table billing.payments (
   id uuid default gen_random_uuid() not null,
   invoice_id uuid not null,
   organization_id uuid not null,
-  account_id uuid,
   amount numeric not null,
   method text,
   status text not null default 'pending',
@@ -26,11 +25,6 @@ add constraint payments_organization_id_fkey
 foreign key (organization_id)
 references public.organizations(id)
 on delete cascade;
-
-alter table only billing.payments
-add constraint payments_account_id_fkey
-foreign key (account_id)
-references billing.accounts(id);
 
 alter table only billing.payments
 add constraint payments_status_check

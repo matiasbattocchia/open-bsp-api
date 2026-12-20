@@ -1,9 +1,10 @@
--- Who pays: what an invoice is made out to. Organizations share one through
--- billing.subscriptions.account_id; billing.account_for gives an organization
--- its own when it moves to a paid plan. The owners of an organization that
--- uses it edit its details (06-20).
+-- Who an organization's invoices are made out to: one per organization, kept
+-- by its owners. Issuing an invoice copies it onto the invoice
+-- (billing.issue_invoice), so editing it reaches only the invoices issued
+-- after. billing.ensure_account gives an organization one when it moves to a
+-- paid plan.
 create table billing.accounts (
-  id uuid default gen_random_uuid() not null,
+  organization_id uuid not null,
   name text not null,
   -- Where invoices go.
   email text,
@@ -16,7 +17,13 @@ create table billing.accounts (
 
 alter table only billing.accounts
 add constraint accounts_pkey
-primary key (id);
+primary key (organization_id);
+
+alter table only billing.accounts
+add constraint accounts_organization_id_fkey
+foreign key (organization_id)
+references public.organizations(id)
+on delete cascade;
 
 alter table only billing.accounts
 add constraint accounts_country_check

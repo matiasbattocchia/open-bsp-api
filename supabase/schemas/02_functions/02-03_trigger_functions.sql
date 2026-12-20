@@ -46,7 +46,9 @@ $$;
 -- billing records that outlive it. Its accounts are disconnected first, each
 -- through its service (a WhatsApp Web device logged out, a webhook
 -- subscription dropped): while one is connected the deletion is refused, as a
--- conflict (409 through the API). The local account is not a connection.
+-- conflict (409 through the API). The local account is not a connection. An
+-- organization that owes an issued invoice is refused too, until it is paid
+-- (or an operator voids it).
 create function public.before_delete_on_organizations() returns trigger
 language plpgsql
 security definer
@@ -64,6 +66,17 @@ begin
       using
         errcode = 'foreign_key_violation',
         hint = 'Disconnect its accounts first.';
+  end if;
+
+  if exists (
+    select 1 from billing.invoices i
+    where i.organization_id = old.id
+      and i.status = 'issued'
+  ) then
+    raise exception 'This organization has unpaid invoices'
+      using
+        errcode = 'foreign_key_violation',
+        hint = 'Pay them first.';
   end if;
 
   update public.organizations

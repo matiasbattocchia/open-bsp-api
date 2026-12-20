@@ -98,59 +98,50 @@ using (
   ))
 );
 
--- Financial tables: readable by org owners only, writable only by the
--- system, besides the details of who pays. A draft invoice is the system's
--- until it is issued: owners see neither it nor its items and payments.
+-- Financial tables: readable by the organization's members, writable only by
+-- the system, besides the details of who pays, which its owners keep. A draft
+-- invoice is the system's until it is issued: nobody sees it, its items or its
+-- payments.
 
 alter table billing.accounts enable row level security;
 
-create policy "owners can read their accounts"
+create policy "members can read their org account"
 on billing.accounts
 for select
 to authenticated, anon
 using (
-  id in (
-    select s.account_id
-    from billing.subscriptions s
-    where s.organization_id = any (array(
-      select private.get_authorized_orgs('owner')
-    ))
-    and s.account_id is not null
-  )
+  organization_id = any (array(
+    select private.get_authorized_orgs('member')
+  ))
 );
 
 -- Its name, email, tax ID and country (06-40 grants those columns alone).
-create policy "owners can update their accounts"
+create policy "owners can update their org account"
 on billing.accounts
 for update
 to authenticated, anon
 using (
-  id in (
-    select s.account_id
-    from billing.subscriptions s
-    where s.organization_id = any (array(
-      select private.get_authorized_orgs('owner')
-    ))
-    and s.account_id is not null
-  )
+  organization_id = any (array(
+    select private.get_authorized_orgs('owner')
+  ))
 );
 
 alter table billing.invoices enable row level security;
 
-create policy "owners can read their org invoices"
+create policy "members can read their org invoices"
 on billing.invoices
 for select
 to authenticated, anon
 using (
   organization_id = any (array(
-    select private.get_authorized_orgs('owner')
+    select private.get_authorized_orgs('member')
   ))
   and status <> 'draft'
 );
 
 alter table billing.invoices_items enable row level security;
 
-create policy "owners can read their org invoice items"
+create policy "members can read their org invoice items"
 on billing.invoices_items
 for select
 to authenticated, anon
@@ -159,7 +150,7 @@ using (
     select i.id
     from billing.invoices i
     where i.organization_id = any (array(
-      select private.get_authorized_orgs('owner')
+      select private.get_authorized_orgs('member')
     ))
     and i.status <> 'draft'
   )
@@ -167,7 +158,7 @@ using (
 
 alter table billing.payments enable row level security;
 
-create policy "owners can read their org payments"
+create policy "members can read their org payments"
 on billing.payments
 for select
 to authenticated, anon
@@ -176,7 +167,7 @@ using (
     select i.id
     from billing.invoices i
     where i.organization_id = any (array(
-      select private.get_authorized_orgs('owner')
+      select private.get_authorized_orgs('member')
     ))
     and i.status <> 'draft'
   )
@@ -185,12 +176,12 @@ using (
 -- A plan change carries what it charges, so it reads like the invoices.
 alter table billing.subscription_changes enable row level security;
 
-create policy "owners can read their org subscription changes"
+create policy "members can read their org subscription changes"
 on billing.subscription_changes
 for select
 to authenticated, anon
 using (
   organization_id = any (array(
-    select private.get_authorized_orgs('owner')
+    select private.get_authorized_orgs('member')
   ))
 );

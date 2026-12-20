@@ -14,8 +14,8 @@ export type Database = {
           country: string | null
           created_at: string
           email: string | null
-          id: string
           name: string
+          organization_id: string
           tax_id: string | null
           updated_at: string
         }
@@ -24,8 +24,8 @@ export type Database = {
           country?: string | null
           created_at?: string
           email?: string | null
-          id?: string
           name: string
+          organization_id: string
           tax_id?: string | null
           updated_at?: string
         }
@@ -33,8 +33,8 @@ export type Database = {
           country?: string | null
           created_at?: string
           email?: string | null
-          id?: string
           name?: string
+          organization_id?: string
           tax_id?: string | null
           updated_at?: string
         }
@@ -126,7 +126,9 @@ export type Database = {
       }
       invoices: {
         Row: {
-          account_id: string | null
+          bill_to_country: string | null
+          bill_to_name: string | null
+          bill_to_tax_id: string | null
           created_at: string
           currency: string
           id: string
@@ -135,6 +137,7 @@ export type Database = {
           organization_id: string
           period_end: string | null
           period_start: string | null
+          replaced_by: string | null
           status: string
           subscription_change_id: string | null
           subtotal: number
@@ -142,7 +145,9 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          account_id?: string | null
+          bill_to_country?: string | null
+          bill_to_name?: string | null
+          bill_to_tax_id?: string | null
           created_at?: string
           currency?: string
           id?: string
@@ -151,13 +156,16 @@ export type Database = {
           organization_id: string
           period_end?: string | null
           period_start?: string | null
+          replaced_by?: string | null
           status?: string
           subscription_change_id?: string | null
           subtotal?: number
           updated_at?: string
         }
         Update: {
-          account_id?: string | null
+          bill_to_country?: string | null
+          bill_to_name?: string | null
+          bill_to_tax_id?: string | null
           created_at?: string
           currency?: string
           id?: string
@@ -166,6 +174,7 @@ export type Database = {
           organization_id?: string
           period_end?: string | null
           period_start?: string | null
+          replaced_by?: string | null
           status?: string
           subscription_change_id?: string | null
           subtotal?: number
@@ -173,10 +182,10 @@ export type Database = {
         }
         Relationships: [
           {
-            foreignKeyName: "invoices_account_id_fkey"
-            columns: ["account_id"]
+            foreignKeyName: "invoices_replaced_by_fkey"
+            columns: ["replaced_by"]
             isOneToOne: false
-            referencedRelation: "accounts"
+            referencedRelation: "invoices"
             referencedColumns: ["id"]
           },
           {
@@ -325,7 +334,6 @@ export type Database = {
       }
       payments: {
         Row: {
-          account_id: string | null
           amount: number
           created_at: string
           external_id: string | null
@@ -338,7 +346,6 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
-          account_id?: string | null
           amount: number
           created_at?: string
           external_id?: string | null
@@ -350,7 +357,6 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          account_id?: string | null
           amount?: number
           created_at?: string
           external_id?: string | null
@@ -362,13 +368,6 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "payments_account_id_fkey"
-            columns: ["account_id"]
-            isOneToOne: false
-            referencedRelation: "accounts"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "payments_invoice_id_fkey"
             columns: ["invoice_id"]
@@ -549,7 +548,6 @@ export type Database = {
       }
       subscriptions: {
         Row: {
-          account_id: string | null
           created_at: string
           cycle_anchor: string
           organization_id: string
@@ -561,7 +559,6 @@ export type Database = {
         }
         ComputedFields: "cycle_end" | "cycle_start"
         Insert: {
-          account_id?: string | null
           created_at?: string
           cycle_anchor?: string
           organization_id: string
@@ -570,7 +567,6 @@ export type Database = {
           updated_at?: string
         }
         Update: {
-          account_id?: string | null
           created_at?: string
           cycle_anchor?: string
           organization_id?: string
@@ -579,13 +575,6 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
-          {
-            foreignKeyName: "subscriptions_account_id_fkey"
-            columns: ["account_id"]
-            isOneToOne: false
-            referencedRelation: "accounts"
-            referencedColumns: ["id"]
-          },
           {
             foreignKeyName: "subscriptions_plan_id_fkey"
             columns: ["plan_id"]
@@ -717,7 +706,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      account_for: { Args: { _organization_id: string }; Returns: string }
       apply_subscription_changes: {
         Args: { _organization_id?: string }
         Returns: number
@@ -755,6 +743,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: number
       }
+      ensure_account: { Args: { _organization_id: string }; Returns: undefined }
       plan_at: {
         Args: { _at: string; _organization_id: string }
         Returns: string
@@ -763,6 +752,7 @@ export type Database = {
         Args: { _cap: number; _grant: number; _kind: string; _quantity: number }
         Returns: string
       }
+      reissue_invoice: { Args: { _invoice_id: string }; Returns: string }
       remaining: {
         Args: { _organization_id: string; _product_id: string }
         Returns: number

@@ -896,13 +896,15 @@ do update set quantity = billing.usage.quantity + excluded.quantity;
 -- ago, and moved back to free this month: its billing account, the plan
 -- changes and their invoices, as billing.draft_change_invoice and
 -- billing.draft_cycle_invoice write them, issued and partly paid. The last
--- one, for the cycle that just ended, only charges what it used past starter.
-insert into billing.accounts (id, name, email, tax_id, country) values
-  ('c4d5e6f7-a8b9-4c0d-9e1f-2a3b4c5d6e7f', 'Mountain Peaks S.A.', 'billing@mountainpeaks.test', '30-71234567-8', 'AR');
+-- one, for the cycle that just ended, only charges what it used past starter
+-- and is unpaid, to reissue. Each invoice keeps who it was issued to: the
+-- first went out before the account had its company name and tax ID.
+insert into billing.accounts (organization_id, name, email, tax_id, country, created_at) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'Mountain Peaks S.A.', 'billing@mountainpeaks.test', '30-71234567-8', 'AR',
+   date_trunc('month', current_date) - interval '2 months' + interval '10 hours');
 
 update billing.subscriptions
-set account_id = 'c4d5e6f7-a8b9-4c0d-9e1f-2a3b4c5d6e7f',
-  cycle_anchor = (date_trunc('month', current_date) - interval '2 months')::date
+set cycle_anchor = (date_trunc('month', current_date) - interval '2 months')::date
 where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c';
 
 with m as (select date_trunc('month', current_date)::date as m)
@@ -915,15 +917,16 @@ select * from (values
 ) as v;
 
 with m as (select date_trunc('month', current_date)::date as m)
-insert into billing.invoices (id, organization_id, account_id, number, subscription_change_id, period_start, period_end, status, currency, subtotal, issued_at)
-select v.id, '3a182d8d-d6d8-44bd-b021-029915476b8c', 'c4d5e6f7-a8b9-4c0d-9e1f-2a3b4c5d6e7f', v.number, v.change_id,
+insert into billing.invoices (id, organization_id, number, subscription_change_id, period_start, period_end, status, currency, subtotal, issued_at, bill_to_name, bill_to_tax_id, bill_to_country)
+select v.id, '3a182d8d-d6d8-44bd-b021-029915476b8c', v.number, v.change_id,
   (m - v.start_months * interval '1 month')::date, (m - v.end_months * interval '1 month')::date,
-  v.status, 'USD', v.subtotal, m - v.start_months * interval '1 month' + v.issued_after
+  v.status, 'USD', v.subtotal, m - v.start_months * interval '1 month' + v.issued_after,
+  v.bill_to_name, v.bill_to_tax_id, 'AR'
 from m, (values
-  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 1, 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80'::uuid, 2, 1, 'paid', 5.00, interval '10 hours 30 minutes'),
-  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2, null, 2, 1, 'paid', 8.12, interval '1 month 15 minutes'),
-  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 3, null, 1, 0, 'issued', 1.45, interval '1 month 15 minutes')
-) as v (id, number, change_id, start_months, end_months, status, subtotal, issued_after);
+  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 1, 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80'::uuid, 2, 1, 'paid', 5.00, interval '10 hours 30 minutes', 'Mountain Peaks', null),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2, null, 2, 1, 'paid', 8.12, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8'),
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 3, null, 1, 0, 'issued', 1.45, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8')
+) as v (id, number, change_id, start_months, end_months, status, subtotal, issued_after, bill_to_name, bill_to_tax_id);
 
 with m as (select date_trunc('month', current_date)::date as m)
 insert into billing.invoices_items (invoice_id, type, plan_id, product_id, quantity, unit_price, amount, period_start, period_end)

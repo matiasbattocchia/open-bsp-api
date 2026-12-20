@@ -585,9 +585,10 @@ $$;
 -- plan to a paid one starts a cycle: the anchor moves to that day. The
 -- billing edge function calls it right after writing an upgrade, and pg_cron
 -- hourly for the downgrades due at the end of a cycle. A move to a paid plan
--- gives the organization its billing account (billing.account_for), and a
--- change that charges is drafted an invoice (billing.draft_change_invoice). Harmless to whoever could call it: it only makes
--- changes already written, once they are due.
+-- gives the organization its billing account (billing.ensure_account), and
+-- a change that charges is drafted an invoice (billing.draft_change_invoice).
+-- Harmless to whoever could call it: it only makes changes already written,
+-- once they are due.
 create function billing.apply_subscription_changes(
   _organization_id uuid default null
 ) returns integer
@@ -650,7 +651,7 @@ begin
     where id = _change.id;
 
     if _change.to_paid then
-      perform billing.account_for(_change.organization_id);
+      perform billing.ensure_account(_change.organization_id);
     end if;
 
     if _change.amount > 0 then
@@ -711,47 +712,50 @@ begin
 end;
 $$;
 
--- The account an organization's invoices are made out to: its
--- subscription's, or a new one, which the subscription then keeps: named
--- after the organization, and with its owner's email when it has one owner.
-create function billing.account_for(_organization_id uuid) returns uuid
+-- Gives an organization its billing account when it has none. With one
+-- owner, it is a copy of the account they last saved in another organization
+-- they own (one never edited since it was given is nobody's choice), or else
+-- the organization's name and their email; with several, the organization's
+-- name. Its owners complete it.
+create function billing.ensure_account(_organization_id uuid) returns void
 language plpgsql
 security definer
 set search_path to ''
 as $$
 declare
-  _account_id uuid;
+  _owner uuid;
 begin
-  select s.account_id into _account_id
-  from billing.subscriptions s
-  where s.organization_id = _organization_id
-  for update;
+  select (array_agg(a.user_id))[1] into _owner
+  from public.agents a
+  where a.organization_id = _organization_id
+    and a.role = 'owner'
+    and a.deleted_at is null
+  having count(*) = 1;
 
-  if _account_id is not null then
-    return _account_id;
-  end if;
-
-  insert into billing.accounts (name, email)
+  insert into billing.accounts (organization_id, name, email, tax_id, country)
   select
-    o.name,
-    (
-      select min(u.email)
-      from public.agents a
-      join auth.users u on u.id = a.user_id
-      where a.organization_id = o.id
-        and a.role = 'owner'
-        and a.deleted_at is null
-      having count(*) = 1
-    )
+    o.id,
+    coalesce(t.name, o.name),
+    case when t.organization_id is null then u.email else t.email end,
+    t.tax_id,
+    t.country
   from public.organizations o
+  left join auth.users u on u.id = _owner
+  left join lateral (
+    select b.*
+    from billing.accounts b
+    join public.agents g on g.organization_id = b.organization_id
+    join public.organizations other on other.id = b.organization_id
+    where g.user_id = _owner
+      and g.role = 'owner'
+      and g.deleted_at is null
+      and other.deleted_at is null
+      and b.updated_at > b.created_at
+    order by b.updated_at desc
+    limit 1
+  ) t on true
   where o.id = _organization_id
-  returning id into _account_id;
-
-  update billing.subscriptions
-  set account_id = _account_id
-  where organization_id = _organization_id;
-
-  return _account_id;
+  on conflict (organization_id) do nothing;
 end;
 $$;
 
@@ -925,7 +929,6 @@ begin
 
   insert into billing.invoices (
     organization_id,
-    account_id,
     period_start,
     period_end,
     currency,
@@ -933,7 +936,6 @@ begin
   )
   select
     _organization_id,
-    billing.account_for(_organization_id),
     _start,
     _cycle_end,
     coalesce(_next_plan.currency, _last_plan.currency, 'USD'),
@@ -1032,7 +1034,6 @@ begin
 
   insert into billing.invoices (
     organization_id,
-    account_id,
     subscription_change_id,
     period_start,
     period_end,
@@ -1041,7 +1042,6 @@ begin
   )
   select
     _change.organization_id,
-    billing.account_for(_change.organization_id),
     _change.id,
     _day,
     _end,
@@ -1076,31 +1076,149 @@ begin
 end;
 $$;
 
--- Numbers an invoice as it is issued: the next in its account's sequence,
--- the account locked so two issued at once never share one.
-create function billing.number_invoice() returns trigger
+-- Issues an invoice: the next number in its organization's sequence (the
+-- organization's subscription locked, so two issued at once never share one),
+-- and a copy of who it is made out to, which later edits of the account leave
+-- as it was.
+create function billing.issue_invoice() returns trigger
 language plpgsql
 security definer
 set search_path to ''
 as $$
+declare
+  _account billing.accounts%rowtype;
 begin
-  if new.account_id is null then
-    raise exception 'Invoice % has no account to number it in', new.id;
+  select a.* into _account
+  from billing.accounts a
+  where a.organization_id = new.organization_id;
+
+  if not found then
+    raise exception 'Organization % has no billing account to issue invoice % to',
+      new.organization_id, new.id;
   end if;
 
   perform 1
-  from billing.accounts a
-  where a.id = new.account_id
+  from billing.subscriptions s
+  where s.organization_id = new.organization_id
   for update;
 
   new.number := coalesce((
     select max(i.number)
     from billing.invoices i
-    where i.account_id = new.account_id
+    where i.organization_id = new.organization_id
   ), 0) + 1;
   new.issued_at := now();
+  new.bill_to_name := _account.name;
+  new.bill_to_tax_id := _account.tax_id;
+  new.bill_to_country := _account.country;
 
   return new;
+end;
+$$;
+
+-- Reissues an unpaid invoice to its organization's billing account as it is
+-- now, for a payer whose details changed after it was issued: the invoice is
+-- voided, keeps its number and points to its replacement, which has the same
+-- lines and the next number. Its owners call it, and so does the system; an
+-- invoice with a payment that succeeded is past reissuing.
+create function billing.reissue_invoice(_invoice_id uuid) returns uuid
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _old billing.invoices%rowtype;
+  _new_id uuid;
+begin
+  select i.* into _old
+  from billing.invoices i
+  where i.id = _invoice_id
+  for update;
+
+  if not found or (
+    coalesce((select auth.role()), '') in ('anon', 'authenticated')
+    and not _old.organization_id = any (array(
+      select private.get_authorized_orgs('owner')
+    ))
+  ) then
+    raise exception 'Invoice % not found', _invoice_id
+      using errcode = 'no_data_found';
+  end if;
+
+  if _old.status <> 'issued' then
+    raise exception 'Only an unpaid invoice can be reissued'
+      using errcode = 'check_violation';
+  end if;
+
+  if exists (
+    select 1
+    from billing.payments p
+    where p.invoice_id = _old.id
+      and p.status = 'succeeded'
+  ) then
+    raise exception 'An invoice with a payment can''t be reissued'
+      using errcode = 'check_violation';
+  end if;
+
+  -- Voided first: a cycle and a plan change have one invoice besides the
+  -- voided ones.
+  update billing.invoices
+  set status = 'void'
+  where id = _old.id;
+
+  insert into billing.invoices (
+    organization_id,
+    subscription_change_id,
+    period_start,
+    period_end,
+    currency,
+    subtotal
+  )
+  values (
+    _old.organization_id,
+    _old.subscription_change_id,
+    _old.period_start,
+    _old.period_end,
+    _old.currency,
+    _old.subtotal
+  )
+  returning id into _new_id;
+
+  insert into billing.invoices_items (
+    invoice_id,
+    type,
+    plan_id,
+    product_id,
+    ledger_id,
+    quantity,
+    unit_price,
+    amount,
+    period_start,
+    period_end
+  )
+  select
+    _new_id,
+    t.type,
+    t.plan_id,
+    t.product_id,
+    t.ledger_id,
+    t.quantity,
+    t.unit_price,
+    t.amount,
+    t.period_start,
+    t.period_end
+  from billing.invoices_items t
+  where t.invoice_id = _old.id;
+
+  update billing.invoices
+  set status = 'issued'
+  where id = _new_id;
+
+  update billing.invoices
+  set replaced_by = _new_id
+  where id = _old.id;
+
+  return _new_id;
 end;
 $$;
 
