@@ -474,6 +474,11 @@ export function unsendable(
 
   if (!reach || reach.open) return;
 
+  // A WhatsApp template goes whatever the window: it is what opens it.
+  if (service === "whatsapp" && sends.every((s) => s.kind === "template")) {
+    return;
+  }
+
   const at = (t: number) => `${stamp(t, "UTC")} UTC`;
 
   if (reach.privately) {

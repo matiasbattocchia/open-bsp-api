@@ -4,6 +4,9 @@ import {
   contactEntries,
   type ContactEntry,
   contactNames,
+  readReach,
+  type Send,
+  unsendable,
 } from "../_shared/inbox.ts";
 import type {
   Database,
@@ -348,21 +351,7 @@ export async function fetchConversation(params: FetchConversationParams) {
     contactEntries("whatsapp", contactPhone, contactAddressRow?.extra),
   ]);
 
-  // Service Window Logic
-  // Messages come newest first, so the first contact-authored one is the
-  // latest. Uses only the fetched messages (limited by `limit` param),
-  // so it may report "closed" if the last incoming is outside the window.
-  const lastIncoming = conversation.messages?.find((m) =>
-    m.sender_address !== null
-  );
-
-  let serviceWindow = "closed";
-
-  if (lastIncoming) {
-    const diffHours = dayjs().diff(dayjs(lastIncoming.timestamp), "hour");
-
-    if (diffHours < 24) serviceWindow = "open";
-  }
+  const reach = await readReach(params.supabase, conversation);
 
   const lightweightMessages = conversation.messages?.toReversed().map((m) => {
     if ("task" in m.content) {
@@ -388,7 +377,7 @@ export async function fetchConversation(params: FetchConversationParams) {
       name: kept || contactName(contactAddressRow?.extra),
       phone: contactPhone,
     },
-    service_window: serviceWindow,
+    service_window: reach?.open ? "open" : "closed",
     messages: lightweightMessages,
   };
 }
@@ -536,33 +525,29 @@ export async function sendMessage(params: SendMessageParams) {
     allowedAccounts,
   });
 
-  // Check service window if type is text
-  if (params.content.kind !== "template") {
-    const { data: lastMsg } = await params.supabase
-      .from("messages")
-      .select("timestamp")
-      .eq("organization_id", params.orgId)
-      .eq("organization_address", account.address)
-      .eq("conversation_address", contactPhone)
-      .not("sender_address", "is", null)
-      .order("timestamp", { ascending: false })
-      .limit(1)
-      .maybeSingle();
+  // What can't reach the contact now (a text past the 24-hour window) is
+  // refused, as every reply surface refuses it.
+  const { data: conversation } = await params.supabase
+    .from("conversations")
+    .select("id, organization_id, service, organization_address, address, type")
+    .eq("organization_id", params.orgId)
+    .eq("address", contactPhone)
+    .eq("organization_address", account.address)
+    .eq("service", "whatsapp")
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle()
+    .throwOnError();
 
-    if (!lastMsg) {
-      throw new Error(
-        "Service window is closed (no prior incoming message). You must send a template content to open the service window.",
-      );
-    }
+  const why = unsendable(
+    "whatsapp",
+    conversation
+      ? await readReach(params.supabase, conversation)
+      : { open: false },
+    [params.content as Send],
+  );
 
-    const diff = dayjs().diff(dayjs(lastMsg.timestamp), "hour");
-
-    if (diff >= 24) {
-      throw new Error(
-        "Service window is closed (24h+ since last user message). You must send a template content to re-open it.",
-      );
-    }
-  }
+  if (why) throw new Error(`${why} Send a template as the content instead.`);
 
   // Validate content type is actively supported for sending via this tool
   const isSupported = (params.content.type === "text") ||
