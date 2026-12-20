@@ -313,6 +313,15 @@ insert into public.logs (organization_id, organization_address, level, category,
    'WhatsApp Web number temporarily banned', '{"code": 101, "expire": 72000}')
 ;
 
+-- A TikTok account, connected: the one that publishes (the Instagram one's
+-- token died), so the new conversation view offers a new publication on it.
+-- It takes the place the dead token gave back: still three under Free's cap.
+insert into public.organizations_addresses (organization_id, service, address, extra, vault, status) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'tiktok', '-000mountainpeaks00000000000000000000',
+   '{"open_id": "-000mountainpeaks00000000000000000000", "username": "mountainpeaks", "name": "Mountain Peaks", "token_expires_at": "2027-06-01T00:00:00Z", "refresh_token_expires_at": "2027-12-01T00:00:00Z", "scopes": ["user.info.basic", "video.publish", "video.upload", "user.insights", "video.insights"]}',
+   '{"access_token": "act.fake", "refresh_token": "rft.fake"}', 'connected')
+;
+
 -- Contacts Addresses (for Mountain Peaks)
 insert into public.contacts_addresses (organization_id, organization_address, service, address, extra) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '541133525394', '{"name": "Dolphin"}'),
@@ -673,7 +682,9 @@ insert into public.contacts (organization_id, name, addresses, notes) values
 -- later, a timestamp ahead of now. They wait pending, queued for their time:
 -- an answer to Dolphin in the WhatsApp window, a reminder to Iron Golem on
 -- WhatsApp Web (no window), and an Instagram post, a publication holding only
--- its post until it is published. A picture for Iron Golem and a template
+-- its post until it is published, and a TikTok photo post (a carousel, as
+-- the composer makes one: a bundle of images, one caption, its options) to
+-- edit and cancel the same way. A picture for Iron Golem and a template
 -- for Creeper Clan, a number never written to (the insert starts its chat,
 -- listed only among the scheduled), wait days ahead to edit and cancel from
 -- the chat: Edit fills the template's value in again from its stored copy.
@@ -684,7 +695,8 @@ insert into public.contacts (organization_id, name, addresses, notes) values
 -- ============================================================================
 
 insert into public.conversations (id, organization_id, organization_address, address, service, type, external_id) values
-  ('d9b0c1d2-e3f4-4a5b-8c6d-9e0f1a2b3c4d', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '', 'instagram', 'publication', null)
+  ('d9b0c1d2-e3f4-4a5b-8c6d-9e0f1a2b3c4d', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '', 'instagram', 'publication', null),
+  ('dab1c2d3-e4f5-4a6b-9c7d-0e1f2a3b4c5d', '3a182d8d-d6d8-44bd-b021-029915476b8c', '-000mountainpeaks00000000000000000000', '', 'tiktok', 'publication', null)
 ;
 
 insert into public.messages (conversation_id, sender_address, agent_id, content, status, timestamp) values
@@ -705,7 +717,16 @@ insert into public.messages (conversation_id, sender_address, agent_id, content,
    '{"version": "1", "type": "file", "kind": "image",
      "file": {"mime_type": "image/png", "uri": "https://minecraft.wiki/images/Diamond_Sword_JE3_BE3.png"},
      "text": "Your sword, as promised."}',
-   jsonb_build_object('pending', now()), now() + interval '4 days 6 hours')
+   jsonb_build_object('pending', now()), now() + interval '4 days 6 hours'),
+  ('dab1c2d3-e4f5-4a6b-9c7d-0e1f2a3b4c5d', null,
+   (select id from public.agents where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c' and name = 'Goat'),
+   '{"version": "1", "type": "parts", "kind": "post",
+     "text": "Swords and emeralds, fresh at the market this week 💎", "data": {"options": {"is_brand_organic": true}},
+     "parts": [
+       {"type": "file", "kind": "image", "file": {"mime_type": "image/png", "uri": "https://minecraft.wiki/images/Diamond_Sword_JE3_BE3.png"}},
+       {"type": "file", "kind": "image", "file": {"mime_type": "image/png", "uri": "https://minecraft.wiki/images/Emerald_JE3_BE3.png"}}
+     ]}',
+   jsonb_build_object('pending', now()), now() + interval '2 days 3 hours')
 ;
 
 -- ============================================================================
