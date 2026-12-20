@@ -673,7 +673,13 @@ insert into public.contacts (organization_id, name, addresses, notes) values
 -- later, a timestamp ahead of now. They wait pending, queued for their time:
 -- an answer to Dolphin in the WhatsApp window, a reminder to Iron Golem on
 -- WhatsApp Web (no window), and an Instagram post, a publication holding only
--- its post until it is published. Locally the dispatchers fail them at their
+-- its post until it is published. A picture for Iron Golem and a template
+-- for Creeper Clan, a number never written to (the insert starts its chat,
+-- listed only among the scheduled), wait days ahead to edit and cancel from
+-- the chat: Edit fills the template's value in again from its stored copy.
+-- Dolphin's answer can't be edited from the UI: like the seed's other early
+-- contacts, Dolphin is filed without the Argentine 9, which the database
+-- refuses on any new message. Locally the dispatchers fail them all at their
 -- time (the accounts' tokens are fake).
 -- ============================================================================
 
@@ -693,7 +699,13 @@ insert into public.messages (conversation_id, sender_address, agent_id, content,
    '{"version": "1", "type": "file", "kind": "post",
      "file": {"mime_type": "image/png", "uri": "https://minecraft.wiki/images/Diamond_Sword_JE3_BE3.png"},
      "text": "⚔️ Diamond swords are back in stock, Sharpness V.\n\nThe first ten buyers get an anvil with theirs.", "data": {}}',
-   jsonb_build_object('pending', now()), now() + interval '1 day 2 hours')
+   jsonb_build_object('pending', now()), now() + interval '1 day 2 hours'),
+  ('d6e7f8a9-c0d1-4c2d-9e4f-5a6b7c8d9e0f', null,
+   (select id from public.agents where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c' and name = 'Goat'),
+   '{"version": "1", "type": "file", "kind": "image",
+     "file": {"mime_type": "image/png", "uri": "https://minecraft.wiki/images/Diamond_Sword_JE3_BE3.png"},
+     "text": "Your sword, as promised."}',
+   jsonb_build_object('pending', now()), now() + interval '4 days 6 hours')
 ;
 
 -- ============================================================================
@@ -817,6 +829,16 @@ begin
   )
   where organization_id = _org and service = 'whatsapp' and address = _account;
 end $$;
+
+-- Creeper Clan's first message, written ahead (see SCHEDULED): a template, so
+-- it comes after the account's templates, checked against them at insert.
+insert into public.messages (organization_id, service, organization_address, conversation_address, sender_address, agent_id, content, status, timestamp) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'whatsapp', '318232498042593', '5491100000010', null,
+   (select id from public.agents where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c' and name = 'Goat'),
+   '{"version": "1", "type": "data", "kind": "template", "data": {"name": "emerald_sale", "language": {"code": "en", "policy": "deterministic"},
+     "components": [{"type": "body", "parameters": [{"type": "text", "parameter_name": "name", "text": "Creeper Clan"}]}]}}',
+   jsonb_build_object('pending', now()), now() + interval '3 days')
+;
 
 -- ============================================================================
 -- BILLING USAGE DATA (for Mountain Peaks stats view)
