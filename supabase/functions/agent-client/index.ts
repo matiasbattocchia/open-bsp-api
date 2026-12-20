@@ -38,6 +38,7 @@ import type {
 import { getFileMetadata } from "../_shared/media.ts";
 import { splitText } from "../_shared/split_text.ts";
 import { chatOfComment, holdsComments, readChat } from "../_shared/chat.ts";
+import { readReach, type Send, unsendable } from "../_shared/inbox.ts";
 
 const sanitizeLabel = (label: string) => {
   return label
@@ -567,6 +568,31 @@ Deno.serve(async (req) => {
     return result;
   };
 
+  // REACH
+  //
+  // What can't reach the contact now is not queued: the service would refuse
+  // it at dispatch, where the agent never hears it, and the part that went
+  // may spend what the rest needed (a comment lets one text through). Why,
+  // and whether an answer of another shape could go; nothing when it can.
+  // `complete`: no more of the answer follows.
+
+  const refusal = async (rows: MessageInsert[], complete: boolean) => {
+    const sends = rows
+      .filter((m) => !isInternal(m))
+      .map((m) => m.content as Send);
+
+    if (!sends.length) return;
+
+    const reach = await readReach(client, conv);
+    const why = unsendable(conv.service, reach, sends, {
+      complete,
+      textLimit: reach?.privately ? await textLimit("text") : undefined,
+    });
+
+    return why &&
+      { why, reshape: !reach || reach.open || Boolean(reach.privately) };
+  };
+
   // WELCOME MESSAGE
   //
   // The agent's, not the organization's — so it needs an agent; without
@@ -599,16 +625,24 @@ Deno.serve(async (req) => {
 
     const welcome = await withinLimits([outgoing]);
 
-    await client
-      .from("messages")
-      .insert(welcome.map((message, index) => ({
-        ...message,
-        // Disambiguate by milliseconds index to ensure the insertion order.
-        timestamp: new Date(Date.now() + index).toISOString(),
-      })))
-      .throwOnError();
+    // Whole or not at all: where it can't reach them whole, the agent
+    // answers instead.
+    const refused = await refusal(welcome, true);
 
-    return new Response("ok", { headers: corsHeaders });
+    if (refused) {
+      log.info("Welcome message held back", refused.why);
+    } else {
+      await client
+        .from("messages")
+        .insert(welcome.map((message, index) => ({
+          ...message,
+          // Disambiguate by milliseconds index to ensure the insertion order.
+          timestamp: new Date(Date.now() + index).toISOString(),
+        })))
+        .throwOnError();
+
+      return new Response("ok", { headers: corsHeaders });
+    }
   }
 
   //---------------------------------------------------------------------------
@@ -758,6 +792,9 @@ Deno.serve(async (req) => {
 
   let iteration = 0;
   const max_iterations = 10;
+  // An answer of a shape that couldn't reach the contact is written again,
+  // once.
+  let rewritten = false;
   let shouldContinue = true;
 
   // Basic ReAct algorithm: stop if no tool uses are found.
@@ -1218,7 +1255,55 @@ Deno.serve(async (req) => {
     if (response.messages?.length) {
       log.info("Agent response", response.messages.at(-1)?.content);
 
-      const output_messages = (await withinLimits(response.messages)).map((
+      let output = await withinLimits(response.messages);
+
+      // What can't reach the contact goes back to the agent instead, as why
+      // with what it said (failedTurnNote): mid-tools it writes on anyway; a
+      // final answer is written again once, where another shape can go.
+      const refused = await refusal(output, !shouldContinue);
+
+      if (refused) {
+        log.info("Agent answer refused", refused.why);
+
+        const said = output
+          .filter((m) => !isInternal(m))
+          .map((m) => {
+            const part = m.content as {
+              type: string;
+              kind?: string;
+              text?: string;
+            };
+            return part.type === "text"
+              ? part.text
+              : `(${part.kind})${part.text ? ` ${part.text}` : ""}`;
+          })
+          .join("\n");
+
+        output = [
+          ...output.filter(isInternal),
+          {
+            organization_id,
+            service: conv.service,
+            organization_address: conv.organization_address,
+            conversation_address: conv.address,
+            agent_id: agent.id,
+            content: {
+              version: "1" as const,
+              internal: true as const,
+              type: "text",
+              kind: "text",
+              text: `${refused.why}\nWhat it said:\n${said}`,
+            },
+          },
+        ];
+
+        if (!shouldContinue && !rewritten && refused.reshape) {
+          rewritten = true;
+          shouldContinue = true;
+        }
+      }
+
+      const output_messages = output.map((
         message,
         index,
       ) => ({

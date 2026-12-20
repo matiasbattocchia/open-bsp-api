@@ -347,13 +347,15 @@ type Lookup = ReturnType<typeof createLookup>;
  * `until` the window closes. Past it, on Instagram, the contact's latest
  * comment opens it for one DM (`privately`, until 7 days after the comment),
  * a plain DM that the dispatcher addresses to the comment (`comment_id`,
- * Instagram's id for it). With a comment the last word, an answer under the
- * contact's latest (`comment`, a messages.id) is all that goes out.
+ * Instagram's id for it); `spent` is when that DM went. With a comment the
+ * last word, an answer under the contact's latest (`comment`, a messages.id)
+ * is all that goes out.
  */
 export type Reach = {
   open: boolean;
   until?: number;
   privately?: { until: number; comment_id: string };
+  spent?: number;
   comment?: string;
 };
 
@@ -411,16 +413,19 @@ export async function readReach(
   const comment = rows.find((r) => r.sender_address && r.kind === "comment");
   if (!comment) return { open: false, until };
 
-  if (service === "instagram" && comment.external_id) {
-    const privateUntil = at(comment) + COMMENT_WINDOW_MS;
-    // The DM addressed to it: one of ours after it, written with the window
-    // closed. A failed one did not go out.
-    const spent = rows.some((r) =>
+  // The DM addressed to it: the first of ours after it, written with the
+  // window closed. A failed one did not go out.
+  const dm = service === "instagram" && comment.external_id
+    ? rows.findLast((r) =>
       !r.sender_address && r.kind !== "comment" && !r.failed &&
       at(r) > at(comment) &&
       !words.some((w) => at(w) <= at(r) && closes(w) > at(r))
-    );
-    if (!spent && privateUntil > now) {
+    )
+    : undefined;
+
+  if (service === "instagram" && comment.external_id && !dm) {
+    const privateUntil = at(comment) + COMMENT_WINDOW_MS;
+    if (privateUntil > now) {
       return {
         open: false,
         until,
@@ -429,9 +434,78 @@ export async function readReach(
     }
   }
 
-  return rows[0]?.kind === "comment"
-    ? { open: false, until, comment: comment.id }
-    : { open: false, until };
+  return {
+    open: false,
+    until,
+    ...(dm && { spent: at(dm) }),
+    ...(rows[0]?.kind === "comment" && { comment: comment.id }),
+  };
+}
+
+/** What a reply writes to the contact: a text, or a file of a kind. */
+export type Send = { type: string; kind?: string | null; text?: string };
+
+/**
+ * Why a reply can't reach the contact now, or nothing when it can. It is said
+ * to whoever writes the reply (Claude, an agent) before it is queued: past
+ * that, the service refuses it at dispatch, where nobody hears it, and the
+ * part that went may have spent what the rest needed.
+ *
+ * `sends` are what the reply writes to the contact, in order; `reach`, how
+ * the conversation can be written to now (readReach). `complete` says nothing
+ * more follows (an agent still calling tools writes again); `textLimit`, the
+ * longest text the service sends.
+ */
+export function unsendable(
+  service: string,
+  reach: Reach | undefined,
+  sends: Send[],
+  { complete = true, textLimit }: {
+    complete?: boolean;
+    textLimit?: number | null;
+  } = {},
+): string | undefined {
+  if (!sends.length) return;
+
+  const file = sends.find((s) => s.type === "file" && s.kind !== "image");
+  if (service === "tiktok" && file) {
+    return `TikTok sends only images, not ${file.kind} files: tell them in a text what they need from it.`;
+  }
+
+  if (!reach || reach.open) return;
+
+  const at = (t: number) => `${stamp(t, "UTC")} UTC`;
+
+  if (reach.privately) {
+    const [send] = sends;
+    if (
+      complete && sends.length === 1 && send.type === "text" &&
+      !(textLimit && [...send.text ?? ""].length > textLimit)
+    ) {
+      return;
+    }
+    return `Their comment lets one message reach them, a text, until ${
+      at(reach.privately.until)
+    }; after it nothing more goes out until they write. Send your whole answer as one text${
+      textLimit ? ` of at most ${textLimit} characters` : ""
+    }, once it is complete.`;
+  }
+
+  if (reach.spent) {
+    return `Their comment let one message reach them, and it went at ${
+      at(reach.spent)
+    }: nothing more goes out until they write.`;
+  }
+
+  const closed = reach.until
+    ? `The ${WINDOW_HOURS[service]}-hour window to write to them closed at ${
+      at(reach.until)
+    }`
+    : "They haven't written to you yet";
+
+  return `${closed}: ${
+    service === "whatsapp" ? "only a template goes out" : "nothing goes out"
+  } until they write.`;
 }
 
 // What a reply writes: a text, or a comment.
@@ -457,7 +531,8 @@ export type Reply = {
  * public, filed with it in its post's publication. Answering a post (its row,
  * or a publication with no `reply_to`) is a comment on it. Anything else is a
  * text naming what it answers, by the service's id for it (a local row, which
- * has none, by its own id); Slack posts it in that message's thread.
+ * has none, by its own id); Slack posts it in that message's thread. A text
+ * that can't reach the contact now is refused, saying what can.
  */
 export async function replyContent(
   supabase: SupabaseClient,
@@ -512,26 +587,54 @@ export async function replyContent(
       };
     }
 
-    return {
-      content: {
-        version: "1",
-        type: "text",
-        kind: "text",
-        text,
-        re_message_id,
-      },
-      conversation_id: conversation.id,
-    };
+    return await toContact(supabase, conversation, {
+      version: "1",
+      type: "text",
+      kind: "text",
+      text,
+      re_message_id,
+    });
   }
 
   if (conversation.type === "publication") {
     return { content: comment(), conversation_id: conversation.id };
   }
 
-  return {
-    content: { version: "1", type: "text", kind: "text", text },
-    conversation_id: conversation.id,
-  };
+  return await toContact(supabase, conversation, {
+    version: "1",
+    type: "text",
+    kind: "text",
+    text,
+  });
+}
+
+// A text in the conversation, if it can reach the contact now.
+async function toContact(
+  supabase: SupabaseClient,
+  conversation: ChatConversation,
+  content: ReplyContent,
+): Promise<Reply> {
+  const reach = await readReach(supabase, conversation);
+  const textLimit = reach?.privately
+    ? (await supabase
+      .rpc("text_limit", { service: conversation.service, type: "text" })
+      .throwOnError()).data as number | null
+    : undefined;
+
+  const reason = unsendable(conversation.service, reach, [content], {
+    textLimit,
+  });
+
+  if (reason) {
+    const instead = reach?.comment
+      ? ` To answer their comment, in public: reply_to ${reach.comment}.`
+      : conversation.service === "whatsapp"
+      ? " Send an approved template instead: a message of kind template, through the API (the API reference says how)."
+      : "";
+    throw new Error(`Not sent. ${reason}${instead}`);
+  }
+
+  return { content, conversation_id: conversation.id };
 }
 
 // ── Posts ───────────────────────────────────────────────────────────────
@@ -1307,6 +1410,10 @@ async function renderConversation(
     }: a reply without reply_to. A reply_to the comment answers it in public`
     : reach.comment
     ? `closed: only an answer to their comment goes out, in public (reply_to ${reach.comment})`
+    : reach.spent
+    ? `closed: their comment let one message reach them, and it went at ${
+      stamp(reach.spent, reader.timeZone)
+    }; nothing more goes out until they write`
     : "closed: nothing goes out until they write";
 
   const account = reader.accounts.get(first.organization_address)?.label ??
