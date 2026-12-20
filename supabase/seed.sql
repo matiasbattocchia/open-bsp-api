@@ -646,6 +646,29 @@ begin
 end $$;
 
 -- ============================================================================
+-- CONTACTS (for Mountain Peaks): people the members keep, which the new
+-- conversation view searches beside the accounts' addresses. Creeper Clan
+-- was never written to, so its chat starts by its number; Iron Golem holds the
+-- WhatsApp Web peer, so that account opens its chat and the WhatsApp one starts
+-- a new one; the Wandering Trader has two numbers, one Mexican. Steve's
+-- Instagram id is filed as his, but Instagram can't write first, so only his
+-- number is offered; Alex has nothing but a handle, and is left out.
+-- ============================================================================
+
+insert into public.contacts (organization_id, name, addresses, notes) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'Creeper Clan',
+   '[{"phone": "5491100000010"}]', 'Asked about TNT prices at the fair.'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'Iron Golem',
+   '[{"phone": "5491100000002"}]', null),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'Wandering Trader',
+   '[{"phone": "5491100000012"}, {"phone": "5215512345678"}]', 'Travels with two llamas.'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'Steve',
+   '[{"service": "instagram", "address": "7210000000000001"}, {"phone": "5491100000011"}]', null),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'Alex',
+   '[{"service": "instagram", "username": "alex.mines"}]', null)
+;
+
+-- ============================================================================
 -- SCHEDULED (for Mountain Peaks): messages written through the API to go out
 -- later, a timestamp ahead of now. They wait pending, queued for their time:
 -- an answer to Dolphin in the WhatsApp window, a reminder to Iron Golem on
