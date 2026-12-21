@@ -2080,6 +2080,35 @@ export type Database = {
           service: Database["public"]["Enums"]["service"]
         }[]
       }
+      newest_metrics: {
+        Args: {
+          p_address: string
+          p_organization_id: string
+          p_service: Database["public"]["Enums"]["service"]
+          p_since: string
+        }
+        Returns: {
+          breakdown: string | null
+          conversation_id: string | null
+          created_at: string
+          dimension: string | null
+          id: number
+          metric: string
+          organization_address: string
+          organization_id: string
+          period: string
+          service: Database["public"]["Enums"]["service"]
+          timestamp: string
+          unit: string
+          value: number
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "metrics"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       quality_rank: { Args: { rating: string }; Returns: number }
       reap_data: { Args: { budget?: number }; Returns: number }
       recipient_address: { Args: { typed: string }; Returns: string }

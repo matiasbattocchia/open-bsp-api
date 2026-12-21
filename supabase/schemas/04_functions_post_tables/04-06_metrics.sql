@@ -84,3 +84,35 @@ as $$
       else false
     end;
 $$;
+
+-- An account's values from a time on, its own (conversation_id null) and its
+-- posts', each as last read: a value the service revises is read again into a
+-- new row (see metrics), and only the newest is kept. What the UI charts, and
+-- filters further (by period, metric, dimension) through PostgREST.
+--
+-- Security invoker: a member sees only the accounts RLS shows them.
+create function public.newest_metrics(
+  p_organization_id uuid,
+  p_service public.service,
+  p_address text,
+  p_since timestamp with time zone
+)
+returns setof public.metrics
+language sql
+stable
+security invoker
+set search_path to ''
+as $$
+  select distinct on (
+    m.conversation_id, m.metric, m.dimension, m.breakdown, m.period,
+    m.timestamp
+  ) m.*
+  from public.metrics m
+  where m.organization_id = p_organization_id
+    and m.service = p_service
+    and m.organization_address = p_address
+    and m.timestamp >= p_since
+  order by
+    m.conversation_id, m.metric, m.dimension, m.breakdown, m.period,
+    m.timestamp, m.created_at desc;
+$$;

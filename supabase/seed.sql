@@ -270,6 +270,14 @@ insert into public.agents (id, name, user_id, organization_id, extra) values
    '{"api_url": "groq", "protocol": "chat_completions", "instructions": "You are a Cartographer villager. You trade emeralds for maps.", "mode": "active", "response_delay_seconds": 0, "tools": [{"name": "calculator", "type": "function", "provider": "local"}, {"type": "http", "label": "Fetch", "config": {"methods": ["GET"], "url": "https://www.wikiloc.com"}, "provider": "local"}]}')
 ;
 
+-- Mountain Peaks connected its accounts while on starter, and is back on free
+-- now (see the billing history below): still connected, four of them count
+-- against Free's three, as after any downgrade, so the connect buttons show
+-- locked. Raised here for the inserts, its tier goes back after them.
+update billing.subscriptions
+set tier_id = 'starter'
+where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c';
+
 -- Organization Addresses - WhatsApp Integration (for Mountain Peaks)
 insert into public.organizations_addresses (organization_id, service, address, extra, vault, status) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'whatsapp', '318232498042593',
@@ -279,13 +287,13 @@ insert into public.organizations_addresses (organization_id, service, address, e
    '{"waba_id": "309222208943804", "phone_number": "5492604237116", "flow_type": "new_phone_number"}', null, 'disconnected')
 ;
 
--- Organization Addresses - WhatsApp Web and Instagram (for Mountain Peaks):
--- one of each in a state the UI has to explain. A linked WhatsApp Web number;
--- one WhatsApp logged out and one it barred for a while (the service's doing,
--- so each carries an issue, and a warning in logs below); an Instagram account
--- whose token died, still connected since messages keep arriving; and one a
--- member disconnected, which warns about nothing. Three connected accounts in
--- all: Free's cap, so the connect buttons show locked.
+-- Organization Addresses - WhatsApp Web and Instagram (for Mountain Peaks): a
+-- linked WhatsApp Web number; one WhatsApp logged out and one it barred for a
+-- while (the service's doing, so each carries an issue, and a warning in logs
+-- below); @jaspers.market, an Instagram account that granted everything
+-- (messages, comments, publishing, insights), where the chats, posts and
+-- metrics below are; and @mountain.peaks, whose token died, still connected
+-- since messages keep arriving.
 insert into public.organizations_addresses (organization_id, service, address, extra, vault, status, issue) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'whatsapp-web', '5492604237117',
    '{"device_jid": "5492604237117:12@s.whatsapp.net", "phone_number": "5492604237117"}', null, 'connected', null),
@@ -296,11 +304,18 @@ insert into public.organizations_addresses (organization_id, service, address, e
    '{"device_jid": "5492604237119:3@s.whatsapp.net", "phone_number": "5492604237119"}', null, 'disconnected',
    jsonb_build_object('reason', 'banned', 'until', now() + interval '20 hours')),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'instagram', '17841400000000001',
-   '{"ig_user_id": "17841400000000001", "username": "jaspers.market", "name": "Jaspers Market", "token_expires_at": "2026-12-15T00:00:00Z", "token_refreshed_at": "2026-10-16T00:00:00Z", "scopes": ["instagram_business_basic", "instagram_business_manage_messages"]}',
-   '{"access_token": "IGAA...x9Z"}', 'connected',
-   '{"reason": "expired"}'),
+   jsonb_build_object(
+     'ig_user_id', '17841400000000001', 'username', 'jaspers.market', 'name', 'Jaspers Market',
+     'token_expires_at', now() + interval '50 days', 'token_refreshed_at', now() - interval '10 days',
+     'scopes', jsonb_build_array(
+       'instagram_business_basic', 'instagram_business_manage_messages',
+       'instagram_business_manage_comments', 'instagram_business_content_publish',
+       'instagram_business_manage_insights')),
+   '{"access_token": "IGAA...x9Z"}', 'connected', null),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'instagram', '17841400000000002',
-   '{"ig_user_id": "17841400000000002", "username": "mountain.peaks", "name": "Mountain Peaks"}', null, 'disconnected', null)
+   '{"ig_user_id": "17841400000000002", "username": "mountain.peaks", "name": "Mountain Peaks", "token_expires_at": "2026-12-15T00:00:00Z", "token_refreshed_at": "2026-10-16T00:00:00Z", "scopes": ["instagram_business_basic", "instagram_business_manage_messages"]}',
+   '{"access_token": "IGAA...k2Q"}', 'connected',
+   '{"reason": "expired"}')
 ;
 
 -- The warnings whatsapp-web-management writes when the bridge reports a
@@ -313,14 +328,17 @@ insert into public.logs (organization_id, organization_address, level, category,
    'WhatsApp Web number temporarily banned', '{"code": 101, "expire": 72000}')
 ;
 
--- A TikTok account, connected: the one that publishes (the Instagram one's
--- token died), so the new conversation view offers a new publication on it.
--- It takes the place the dead token gave back: still three under Free's cap.
+-- A TikTok account, connected with every scope: it publishes, and its
+-- insights are read (see METRICS).
 insert into public.organizations_addresses (organization_id, service, address, extra, vault, status) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'tiktok', '-000mountainpeaks00000000000000000000',
    '{"open_id": "-000mountainpeaks00000000000000000000", "username": "mountainpeaks", "name": "Mountain Peaks", "token_expires_at": "2027-06-01T00:00:00Z", "refresh_token_expires_at": "2027-12-01T00:00:00Z", "scopes": ["user.info.basic", "video.publish", "video.upload", "user.insights", "video.insights"]}',
    '{"access_token": "act.fake", "refresh_token": "rft.fake"}', 'connected')
 ;
+
+update billing.subscriptions
+set tier_id = 'free'
+where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c';
 
 -- Contacts Addresses (for Mountain Peaks)
 insert into public.contacts_addresses (organization_id, organization_address, service, address, extra) values
@@ -722,6 +740,251 @@ insert into public.messages (conversation_id, sender_address, agent_id, external
      "data": {"cover": true}}',
    jsonb_build_object('sent', now() - interval '7 hours'), now() - interval '7 hours')
 ;
+
+-- ============================================================================
+-- METRICS (for Mountain Peaks): what instagram-metrics and tiktok-metrics read
+-- of @jaspers.market and @mountainpeaks over the last 90 days, as they write
+-- it. Older posts made in each app, each read 2 and 7 days after it went out
+-- (a story at 23 hours); each account's days, each read on the three days
+-- after while the service settles them (the newest read counts); its totals,
+-- read daily, and who follows it. Of the posts above, the pickaxe post has
+-- its 2-day read, the reel and the story none yet.
+-- ============================================================================
+
+do $$
+declare
+  _org constant uuid := '3a182d8d-d6d8-44bd-b021-029915476b8c';
+  _ig constant text := '17841400000000001';
+  _tt constant text := '-000mountainpeaks00000000000000000000';
+  -- Days as the services count them: UTC ones.
+  _today constant timestamptz := date_trunc('day', now(), 'UTC');
+  -- The days a post went out lift the account's.
+  _ig_posts constant int[] := array[2, 6, 9, 13, 24, 41, 67];
+  _tt_posts constant int[] := array[10, 20];
+  _post record;
+  _id uuid;
+  _at timestamptz;
+  _after interval;
+  _read timestamptz;
+  _key text;
+  _f numeric;
+  _views numeric;
+  _reach numeric;
+  _likes numeric;
+  _comments numeric;
+  _shares numeric;
+  _saved numeric;
+  _replies numeric;
+  _day timestamptz;
+  _swing numeric;
+  _d int;
+  _k int;
+begin
+  -- Posts made in each app, as Graph and TikTok describe them; the pickaxe
+  -- post is above. How well each did: its views at 7 days, in thousands.
+  for _post in
+    select * from (values
+      ('instagram', _ig, 'd2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b'::uuid, '18040000000000001', 'post', 2, 1.1, null, null, null),
+      ('instagram', _ig, null, '18040000000000011', 'post', 6, 1.0, 'Diamond_JE3_BE3.png', 'https://www.instagram.com/p/CDiamond01/',
+       E'💎 Diamonds restocked at the market. First come, first served!'),
+      ('instagram', _ig, null, '18040000000000012', 'story', 9, 1.2, 'Torch_JE5.png', null, null),
+      ('instagram', _ig, null, '18040000000000013', 'reel', 13, 2.4, 'Golden_Apple_JE2_BE2.png', 'https://www.instagram.com/reel/DApple01/',
+       E'🍎 A tour of our golden apple farm.\n\nSave it for your next build!'),
+      ('instagram', _ig, null, '18040000000000014', 'post', 24, 0.8, 'Gold_Ingot_JE4_BE2.png', 'https://www.instagram.com/p/CGold01/',
+       E'Gold rush weekend: two ingots for the price of one ✨'),
+      ('instagram', _ig, null, '18040000000000015', 'reel', 41, 3.1, 'Redstone_Dust_JE2_BE2.png', 'https://www.instagram.com/reel/DRedstone01/',
+       E'🔴 The hidden redstone door, step by step.'),
+      ('instagram', _ig, null, '18040000000000016', 'post', 67, 1.3, 'Cake_JE4.png', 'https://www.instagram.com/p/CCake01/',
+       E'We turned one! 🎂 Thank you for every trade.'),
+      ('tiktok', _tt, null, '7450000000000000011', 'post', 10, 1.5, 'Ender_Pearl_JE3_BE2.png', 'https://www.tiktok.com/@mountainpeaks/video/7450000000000000011',
+       E'Ender pearl tricks you didn''t know 🟣 #minecraft'),
+      ('tiktok', _tt, null, '7450000000000000012', 'post', 20, 0.9, 'Book_and_Quill_JE2_BE2.png', 'https://www.tiktok.com/@mountainpeaks/video/7450000000000000012',
+       E'How to write a book that lasts forever 📖')
+    ) as p (service, account, conversation, external_id, kind, days_ago, performance, cover, url, caption)
+  loop
+    _at := now() - _post.days_ago * interval '1 day' - interval '3 hours';
+    _id := _post.conversation;
+
+    if _id is null then
+      _id := md5('seed-post-' || _post.external_id)::uuid;
+      insert into public.conversations (id, organization_id, organization_address, address, service, type, external_id)
+      values (_id, _org, _post.account, '', _post.service::public.service, 'publication', _post.external_id);
+
+      insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp)
+      values (_id, null, null, _post.external_id,
+        jsonb_strip_nulls(jsonb_build_object(
+          'version', '1', 'type', 'file', 'kind', _post.kind,
+          'file', jsonb_build_object('mime_type', 'image/png', 'uri', 'https://minecraft.wiki/images/' || _post.cover),
+          'data', jsonb_strip_nulls(jsonb_build_object('url', _post.url, 'cover', true)),
+          'text', _post.caption)),
+        jsonb_build_object('sent', _at), _at);
+    else
+      select timestamp into _at from public.messages where conversation_id = _id and external_id = _post.external_id;
+    end if;
+
+    _key := case _post.service when 'tiktok' then 'tiktok' else _post.kind end;
+
+    foreach _after in array case _post.kind
+      when 'story' then array[interval '23 hours']
+      else array[interval '2 days', interval '7 days']
+    end loop
+      _read := _at + _after;
+      continue when _read > now();
+      _f := case _after when interval '2 days' then 0.72 else 1 end;
+
+      _views := 1000 * _post.performance * _f * case _key
+        when 'story' then 0.35 when 'reel' then 1.8 when 'tiktok' then 2.6 else 1 end;
+      _reach := _views * case _key when 'story' then 0.85 when 'tiktok' then 0.8 else 0.62 end;
+      _likes := _reach * 0.11;
+      _comments := _likes * 0.09;
+      _shares := case _key when 'story' then _reach * 0.004 else _likes * 0.07 end;
+      _saved := _likes * 0.1;
+      _replies := _reach * 0.01;
+
+      insert into public.metrics (organization_id, service, organization_address, conversation_id, metric, period, value, unit, timestamp, created_at)
+      select _org, _post.service::public.service, _post.account, _id, m.metric, 'lifetime',
+        round(m.value, case m.unit when 'ratio' then 3 else 0 end), m.unit, _read, _read
+      from (values
+        ('views', _views, 'count', array['post', 'reel', 'story']),
+        ('reach', _reach, 'count', array['post', 'reel', 'story', 'tiktok']),
+        ('likes', _likes, 'count', array['post', 'reel', 'tiktok']),
+        ('comments', _comments, 'count', array['post', 'reel', 'tiktok']),
+        ('shares', _shares, 'count', array['post', 'reel', 'story', 'tiktok']),
+        ('saved', _saved, 'count', array['post', 'reel']),
+        ('total_interactions', case _key when 'story' then _replies + _shares
+          else _likes + _comments + _shares + _saved end, 'count', array['post', 'reel', 'story']),
+        ('follows', _reach * 0.004, 'count', array['post', 'story']),
+        ('profile_visits', _reach * 0.03, 'count', array['post', 'story']),
+        ('replies', _replies, 'count', array['story']),
+        ('link_clicks', _reach * 0.008, 'count', array['story']),
+        ('ig_reels_avg_watch_time', 7400 + 900 * _post.performance, 'milliseconds', array['reel']),
+        ('ig_reels_video_view_total_time', _views * (7400 + 900 * _post.performance), 'milliseconds', array['reel']),
+        ('video_views', _views, 'count', array['tiktok']),
+        ('favorites', _saved, 'count', array['tiktok']),
+        ('average_time_watched', 6.5 + _post.performance, 'seconds', array['tiktok']),
+        ('total_time_watched', _views * (6.5 + _post.performance), 'seconds', array['tiktok']),
+        ('full_video_watched_rate', 0.18 + 0.04 * _post.performance, 'ratio', array['tiktok']),
+        ('new_followers', _reach * 0.006, 'count', array['tiktok']),
+        ('profile_views', _reach * 0.035, 'count', array['tiktok'])
+      ) as m (metric, value, unit, kinds)
+      where _key = any(m.kinds);
+    end loop;
+  end loop;
+
+  -- Each account's days: a slow climb, a weekly swing, the days posts went
+  -- out higher. Each read again on the next two days, a little higher.
+  for _d in 1..90 loop
+    _day := _today - _d * interval '1 day';
+    _swing := (1 - _d / 220.0)
+      * (1 + 0.22 * sin(2 * pi() * extract(isodow from _day) / 7))
+      * (1 + 0.12 * sin(_d / 4.3));
+
+    for _k in 1..least(3, _d) loop
+      _read := least(now(), _day + _k * interval '1 day' + interval '5 hours 30 minutes');
+      _f := case _k when 1 then 0.86 when 2 then 0.97 else 1 end;
+
+      _views := 950 * _swing * _f * case when _d = any(_ig_posts) then 1.9 else 1 end;
+      _reach := _views * 0.58;
+      _likes := _reach * 0.1;
+      insert into public.metrics (organization_id, service, organization_address, metric, dimension, breakdown, period, value, unit, timestamp, created_at)
+      select _org, 'instagram', _ig, m.metric, m.dimension, m.breakdown, 'day', round(m.value), 'count', _day, _read
+      from (values
+        ('views', null, null, _views),
+        ('reach', null, null, _reach),
+        ('accounts_engaged', null, null, _reach * 0.085),
+        ('likes', null, null, _likes),
+        ('comments', null, null, _likes * 0.09),
+        ('shares', null, null, _likes * 0.06),
+        ('saves', null, null, _likes * 0.08),
+        ('replies', null, null, _likes * 0.036),
+        ('reposts', null, null, _likes * 0.015),
+        ('total_interactions', null, null, _likes * 1.281),
+        ('profile_links_taps', null, null, _reach * 0.012),
+        ('follows_and_unfollows', 'follow_type', 'FOLLOWER', 3 + _reach * 0.006),
+        ('follows_and_unfollows', 'follow_type', 'NON_FOLLOWER', 1 + _d % 3)
+      ) as m (metric, dimension, breakdown, value);
+
+      _views := 2400 * _swing * _f * case when _d = any(_tt_posts) then 2.3 else 1 end;
+      insert into public.metrics (organization_id, service, organization_address, metric, period, value, unit, timestamp, created_at)
+      select _org, 'tiktok', _tt, m.metric, 'day', round(m.value), 'count', _day, _read
+      from (values
+        ('video_views', _views),
+        ('unique_video_views', _views * 0.62),
+        ('profile_views', _views * 0.03),
+        ('likes', _views * 0.085),
+        ('comments', _views * 0.0043),
+        ('shares', _views * 0.006),
+        ('engaged_audience', _views * 0.043),
+        ('daily_new_followers', 4 + _views * 0.003),
+        ('daily_lost_followers', 1 + _d % 4),
+        ('daily_total_followers', 2150 - _d * 4.2),
+        ('bio_link_clicks', _views * 0.004)
+      ) as m (metric, value);
+    end loop;
+
+    -- When TikTok's audience was on, hour by hour (UTC), the last 30 days.
+    if _d <= 30 then
+      insert into public.metrics (organization_id, service, organization_address, metric, dimension, breakdown, period, value, unit, timestamp, created_at)
+      select _org, 'tiktok', _tt, 'audience_activity', 'hour', h::text, 'day',
+        round((30 + 140 * exp(-((h - 23) ^ 2) / 10.0) + 70 * exp(-((h - 16) ^ 2) / 6.0)) * _swing),
+        'count', _day, least(now(), _day + interval '1 day 5 hours 30 minutes')
+      from generate_series(0, 23) h;
+    end if;
+  end loop;
+
+  -- Each account's totals, read daily.
+  for _d in 0..89 loop
+    _read := now() - _d * interval '1 day' - interval '2 hours';
+    insert into public.metrics (organization_id, service, organization_address, metric, period, value, unit, timestamp, created_at)
+    select _org, m.service::public.service, m.account, m.metric, 'lifetime', round(m.value), 'count', _read, _read
+    from (values
+      ('instagram', _ig, 'followers_count', 1420 - _d * 2.7 + 12 * sin(_d / 7.0)),
+      ('instagram', _ig, 'follows_count', 318 - _d / 15),
+      ('instagram', _ig, 'media_count', 142 - _d / 9),
+      ('tiktok', _tt, 'followers_count', 2150 - _d * 4.2),
+      ('tiktok', _tt, 'following_count', 88),
+      ('tiktok', _tt, 'total_likes', 48200 - _d * 190),
+      ('tiktok', _tt, 'videos_count', 64 - _d / 12)
+    ) as m (service, account, metric, value);
+  end loop;
+
+  -- Who follows each account, as last read and the day before: Instagram
+  -- counts them, TikTok gives shares of 1.
+  foreach _read in array array[now() - interval '26 hours', now() - interval '2 hours'] loop
+    _f := case when _read > now() - interval '1 day' then 1 else 0.98 end;
+
+    insert into public.metrics (organization_id, service, organization_address, metric, dimension, breakdown, period, value, unit, timestamp, created_at)
+    select _org, 'instagram', _ig, 'follower_demographics', m.dimension, m.breakdown, 'lifetime', round(m.value * _f), 'count', _read, _read
+    from (values
+      ('age', '13-17', 40), ('age', '18-24', 380), ('age', '25-34', 520), ('age', '35-44', 260),
+      ('age', '45-54', 90), ('age', '55-64', 30), ('age', '65+', 10),
+      ('gender', 'F', 610), ('gender', 'M', 690), ('gender', 'U', 30),
+      ('country', 'AR', 720), ('country', 'UY', 140), ('country', 'CL', 120), ('country', 'ES', 90),
+      ('country', 'MX', 85), ('country', 'US', 60), ('country', 'BR', 55), ('country', 'PE', 30),
+      ('country', 'CO', 25), ('country', 'PY', 20), ('country', 'BO', 12), ('country', 'IT', 8),
+      ('city', 'Buenos Aires, Autonomous City of Buenos Aires', 260), ('city', 'Córdoba, Córdoba Province', 110),
+      ('city', 'Montevideo, Montevideo Department', 90), ('city', 'Rosario, Santa Fe Province', 85),
+      ('city', 'Mendoza, Mendoza Province', 70), ('city', 'Santiago, Santiago Metropolitan Region', 60),
+      ('city', 'La Plata, Buenos Aires Province', 45), ('city', 'Madrid, Community of Madrid', 40),
+      ('city', 'Mar del Plata, Buenos Aires Province', 35), ('city', 'Mexico City, Mexico City', 30),
+      ('city', 'Lima, Lima Region', 20), ('city', 'São Paulo, São Paulo (state)', 15)
+    ) as m (dimension, breakdown, value);
+
+    insert into public.metrics (organization_id, service, organization_address, metric, dimension, breakdown, period, value, unit, timestamp, created_at)
+    select _org, 'tiktok', _tt, m.metric, m.dimension, m.breakdown, 'lifetime', m.value, 'ratio', _read, _read
+    from (values
+      ('audience_ages', 'age', '18-24', 0.41), ('audience_ages', 'age', '25-34', 0.33),
+      ('audience_ages', 'age', '35-44', 0.14), ('audience_ages', 'age', '45-54', 0.07),
+      ('audience_ages', 'age', '55+', 0.05),
+      ('audience_genders', 'gender', 'Female', 0.46), ('audience_genders', 'gender', 'Male', 0.51),
+      ('audience_genders', 'gender', 'Other', 0.03),
+      ('audience_countries', 'country', 'AR', 0.62), ('audience_countries', 'country', 'MX', 0.11),
+      ('audience_countries', 'country', 'UY', 0.07), ('audience_countries', 'country', 'CL', 0.06),
+      ('audience_countries', 'country', 'ES', 0.05), ('audience_countries', 'country', 'US', 0.04),
+      ('audience_countries', 'country', 'CO', 0.03), ('audience_countries', 'country', 'PE', 0.02)
+    ) as m (metric, dimension, breakdown, value);
+  end loop;
+end $$;
 
 -- ============================================================================
 -- SCHEDULED (for Mountain Peaks): messages written through the API to go out
