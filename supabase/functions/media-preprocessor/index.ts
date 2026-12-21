@@ -317,20 +317,25 @@ async function analyzeFile(
   } catch (error) {
     // https://ai.google.dev/gemini-api/docs/troubleshooting
     const status = (error as ApiError).status;
+    const text = String(error);
 
-    // 429 can be rate limiting (retryable) or quota exhaustion (not retryable)
-    if (status === 429) {
-      const message = String(error);
-      const isQuotaExhausted = message.includes("quota") ||
-        message.includes("RESOURCE_EXHAUSTED");
+    // The key out of funds, its quota used up (429 is otherwise rate
+    // limiting, retried below) or its prepaid credits gone (402): no retry
+    // helps. The organization's own key is theirs to top up, a warning; ours
+    // is an error.
+    const outOfFunds = status === 402 ||
+      (status === 429 &&
+        (text.includes("quota") || text.includes("RESOURCE_EXHAUSTED")));
 
-      if (isQuotaExhausted) {
-        return {
-          level: "warn",
-          message:
-            `Gemini API quota exhausted for ${model}. Skipping preprocessing.`,
-        };
-      }
+    if (outOfFunds) {
+      return {
+        level: billable ? "error" : "warn",
+        message: `Gemini API ${
+          status === 402 ? "credits depleted" : "quota exhausted"
+        } for ${model} on ${
+          billable ? "the platform key" : `organization ${org.id}'s own key`
+        }. Skipping preprocessing.`,
+      };
     }
 
     // 500, 503: transient server errors worth retrying
