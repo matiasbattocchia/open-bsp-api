@@ -41,12 +41,17 @@ export async function rescheduleHeldBack(
   const held = statuses.filter(isHeldBack);
   if (held.length === 0) return statuses;
 
+  // With their organizations: messages are indexed by organization, then
+  // external id, and a read by external id alone scans the table.
+  const organizations = [...new Set(held.map((row) => row.organization_id))];
+
   const rows = await readIn(
     held.map((row) => row.external_id!),
     (part) =>
       client
         .from("messages")
         .select("organization_id, external_id, status")
+        .in("organization_id", organizations)
         .in("external_id", part)
         .throwOnError(),
   );
