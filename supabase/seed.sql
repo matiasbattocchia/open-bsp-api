@@ -684,6 +684,46 @@ insert into public.contacts (organization_id, name, addresses, notes) values
 ;
 
 -- ============================================================================
+-- CHAT TYPES (for Mountain Peaks): besides the direct chats and posts above,
+-- one of each other type the list tells apart and filters by: a WhatsApp Web
+-- group (Villager Bank and Iron Golem in it), and an Instagram reel and story
+-- made in the Instagram app, each known by its cover (their rows written
+-- when something first named them), the reel with comments.
+-- ============================================================================
+
+insert into public.conversations (id, organization_id, organization_address, address, service, type, name, external_id) values
+  ('dbc2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '5492604237117', '120363000000000001@g.us', 'whatsapp-web', 'group', 'Mining Guild', null),
+  ('dcd3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '', 'instagram', 'publication', null, '18040000000000002'),
+  ('dde4f5a6-b7c8-4d9e-8f0a-2b3c4d5e6f7a', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '', 'instagram', 'publication', null, '18040000000000003')
+;
+
+insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+  ('dbc2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e', '5491100000001', null, 'wa.seed.guild.01',
+   '{"version": "1", "type": "text", "kind": "text", "text": "Who is bringing the TNT tonight? 💣"}',
+   '{}', now() - interval '3 hours'),
+  ('dbc2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e', '5491100000002', null, 'wa.seed.guild.02',
+   '{"version": "1", "type": "text", "kind": "text", "text": "I have **two stacks**, see you at the quarry"}',
+   '{}', now() - interval '170 minutes'),
+  ('dcd3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f', null, null, '18040000000000002',
+   '{"version": "1", "type": "file", "kind": "reel",
+     "file": {"mime_type": "image/png", "uri": "https://minecraft.wiki/images/Emerald_JE3_BE3.png"},
+     "data": {"url": "https://www.instagram.com/reel/DEmerald01/", "cover": true},
+     "text": "💎 How we mine emeralds in the Mountain Peaks.\n\nFollow for more!"}',
+   jsonb_build_object('sent', now() - interval '5 hours'), now() - interval '5 hours'),
+  ('dcd3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f', '7210000000000003', null, '17850000000000005',
+   '{"version": "1", "type": "data", "kind": "comment", "data": {}, "text": "first 💎"}',
+   '{}', now() - interval '4 hours'),
+  ('dcd3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f', '7210000000000002', null, '17850000000000006',
+   '{"version": "1", "type": "data", "kind": "comment", "data": {}, "text": "Tutorial please! 🙏"}',
+   '{}', now() - interval '150 minutes'),
+  ('dde4f5a6-b7c8-4d9e-8f0a-2b3c4d5e6f7a', null, null, '18040000000000003',
+   '{"version": "1", "type": "file", "kind": "story",
+     "file": {"mime_type": "image/png", "uri": "https://minecraft.wiki/images/Diamond_Sword_JE3_BE3.png"},
+     "data": {"cover": true}}',
+   jsonb_build_object('sent', now() - interval '7 hours'), now() - interval '7 hours')
+;
+
+-- ============================================================================
 -- SCHEDULED (for Mountain Peaks): messages written through the API to go out
 -- later, a timestamp ahead of now. They wait pending, queued for their time:
 -- an answer to Dolphin in the WhatsApp window, a reminder to Iron Golem on
