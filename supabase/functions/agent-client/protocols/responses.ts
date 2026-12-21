@@ -471,7 +471,6 @@ export class ResponsesHandler
           model,
           instructions: request.instructions,
           input,
-          temperature: agent.extra.temperature ?? undefined,
           max_output_tokens: agent.extra.max_tokens ?? undefined,
           tools: request.tools.length ? request.tools : undefined,
           tool_choice: multiMessageResponse(agent) ? "required" : undefined,

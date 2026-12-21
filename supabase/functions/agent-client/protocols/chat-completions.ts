@@ -575,7 +575,6 @@ export class ChatCompletionsHandler
       try {
         response = await openai.chat.completions.create({
           model,
-          temperature: agent.extra.temperature ?? undefined,
           max_completion_tokens: agent.extra.max_tokens ?? undefined,
           messages: request.messages,
           // TOOLS

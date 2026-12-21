@@ -501,7 +501,6 @@ export type AIAgentExtra = {
   model?: string;
   protocol?: "chat_completions" | "responses";
   max_messages?: number;
-  temperature?: number;
   max_tokens?: number;
   thinking?: "minimal" | "low" | "medium" | "high";
   /**
