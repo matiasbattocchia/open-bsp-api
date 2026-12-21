@@ -486,7 +486,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => {
           caption: {
             type: "string",
             description:
-              "The caption (up to 2200 characters); a story shows none",
+              "The caption (up to 2200 characters); a story takes none",
           },
           story: {
             type: "boolean",

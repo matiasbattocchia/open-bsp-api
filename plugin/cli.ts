@@ -90,7 +90,8 @@ Usage:
 Options:
   --since <when>       A time (2026-11-28T10:00:00Z) or an age (30m, 2h, 1d);
                        reading from it leaves the last check's place alone
-  --story              publish: an Instagram story instead of a post or reel
+  --story              publish: an Instagram story instead of a post or reel;
+                       it takes no caption
   --at <time>          publish, campaign: when (2026-12-01T15:00:00Z); now
                        when omitted
   --options <json>     publish: how the service publishes it, in its API's

@@ -663,6 +663,7 @@ export type NewPost = {
    * Instagram carousel or a TikTok photo post.
    */
   files: PostFile[];
+  /** A post's or a reel's text; a story has none: Instagram publishes none. */
   caption?: string;
   /** Instagram: a story rather than a feed post (an image) or a reel (a video). */
   story?: boolean;
@@ -735,6 +736,11 @@ export async function createPost(
   if (post.files.length === 0) throw new Error("A post needs a medium");
   if (post.files.length > 1 && post.story) {
     throw new Error("A story is one image or video, not several");
+  }
+  if (post.story && post.caption?.trim()) {
+    throw new Error(
+      "Instagram publishes no text on a story: leave the caption out",
+    );
   }
   if (
     post.files.length > 1 && account.service === "tiktok" &&
