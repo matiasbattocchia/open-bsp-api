@@ -4,10 +4,10 @@
 //    the bearer is a Supabase JWT, discovered through the RFC 9728
 //    protected-resource metadata below. A first sign-in has no organization
 //    yet: the tools say so, and set_organization creates or joins one.
-//  • Servers/chatbots: an org API key, in the `api-key` header or (legacy)
-//    as the Authorization bearer token. Besides the tools a person gets, a
-//    key keeps the WhatsApp tools keyed by phone number (tools.ts), which
-//    organizations' AI agents name in their allowed_tools.
+//  • Servers/chatbots: an org API key, in the `api-key` header or as a
+//    bearer that isn't a JWT (readCredential). Besides the tools a person
+//    gets, a key keeps the WhatsApp tools keyed by phone number (tools.ts),
+//    which organizations' AI agents name in their allowed_tools.
 //
 // The tools are the Claude Code plugin's, reshaped for a server that keeps
 // nothing between requests and can't open a dialog: Claude asks the user in
@@ -19,7 +19,11 @@ import { McpServer } from "npm:@modelcontextprotocol/sdk@1.25.3/server/mcp.js";
 import type { ToolAnnotations } from "npm:@modelcontextprotocol/sdk@1.25.3/types.js";
 import { WebStandardStreamableHTTPServerTransport } from "npm:@modelcontextprotocol/sdk@1.25.3/server/webStandardStreamableHttp.js";
 import { z } from "zod";
-import { createApiClientFromKey, createClient } from "../_shared/supabase.ts";
+import {
+  createApiClientFromKey,
+  createClient,
+  readCredential,
+} from "../_shared/supabase.ts";
 import { API_REFERENCE } from "../_shared/api_reference.ts";
 import { POST_OPTIONS_HELP } from "../_shared/inbox.ts";
 import { METRICS_HELP } from "../_shared/metrics.ts";
@@ -90,16 +94,10 @@ app.use("*", async (c, next) => {
   };
 
   try {
-    const bearer = (c.req.header("Authorization") ?? "").replace(
-      /^Bearer\s+/i,
-      "",
-    );
-    const looksLikeJwt = bearer.split(".").length === 3;
-    // API key: `api-key` header, or (legacy) a non-JWT Authorization bearer.
-    const apiKey = c.req.header("api-key") ??
-      (bearer && !looksLikeJwt ? bearer : "");
+    const credential = readCredential(c.req.raw);
 
-    if (apiKey) {
+    if (credential?.kind === "key") {
+      const apiKey = credential.key;
       const supabase = createApiClientFromKey(apiKey);
 
       const { data: key, error: apiKeyError } = await supabase
@@ -127,10 +125,10 @@ app.use("*", async (c, next) => {
         allowedContacts: phones("Allowed-Contacts"),
         allowedAccounts: phones("Allowed-Accounts"),
       });
-    } else if (looksLikeJwt) {
+    } else if (credential?.kind === "jwt") {
       // A person via OAuth (or a plain Supabase session JWT).
       const supabase = createClient(c.req.raw);
-      const { data, error } = await supabase.auth.getUser(bearer);
+      const { data, error } = await supabase.auth.getUser(credential.token);
 
       if (error || !data.user) {
         return unauthorized("Invalid token", error);
@@ -139,7 +137,7 @@ app.use("*", async (c, next) => {
       c.set("caller", {
         kind: "person",
         supabase,
-        token: bearer,
+        token: credential.token,
         userId: data.user.id,
         email: data.user.email,
       });

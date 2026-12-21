@@ -4,16 +4,10 @@ import { cors } from "jsr:@hono/hono/cors";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import * as log from "../_shared/logger.ts";
 import { inBackground } from "../_shared/background.ts";
-import { apiKeyHash } from "../_shared/crypto.ts";
 import { canConnect } from "../_shared/connections.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 import { Json } from "../_shared/db_types.ts";
-import {
-  createApiClient,
-  createClient,
-  createUnsecureClient,
-  isServiceRole,
-} from "../_shared/supabase.ts";
+import { createUnsecureClient, isServiceRole } from "../_shared/supabase.ts";
 import {
   buildAuthorizeUrl,
   deleteInstagramData,
@@ -26,6 +20,7 @@ import {
   refreshTokens,
 } from "./login.ts";
 import {
+  authenticate,
   type ManagementEnv,
   ownsAddress,
   requireRoles,
@@ -78,57 +73,7 @@ app.use("*", async (c, next) => {
     return;
   }
 
-  const token = c.req.header("Authorization")?.replace("Bearer ", "");
-
-  if (!token) {
-    throw new HTTPException(401, { message: "Missing authorization token" });
-  }
-
-  c.set("token", token);
-
-  // if token looks like JWT, try user
-  if (token.startsWith("eyJ")) {
-    const client = createClient(c.req.raw);
-
-    const { data: { user }, error: userError } = await client.auth.getUser();
-
-    if (userError || !user) {
-      log.error("Invalid JWT", userError);
-
-      throw new HTTPException(401, {
-        message: "Invalid JWT",
-        cause: userError,
-      });
-    }
-
-    c.set("user", user);
-    c.set("supabase", client);
-
-    await next();
-    return;
-  }
-
-  const client = createApiClient(c.req.raw);
-
-  const { data: apiKey, error: apiKeyError } = await client
-    .from("api_keys")
-    .select()
-    .eq("key_hash", await apiKeyHash(token))
-    .maybeSingle();
-
-  if (apiKeyError || !apiKey) {
-    log.error("Invalid API key", apiKeyError);
-
-    throw new HTTPException(401, {
-      message: "Invalid API key",
-      cause: apiKeyError,
-    });
-  }
-
-  c.set("apiKey", apiKey);
-  c.set("supabase", client);
-
-  await next();
+  await authenticate(c, next);
 });
 
 // Authorize URL helper — centralizes client_id + scopes for the frontend.

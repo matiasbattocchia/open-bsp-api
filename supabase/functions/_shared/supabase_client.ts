@@ -37,44 +37,33 @@ export function createClient(req: Request) {
   );
 }
 
-export function createApiClient(req: Request) {
-  if (!Deno.env.get("SUPABASE_URL")) {
-    throw new Error("Undefined SUPABASE_URL env var.");
-  }
+/**
+ * Who a request to a function says it is: an OpenBSP API key, sent in the
+ * `api-key` header as the REST API takes it, or a person's Supabase JWT, as
+ * the Authorization bearer. A bearer that isn't JWT-shaped (three
+ * dot-separated parts) is a key too. `api-key` wins when both are sent, so a
+ * key's request may carry any token as the bearer.
+ */
+export type Credential =
+  | { kind: "key"; key: string }
+  | { kind: "jwt"; token: string };
 
-  if (!Deno.env.get("SUPABASE_ANON_KEY")) {
-    throw new Error("Undefined SUPABASE_ANON_KEY env var.");
-  }
+export function readCredential(req: Request): Credential | undefined {
+  const key = req.headers.get("api-key")?.trim();
+  if (key) return { kind: "key", key };
 
-  const authHeader = req.headers.get("Authorization");
+  const bearer = (req.headers.get("Authorization") ?? "")
+    .replace(/^Bearer\s+/i, "").trim();
+  if (!bearer) return undefined;
 
-  if (!authHeader) {
-    throw new Error("Missing Authorization header");
-  }
-
-  const token = authHeader.split(" ")[1];
-
-  if (!token) {
-    throw new Error("Invalid Authorization header format");
-  }
-
-  return createClientBase<Database>(
-    Deno.env.get("SUPABASE_URL")!,
-    Deno.env.get("SUPABASE_ANON_KEY")!,
-    {
-      auth: { persistSession: false },
-      global: {
-        headers: {
-          "api-key": token,
-        },
-      },
-    },
-  );
+  return bearer.split(".").length === 3
+    ? { kind: "jwt", token: bearer }
+    : { kind: "key", key: bearer };
 }
 
-// API-key-scoped client from a raw key (no request needed): forwards the org
-// API key in the `api-key` header so RLS resolves the org via the api-key
-// path. auth.uid() stays null; the key's role bounds access.
+// API-key-scoped client: forwards the org API key in the `api-key` header so
+// RLS resolves the org via the api-key path. auth.uid() stays null; the key's
+// role bounds access.
 export function createApiClientFromKey(apiKey: string) {
   if (!Deno.env.get("SUPABASE_URL")) {
     throw new Error("Undefined SUPABASE_URL env var.");

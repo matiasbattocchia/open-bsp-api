@@ -1,8 +1,8 @@
 # Authentication
 
-OpenBSP uses API keys stored in the `api_keys` table. Authentication works
-differently depending on whether you're calling the **REST API** (PostgREST) or
-an **Edge Function**.
+OpenBSP uses API keys stored in the `api_keys` table. Send the key in the
+`api-key` header wherever you call: the **REST API** (PostgREST) and the **Edge
+Functions** both read it there. What else a request needs differs between them.
 
 ## Headers Overview
 
@@ -10,7 +10,7 @@ an **Edge Function**.
 | --------------- | ------------------------------------ | -------------------------------------------------------------- |
 | `apikey`        | Supabase anon key or publishable key | Kong gateway → PostgREST (sets Postgres role)                  |
 | `Authorization` | `Bearer <token>`                     | PostgREST (validates as JWT) or Edge Function (passes through) |
-| `api-key`       | OpenBSP API key                      | RLS via `get_authorized_orgs()`                                |
+| `api-key`       | OpenBSP API key                      | RLS via `get_authorized_orgs()`, and the Edge Functions        |
 
 ## REST API
 
@@ -43,42 +43,42 @@ it falls through to step 2.
 
 ## Edge Functions
 
-Kong passes the `Authorization` header directly to the Deno function **without
-JWT validation**. The function's own middleware handles auth.
+Kong passes the request to the Deno function **without JWT validation**. The
+function's own middleware handles auth.
 
 ```bash
 curl '<SUPABASE_URL>/functions/v1/<function-name>' \
   -X POST \
-  -H "Authorization: Bearer <OPENBSP_API_KEY>" \
+  -H "api-key: <OPENBSP_API_KEY>" \
   -H "Content-Type: application/json" \
   -d '{}'
 ```
 
-No `apikey` header needed. The middleware in each function (e.g.
-[`mcp/index.ts`](supabase/functions/mcp/index.ts)):
+No `apikey` header needed. Every function that takes an API key
+(`whatsapp-management`, `instagram-management`, `tiktok-management`, `billing`
+and `mcp`) tells who is calling the same way, with `readCredential()` in
+[`supabase_client.ts`](supabase/functions/_shared/supabase_client.ts):
 
-1. Extracts the Bearer token from `Authorization`
-2. Looks it up in `api_keys`
-3. Creates a Supabase client via `createApiClient()` which internally uses
-   `SUPABASE_ANON_KEY` for PostgREST and sets the OpenBSP token as the `api-key`
-   custom header for RLS
+| Credential                    | Path                                                             |
+| ----------------------------- | ---------------------------------------------------------------- |
+| `api-key: <OPENBSP_API_KEY>`  | API-key path; it wins when `Authorization` is sent too           |
+| `Authorization: Bearer <key>` | API-key path too, when the token isn't JWT-shaped (three parts)  |
+| `Authorization: Bearer <jwt>` | A person: their Supabase session JWT, checked with Supabase Auth |
+
+On the API-key path the function looks the key up in `api_keys` and works with a
+client from `createApiClientFromKey()`, which sends `SUPABASE_ANON_KEY` to
+PostgREST and the key in `api-key`, so RLS resolves the org. `slack-management`
+and `whatsapp-web-management` take a person's JWT only.
 
 ### The `mcp` function
 
-The MCP server accepts three credential forms:
-
-| Credential                    | Path                                                                     |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `api-key: <OPENBSP_API_KEY>`  | API-key path (preferred header for servers/bots)                         |
-| `Authorization: Bearer <key>` | API-key path (legacy; token is not JWT-shaped)                           |
-| `Authorization: Bearer <jwt>` | OAuth path — Supabase session JWT; the person's chosen org, via `agents` |
-
-Humans get the JWT via MCP OAuth: a 401 response carries a `WWW-Authenticate`
-challenge pointing at `/mcp/.well-known/oauth-protected-resource`, which names
-Supabase Auth's native OAuth 2.1 server (dynamic client registration on) as the
-authorization server. Consent UI: `/oauth/consent` in open-bsp-ui, which sends a
-signed-out person to sign in first (a first sign-in creates the account) and
-back to the client at once when they approved it before.
+The MCP server takes the credentials above. Humans get the JWT via MCP OAuth: a
+401 response carries a `WWW-Authenticate` challenge pointing at
+`/mcp/.well-known/oauth-protected-resource`, which names Supabase Auth's native
+OAuth 2.1 server (dynamic client registration on) as the authorization server.
+Consent UI: `/oauth/consent` in open-bsp-ui, which sends a signed-out person to
+sign in first (a first sign-in creates the account) and back to the client at
+once when they approved it before.
 
 A person works in the organization they chose last (`set_organization`), else
 their oldest: the choice, and where their inbox left off, are kept on their
@@ -118,15 +118,15 @@ The JS client sends the second argument as both `apikey` and
 ```
 REST API                              Edge Function
 ────────                              ─────────────
-  apikey ──► Kong ──► PostgREST         Authorization ──► Kong ──► Deno function
-                        │                                            │
-                    (validates JWT      (no JWT validation,          │
-                     if Authorization    passes through)             │
-                     is present)                                     ▼
-                        │                                     middleware extracts
-                        ▼                                     Bearer token, looks
-                    sets Postgres role                        up in api_keys
-                        │
+  apikey ──► Kong ──► PostgREST         api-key ──► Kong ──► Deno function
+                        │                                      │
+                    (validates JWT      (no JWT validation,    │
+                     if Authorization    passes through)       │
+                     is present)                               ▼
+                        │                               middleware reads
+                        ▼                               api-key (or a non-JWT
+                    sets Postgres role                  bearer), looks it up
+                        │                               in api_keys
                         ▼
                     RLS policies call
                     get_authorized_orgs()

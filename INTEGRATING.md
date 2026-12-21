@@ -26,7 +26,7 @@ API key. Everything else is REST.
 
 - **Base URL:** `https://nheelwshzbgenpavwhcy.supabase.co`
 - **Dashboard:** `https://web.openbsp.dev`
-- Every REST call sends **two** headers:
+- Every call, to the REST API or an edge function, sends **two** headers:
 
   ```
   apikey: <PUBLISHABLE_KEY>     # public Supabase publishable key (it's in the web bundle)

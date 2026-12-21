@@ -5,7 +5,11 @@
 import type { Context } from "@hono/hono";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import type { User } from "@supabase/supabase-js";
-import { createApiClient, createClient } from "./supabase.ts";
+import {
+  createApiClientFromKey,
+  createClient,
+  readCredential,
+} from "./supabase.ts";
 import type { ApiKeyRow } from "./types/database_types.ts";
 import type { Database } from "./db_types.ts";
 import * as log from "./logger.ts";
@@ -24,8 +28,6 @@ export type ManagementEnv = {
     supabase: ReturnType<typeof createClient>;
     user?: User;
     apiKey?: ApiKeyRow;
-    /** The raw bearer token, where a function keeps it around. */
-    token?: string;
   };
 };
 
@@ -35,21 +37,24 @@ type Middleware = (
 ) => Promise<void>;
 
 /**
- * Who is calling: a signed-in user (a JWT) or an API key, set on the context
- * with a client acting as them, for the role gates below.
+ * Who is calling: a signed-in user (a JWT) or an API key (readCredential),
+ * set on the context with a client acting as them, for the role gates below.
  */
 export const authenticate: Middleware = async (c, next) => {
-  const token = c.req.header("Authorization")?.replace("Bearer ", "");
+  const credential = readCredential(c.req.raw);
 
-  if (!token) {
-    throw new HTTPException(401, { message: "Missing authorization token" });
+  if (!credential) {
+    throw new HTTPException(401, {
+      message:
+        "Missing credentials: an API key in the api-key header, or a user's token as the Authorization bearer",
+    });
   }
 
-  c.set("token", token);
-
-  if (token.startsWith("eyJ")) {
+  if (credential.kind === "jwt") {
     const client = createClient(c.req.raw);
-    const { data: { user }, error } = await client.auth.getUser();
+    const { data: { user }, error } = await client.auth.getUser(
+      credential.token,
+    );
 
     if (error || !user) {
       log.error("Invalid JWT", error);
@@ -62,11 +67,11 @@ export const authenticate: Middleware = async (c, next) => {
     return;
   }
 
-  const client = createApiClient(c.req.raw);
+  const client = createApiClientFromKey(credential.key);
   const { data: apiKey, error } = await client
     .from("api_keys")
     .select()
-    .eq("key_hash", await apiKeyHash(token))
+    .eq("key_hash", await apiKeyHash(credential.key))
     .maybeSingle();
 
   if (error || !apiKey) {

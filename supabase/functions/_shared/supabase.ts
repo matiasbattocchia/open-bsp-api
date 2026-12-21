@@ -1,11 +1,12 @@
 // Barrel: re-exports for `_shared` consumers that import from `supabase.ts`
 
 export {
-  createApiClient,
   createApiClientFromKey,
   createClient,
   createUnsecureClient,
+  type Credential,
   isServiceRole,
+  readCredential,
 } from "./supabase_client.ts";
 export type {
   AgentRow,
