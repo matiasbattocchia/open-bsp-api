@@ -368,18 +368,18 @@ membership. An API key keeps no place: pass `since`, which each result gives.
 Each tool says whether it only reads (MCP annotations), so a client can let
 reads through and ask before each reply or change. Times are in UTC.
 
-API keys also get the WhatsApp tools keyed by phone number, which AI agents
-configured in the app use:
+API keys also get the WhatsApp tools keyed by phone number. They are deprecated
+and will be removed: use the tools above, which take every service.
 
-| Tool                 | Description                                                   |
-| -------------------- | ------------------------------------------------------------- |
-| `list_accounts`      | List connected WhatsApp accounts                              |
-| `list_conversations` | Get recent active conversations                               |
-| `fetch_conversation` | Fetch messages and service window status for a contact        |
-| `search_contacts`    | Find contacts by name or phone number                         |
-| `send_message`       | Send a text or template message (enforces 24h service window) |
-| `list_templates`     | List available WhatsApp templates                             |
-| `fetch_template`     | Fetch details of a specific template                          |
+| Deprecated           | Use instead                                                 |
+| -------------------- | ----------------------------------------------------------- |
+| `list_accounts`      | `status`                                                    |
+| `list_conversations` | `inbox`                                                     |
+| `fetch_conversation` | `inbox` with the `conversation_id`                          |
+| `search_contacts`    | `query` on `contacts`                                       |
+| `send_message`       | `reply`; a template, `change` with `POST /rest/v1/messages` |
+| `list_templates`     | `query` on `whatsapp_templates`                             |
+| `fetch_template`     | `query` on `whatsapp_templates`                             |
 
 A key narrowed by `Allowed-Contacts` or `Allowed-Accounts` sees only those in
 `inbox` and `reply`, and gets no `publish`, `metrics`, `query`, `change` or

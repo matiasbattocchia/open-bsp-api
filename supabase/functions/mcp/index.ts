@@ -7,7 +7,7 @@
 //  • Servers/chatbots: an org API key, in the `api-key` header or as a
 //    bearer that isn't a JWT (readCredential). Besides the tools a person
 //    gets, a key keeps the WhatsApp tools keyed by phone number (tools.ts),
-//    which organizations' AI agents name in their allowed_tools.
+//    deprecated: every call of one is logged.
 //
 // The tools are the Claude Code plugin's, reshaped for a server that keeps
 // nothing between requests and can't open a dialog: Claude asks the user in
@@ -468,15 +468,26 @@ function createMcpServer(caller: Caller) {
   return server;
 }
 
-/** The WhatsApp tools keyed by phone number, for API keys. */
+/**
+ * The WhatsApp tools keyed by phone number, for API keys: deprecated for the
+ * tools above, which take every service. Each call is logged with its key, so
+ * who still uses them is known before they go.
+ */
 function registerPhoneTools(server: McpServer, key: Key) {
   const { supabase, orgId, allowedContacts, allowedAccounts } = key;
+  const called = (tool: string) =>
+    log.warn("Deprecated MCP tool called", {
+      tool,
+      organization_id: orgId,
+      key: key.name,
+    });
 
   server.registerTool(
     "list_conversations",
     {
       ...shown("List conversations", READS),
-      description: "Get recent active conversations for a specific account.",
+      description:
+        "Deprecated: use `inbox`. Get recent active conversations for a specific account.",
       inputSchema: {
         limit: z.number().optional().describe(
           "Max conversations (default: 10)",
@@ -487,6 +498,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
       },
     },
     async ({ limit, account_phone }) => {
+      called("list_conversations");
       const result = await tools.listConversations({
         supabase,
         orgId,
@@ -505,7 +517,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
     {
       ...shown("Fetch a conversation", READS),
       description:
-        "Fetch messages and status for a specific contact conversation.",
+        "Deprecated: use `inbox` with the conversation_id. Fetch messages and status for a specific contact conversation.",
       inputSchema: {
         contact_phone: z.string().describe("Contact's phone number"),
         account_phone: z.string().optional().describe(
@@ -515,6 +527,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
       },
     },
     async ({ contact_phone, account_phone, limit }) => {
+      called("fetch_conversation");
       const result = await tools.fetchConversation({
         supabase,
         orgId,
@@ -534,7 +547,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
     {
       ...shown("Search contacts", READS),
       description:
-        "Find contacts by name or phone number: the organization's contacts first, by the names members gave them, then the WhatsApp address book. Returns all contacts if no filters provided.",
+        "Deprecated: use `query` on contacts. Find contacts by name or phone number: the organization's contacts first, by the names members gave them, then the WhatsApp address book. Returns all contacts if no filters provided.",
       inputSchema: {
         name: z.string().optional().describe(
           "Name to search (case-insensitive, partial match)",
@@ -546,6 +559,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
       },
     },
     async ({ name, number, limit }) => {
+      called("search_contacts");
       const result = await tools.searchContacts({
         supabase,
         orgId,
@@ -563,10 +577,12 @@ function registerPhoneTools(server: McpServer, key: Key) {
     "list_accounts",
     {
       ...shown("List accounts", READS),
-      description: "List connected WhatsApp accounts.",
+      description:
+        "Deprecated: use `status`. List connected WhatsApp accounts.",
       inputSchema: {},
     },
     async () => {
+      called("list_accounts");
       const result = await tools.listAccounts({
         supabase,
         orgId,
@@ -581,7 +597,8 @@ function registerPhoneTools(server: McpServer, key: Key) {
     "list_templates",
     {
       ...shown("List templates", READS),
-      description: "List available WhatsApp templates.",
+      description:
+        "Deprecated: use `query` on whatsapp_templates. List available WhatsApp templates.",
       inputSchema: {
         account_phone: z.string().optional().describe(
           "Account phone (required if >1 account)",
@@ -589,6 +606,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
       },
     },
     async ({ account_phone }) => {
+      called("list_templates");
       const result = await tools.listTemplates({
         supabase,
         orgId,
@@ -604,7 +622,8 @@ function registerPhoneTools(server: McpServer, key: Key) {
     "fetch_template",
     {
       ...shown("Fetch a template", READS),
-      description: "Fetch details of a specific template.",
+      description:
+        "Deprecated: use `query` on whatsapp_templates. Fetch details of a specific template.",
       inputSchema: {
         template_id: z.string().describe("Template ID"),
         account_phone: z.string().optional().describe(
@@ -613,6 +632,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
       },
     },
     async ({ template_id, account_phone }) => {
+      called("fetch_template");
       const result = await tools.fetchTemplate({
         supabase,
         orgId,
@@ -630,7 +650,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
     {
       ...shown("Send a message", SENDS),
       description:
-        "Send a text or template message. Enforces 24h service window for text messages. A text message holds at most 4096 characters: send longer text as several messages.",
+        "Deprecated: use `reply`, or `change` for a template (POST /rest/v1/messages). Send a text or template message. Enforces 24h service window for text messages. A text message holds at most 4096 characters: send longer text as several messages.",
       inputSchema: {
         contact_phone: z.string().describe("Contact's phone number"),
         content: z.any().describe("Message content (text or template object)"),
@@ -640,6 +660,7 @@ function registerPhoneTools(server: McpServer, key: Key) {
       },
     },
     async ({ contact_phone, content, account_phone }) => {
+      called("send_message");
       const result = await tools.sendMessage({
         supabase,
         orgId,
