@@ -358,11 +358,13 @@ insert into public.messages (id, conversation_id, organization_id, organization_
 -- the database fills it in from the account's copy.
 -- ============================================================================
 
--- The peers: Instagram users by their scoped ids, WhatsApp Web chats by their
--- numbers (Fox, Ocelot and Bee, on WhatsApp, are above).
+-- The peers: Instagram users by their scoped ids (one known by a username
+-- alone, as most commenters are), WhatsApp Web chats by their numbers (Fox,
+-- Ocelot and Bee, on WhatsApp, are above).
 insert into public.contacts_addresses (organization_id, organization_address, service, address, extra) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', 'instagram', '7210000000000001', '{"name": "Steve", "username": "steve.builds"}'),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', 'instagram', '7210000000000002', '{"name": "Alex", "username": "alex.mines"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', 'instagram', '7210000000000003', '{"username": "creeper.fan"}'),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '5492604237117', 'whatsapp-web', '5491100000001', '{"name": "Villager Bank"}'),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '5492604237117', 'whatsapp-web', '5491100000002', '{"name": "Iron Golem"}')
 ;
@@ -526,7 +528,8 @@ begin
      _read, now() - interval '458 minutes')
   ;
 
-  -- Instagram: a post and the comments under it, one answered in public.
+  -- Instagram: a post and the comments under it, one answered in public, one
+  -- from a commenter known by their username alone.
   insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
     ('d2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b', null, null, '18040000000000001',
      '{"version": "1", "type": "data", "kind": "post",
@@ -542,7 +545,10 @@ begin
      _sent, now() - interval '43 hours'),
     ('d2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b', '7210000000000002', null, '17850000000000003',
      '{"version": "1", "type": "data", "kind": "comment", "data": {}, "text": "Do you ship to the Nether? 🔥"}',
-     '{}', now() - interval '26 hours')
+     '{}', now() - interval '26 hours'),
+    ('d2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b', '7210000000000003', null, '17850000000000004',
+     '{"version": "1", "type": "data", "kind": "comment", "data": {}, "text": "PICK 💎"}',
+     '{}', now() - interval '25 hours')
   ;
 
   -- Instagram (Steve): the account's own reel shared back (linked to its post,
