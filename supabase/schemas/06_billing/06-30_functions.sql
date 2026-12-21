@@ -759,6 +759,145 @@ begin
 end;
 $$;
 
+-- The discount lines an invoice gets (06-16): under each plan line, the
+-- organization's discount on that plan whose dates hold the line's first
+-- day. A percentage is a share of the line (`quantity` the share,
+-- `unit_price` the line); a fixed amount is all of it (`quantity` 1), never
+-- more than the line.
+create function billing.invoice_discounts(_invoice_id uuid)
+returns table (
+  discount_id uuid,
+  plan_id text,
+  quantity numeric,
+  unit_price numeric,
+  amount numeric,
+  period_start date,
+  period_end date,
+  description text
+)
+language sql
+stable
+security definer
+set search_path to ''
+as $$
+  select
+    d.id,
+    t.plan_id,
+    coalesce(round(d.percent / 100, 4), 1),
+    case when d.percent is null then -least(d.amount, t.amount) else -t.amount end,
+    -least(t.amount, coalesce(round(t.amount * d.percent / 100, 2), d.amount)),
+    t.period_start,
+    t.period_end,
+    d.description
+  from billing.invoices_items t
+  join billing.invoices i on i.id = t.invoice_id
+  join billing.discounts d
+    on d.organization_id = i.organization_id
+    and d.plan_id = t.plan_id
+    and t.period_start >= d.starts_on
+    and t.period_start < d.ends_on
+  where t.invoice_id = _invoice_id
+    and t.type = 'plan'
+    and t.amount > 0;
+$$;
+
+-- Writes an invoice's discount lines anew (billing.invoice_discounts), and
+-- its subtotal with them. For an invoice that is still the system's, a draft.
+create function billing.apply_discounts(_invoice_id uuid) returns void
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  delete from billing.invoices_items
+  where invoice_id = _invoice_id
+    and type = 'discount';
+
+  insert into billing.invoices_items (
+    invoice_id,
+    type,
+    plan_id,
+    discount_id,
+    description,
+    quantity,
+    unit_price,
+    amount,
+    period_start,
+    period_end
+  )
+  select
+    _invoice_id,
+    'discount',
+    d.plan_id,
+    d.discount_id,
+    d.description,
+    d.quantity,
+    d.unit_price,
+    d.amount,
+    d.period_start,
+    d.period_end
+  from billing.invoice_discounts(_invoice_id) d;
+
+  update billing.invoices
+  set subtotal = (
+    select coalesce(sum(t.amount), 0)
+    from billing.invoices_items t
+    where t.invoice_id = _invoice_id
+  )
+  where id = _invoice_id;
+end;
+$$;
+
+-- After a discount is given, changed or taken away, its organization's
+-- invoices still unpaid follow it: a draft gets its discount lines written
+-- anew; an issued one whose discount lines would change is reissued
+-- (billing.reissue_invoice), voided for one with the next number. A paid
+-- invoice, or one with a payment that succeeded, stays as it was.
+create function billing.refresh_discounts() returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _invoice record;
+begin
+  for _invoice in
+    select i.id, i.status
+    from billing.invoices i
+    where i.organization_id in (new.organization_id, old.organization_id)
+      and i.status in ('draft', 'issued')
+    order by i.created_at
+  loop
+    if _invoice.status = 'draft' then
+      perform billing.apply_discounts(_invoice.id);
+    elsif not exists (
+      select 1
+      from billing.payments p
+      where p.invoice_id = _invoice.id
+        and p.status = 'succeeded'
+    ) and (
+      select coalesce(jsonb_agg(
+        jsonb_build_array(t.discount_id, t.amount)
+        order by t.discount_id, t.amount
+      ), '[]')
+      from billing.invoices_items t
+      where t.invoice_id = _invoice.id
+        and t.type = 'discount'
+    ) is distinct from (
+      select coalesce(jsonb_agg(
+        jsonb_build_array(d.discount_id, d.amount)
+        order by d.discount_id, d.amount
+      ), '[]')
+      from billing.invoice_discounts(_invoice.id) d
+    ) then
+      perform billing.reissue_invoice(_invoice.id);
+    end if;
+  end loop;
+
+  return null;
+end;
+$$;
+
 -- Drafts the invoice of the billing cycle that ends on `_cycle_end` (a UTC
 -- day, the first of the next cycle). It charges the plan the next cycle
 -- starts on, at its price, in advance; and, for each product the cycle's
@@ -768,6 +907,7 @@ $$;
 -- included amount, averaged over the cycle's days. Plans changed during the
 -- cycle blend: each day includes what the plan in force at its end
 -- includes, and units past it are priced at the plan of the cycle's last day.
+-- A discount on the plan gets its line under it (billing.apply_discounts).
 --
 -- Returns the draft, or null when there is nothing to charge, the cycle's
 -- invoice is already written (a voided one is drafted anew), or
@@ -966,6 +1106,8 @@ begin
     (l ->> 'period_end')::date
   from jsonb_array_elements(_lines) l;
 
+  perform billing.apply_discounts(_invoice_id);
+
   return _invoice_id;
 end;
 $$;
@@ -999,7 +1141,8 @@ $$;
 
 -- Drafts the invoice of a plan change that charges (06-15): one plan line,
 -- the change's amount, for what is left of the cycle from the day of the
--- change (all of it, from a free plan, which starts the cycle). Returns the
+-- change (all of it, from a free plan, which starts the cycle), and a
+-- discount on the plan under it. Returns the
 -- draft, or null when the change charges nothing or has its invoice already.
 create function billing.draft_change_invoice(_change_id uuid) returns uuid
 language plpgsql
@@ -1072,6 +1215,8 @@ begin
     _end
   );
 
+  perform billing.apply_discounts(_invoice_id);
+
   return _invoice_id;
 end;
 $$;
@@ -1119,8 +1264,10 @@ $$;
 -- Reissues an unpaid invoice to its organization's billing account as it is
 -- now, for a payer whose details changed after it was issued: the invoice is
 -- voided, keeps its number and points to its replacement, which has the same
--- lines and the next number. Its owners call it, and so does the system; an
--- invoice with a payment that succeeded is past reissuing.
+-- lines, its discount lines as the discounts are now (billing.apply_discounts),
+-- and the next number. Its owners call it, and so does the system
+-- (billing.refresh_discounts); an invoice with a payment that succeeded is
+-- past reissuing.
 create function billing.reissue_invoice(_invoice_id uuid) returns uuid
 language plpgsql
 security definer
@@ -1208,7 +1355,10 @@ begin
     t.period_start,
     t.period_end
   from billing.invoices_items t
-  where t.invoice_id = _old.id;
+  where t.invoice_id = _old.id
+    and t.type <> 'discount';
+
+  perform billing.apply_discounts(_new_id);
 
   update billing.invoices
   set status = 'issued'

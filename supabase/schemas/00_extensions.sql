@@ -2,6 +2,10 @@ create extension pg_cron with schema pg_catalog;
 
 create extension moddatetime with schema public;
 
+-- Equality in gist indexes, for exclusion constraints that pair it with a
+-- range (billing.discounts).
+create extension btree_gist with schema extensions;
+
 /* These extensions are present in new Supabase projects.
 create extension pg_net with schema extensions;
 create extension pg_graphql with schema graphql;

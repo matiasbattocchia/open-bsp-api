@@ -126,6 +126,18 @@ using (
   ))
 );
 
+alter table billing.discounts enable row level security;
+
+create policy "members can read their org discounts"
+on billing.discounts
+for select
+to authenticated, anon
+using (
+  organization_id = any (array(
+    select private.get_authorized_orgs('member')
+  ))
+);
+
 alter table billing.invoices enable row level security;
 
 create policy "members can read their org invoices"

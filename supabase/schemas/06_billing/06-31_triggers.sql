@@ -127,3 +127,10 @@ on billing.payments
 for each row
 when (new.status = 'succeeded')
 execute function billing.settle_invoice();
+
+-- The invoices still unpaid follow their organization's discounts.
+create trigger refresh_billing_discounts
+after insert or update or delete
+on billing.discounts
+for each row
+execute function billing.refresh_discounts();

@@ -124,6 +124,54 @@ export type Database = {
         }
         Relationships: []
       }
+      discounts: {
+        Row: {
+          amount: number | null
+          created_at: string
+          description: string | null
+          ends_on: string
+          id: string
+          organization_id: string
+          percent: number | null
+          plan_id: string
+          starts_on: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount?: number | null
+          created_at?: string
+          description?: string | null
+          ends_on: string
+          id?: string
+          organization_id: string
+          percent?: number | null
+          plan_id: string
+          starts_on: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number | null
+          created_at?: string
+          description?: string | null
+          ends_on?: string
+          id?: string
+          organization_id?: string
+          percent?: number | null
+          plan_id?: string
+          starts_on?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "discounts_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       invoices: {
         Row: {
           bill_to_country: string | null
@@ -201,6 +249,8 @@ export type Database = {
         Row: {
           amount: number
           created_at: string
+          description: string | null
+          discount_id: string | null
           id: string
           invoice_id: string
           ledger_id: string | null
@@ -217,6 +267,8 @@ export type Database = {
         Insert: {
           amount: number
           created_at?: string
+          description?: string | null
+          discount_id?: string | null
           id?: string
           invoice_id: string
           ledger_id?: string | null
@@ -232,6 +284,8 @@ export type Database = {
         Update: {
           amount?: number
           created_at?: string
+          description?: string | null
+          discount_id?: string | null
           id?: string
           invoice_id?: string
           ledger_id?: string | null
@@ -245,6 +299,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "invoices_items_discount_id_fkey"
+            columns: ["discount_id"]
+            isOneToOne: false
+            referencedRelation: "discounts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "invoices_items_invoice_id_fkey"
             columns: ["invoice_id"]
@@ -706,6 +767,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_discounts: { Args: { _invoice_id: string }; Returns: undefined }
       apply_subscription_changes: {
         Args: { _organization_id?: string }
         Returns: number
@@ -744,6 +806,19 @@ export type Database = {
         Returns: number
       }
       ensure_account: { Args: { _organization_id: string }; Returns: undefined }
+      invoice_discounts: {
+        Args: { _invoice_id: string }
+        Returns: {
+          amount: number
+          description: string
+          discount_id: string
+          period_end: string
+          period_start: string
+          plan_id: string
+          quantity: number
+          unit_price: number
+        }[]
+      }
       plan_at: {
         Args: { _at: string; _organization_id: string }
         Returns: string

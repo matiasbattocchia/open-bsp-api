@@ -964,7 +964,8 @@ do update set quantity = billing.usage.quantity + excluded.quantity;
 -- billing.draft_cycle_invoice write them, issued and partly paid. The last
 -- one, for the cycle that just ended, only charges what it used past starter
 -- and is unpaid, to reissue. Each invoice keeps who it was issued to: the
--- first went out before the account had its company name and tax ID.
+-- first went out before the account had its company name and tax ID. The
+-- second cycle had a 20% launch discount on the plan.
 insert into billing.accounts (organization_id, name, email, tax_id, country, created_at) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'Mountain Peaks S.A.', 'billing@mountainpeaks.test', '30-71234567-8', 'AR',
    date_trunc('month', current_date) - interval '2 months' + interval '10 hours');
@@ -982,6 +983,12 @@ select * from (values
    (select m from m)::timestamp at time zone 'UTC', 0, (select m from m)::timestamp at time zone 'UTC' + interval '5 minutes')
 ) as v;
 
+-- Before the invoices: giving a discount reissues the unpaid ones it covers.
+insert into billing.discounts (id, organization_id, plan_id, percent, starts_on, ends_on, description)
+select 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', '3a182d8d-d6d8-44bd-b021-029915476b8c', 'starter', 20,
+  (date_trunc('month', current_date) - interval '1 month')::date, date_trunc('month', current_date)::date,
+  'Bonificación de lanzamiento';
+
 with m as (select date_trunc('month', current_date)::date as m)
 insert into billing.invoices (id, organization_id, number, subscription_change_id, period_start, period_end, status, currency, subtotal, issued_at, bill_to_name, bill_to_tax_id, bill_to_country)
 select v.id, '3a182d8d-d6d8-44bd-b021-029915476b8c', v.number, v.change_id,
@@ -990,7 +997,7 @@ select v.id, '3a182d8d-d6d8-44bd-b021-029915476b8c', v.number, v.change_id,
   v.bill_to_name, v.bill_to_tax_id, 'AR'
 from m, (values
   ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 1, 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80'::uuid, 2, 1, 'paid', 5.00, interval '10 hours 30 minutes', 'Mountain Peaks', null),
-  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2, null, 2, 1, 'paid', 8.12, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8'),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2, null, 2, 1, 'paid', 7.12, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8'),
   ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 3, null, 1, 0, 'issued', 1.45, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8')
 ) as v (id, number, change_id, start_months, end_months, status, subtotal, issued_after, bill_to_name, bill_to_tax_id);
 
@@ -1006,6 +1013,13 @@ from m, (values
   ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'overage', 'starter', 'storage', 0.5, 0.10, 0.05, 1, 0)
 ) as v (invoice_id, type, plan_id, product_id, quantity, unit_price, amount, start_months, end_months);
 
+with m as (select date_trunc('month', current_date)::date as m)
+insert into billing.invoices_items (invoice_id, type, plan_id, discount_id, description, quantity, unit_price, amount, period_start, period_end)
+select 'a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3', 'discount', 'starter', 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b',
+  'Bonificación de lanzamiento', 0.2, -5, -1.00,
+  (m - interval '1 month')::date, m
+from m;
+
 -- The second invoice was paid in two transfers.
 with m as (select date_trunc('month', current_date)::date as m)
 insert into billing.payments (invoice_id, organization_id, amount, method, status, external_id, created_at)
@@ -1013,7 +1027,7 @@ select v.invoice_id, '3a182d8d-d6d8-44bd-b021-029915476b8c', v.amount, 'bank_tra
 from m, (values
   ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 5.00, 'TRX-1042', interval '-2 months 2 days'),
   ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 5.00, 'TRX-1107', interval '-1 month 3 days'),
-  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 3.12, 'TRX-1131', interval '-1 month 10 days')
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2.12, 'TRX-1131', interval '-1 month 10 days')
 ) as v (invoice_id, amount, external_id, paid_at);
 
 -- Ledger entries (AI consumption detail for Mountain Peaks)

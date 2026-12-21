@@ -5,6 +5,10 @@ create table billing.invoices_items (
   plan_id text,
   product_id text,
   ledger_id uuid,
+  -- A discount line's discount (06-16), and its label, copied when the line
+  -- is written: the invoice keeps saying it whatever happens to the discount.
+  discount_id uuid,
+  description text,
   quantity numeric not null,
   unit_price numeric not null,
   amount numeric not null,
@@ -43,7 +47,7 @@ references billing.products(id);
 
 alter table only billing.invoices_items
 add constraint invoices_items_type_check
-check (type in ('plan', 'credit', 'overage'));
+check (type in ('plan', 'discount', 'credit', 'overage'));
 
 create index invoices_items_invoice_id_idx
 on billing.invoices_items
