@@ -138,6 +138,19 @@ create index messages_org_conv_timestamp_idx
 on public.messages
 using btree (organization_id, conversation_id, timestamp desc);
 
+-- A chat read by its addresses, newest first, as API clients that know the
+-- account and the contact rather than the conversation's id do
+-- (`organization_address=eq.…&conversation_address=eq.…&order=timestamp.desc`).
+-- Without it the read goes through every message of the organization.
+create index messages_org_chat_timestamp_idx
+on public.messages
+using btree (
+  organization_id,
+  organization_address,
+  conversation_address,
+  timestamp desc
+);
+
 -- A contact's comments, wherever they are filed: a comment lives in its
 -- post's publication, and a contact's chat is read as its own rows plus their
 -- comments (_shared/chat.ts). Partial, so it holds the comments alone.
