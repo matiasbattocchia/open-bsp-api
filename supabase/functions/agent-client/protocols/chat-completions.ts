@@ -30,6 +30,7 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AgentTool } from "../index.ts";
 import * as log from "../../_shared/logger.ts";
+import { defaultModel } from "./catalog.ts";
 import { getFileMetadata } from "../../_shared/media.ts";
 import { serializePartAsXML } from "./serializer.ts";
 import dayjs from "dayjs";
@@ -491,17 +492,14 @@ export class ChatCompletionsHandler
       case "groq":
         baseURL = "https://api.groq.com/openai/v1";
         apiKey ||= Deno.env.get("GROQ_API_KEY");
-        model ||= "openai/gpt-oss-20b";
         break;
       case "anthropic":
         baseURL = "https://api.anthropic.com/v1";
         apiKey ||= Deno.env.get("ANTHROPIC_API_KEY");
-        model ||= "claude-haiku-5-5";
         break;
       case "google":
         baseURL = "https://generativelanguage.googleapis.com/v1beta/openai";
         apiKey ||= Deno.env.get("GOOGLE_API_KEY");
-        model ||= "gemini-4-hydrogen";
         break;
       case "openai":
         // undefined makes OpenAI use the default base URL
@@ -513,10 +511,18 @@ export class ChatCompletionsHandler
         // the client appends it automatically.
         baseURL = baseURL?.replace("/chat/completions", "") || undefined;
         apiKey ||= undefined;
-        model ||= "gpt-5.4-mini";
         provider = !!baseURL && baseURL !== "openai" ? "custom" : "openai";
     }
     // Note: for Bedrock, the base URL is https://${bedrock-runtime-endpoint}/openai/v1
+
+    // No model set: the provider's first one offered on credits.
+    model ||= await defaultModel(this.client, provider);
+
+    if (!model) {
+      throw new Error(
+        `The agent has no model set, and ${provider} offers none on credits`,
+      );
+    }
 
     const billable = !ownKey;
 

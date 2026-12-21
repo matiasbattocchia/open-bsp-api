@@ -21,6 +21,7 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AgentTool } from "../index.ts";
 import * as log from "../../_shared/logger.ts";
+import { defaultModel } from "./catalog.ts";
 import { getFileMetadata } from "../../_shared/media.ts";
 import { serializePartAsXML } from "./serializer.ts";
 import dayjs from "dayjs";
@@ -404,7 +405,6 @@ export class ResponsesHandler
       case "groq":
         baseURL = "https://api.groq.com/openai/v1";
         apiKey ||= Deno.env.get("GROQ_API_KEY");
-        model ||= "openai/gpt-oss-20b";
         break;
       case "openai":
         // undefined makes OpenAI use the default base URL and the api key from
@@ -415,8 +415,16 @@ export class ResponsesHandler
         // Strip a trailing /responses if present; the client appends it.
         baseURL = baseURL?.replace("/responses", "") || undefined;
         apiKey ||= undefined;
-        model ||= "gpt-6-luna";
         provider = !!baseURL && baseURL !== "openai" ? "custom" : "openai";
+    }
+
+    // No model set: the provider's first one offered on credits.
+    model ||= await defaultModel(this.client, provider);
+
+    if (!model) {
+      throw new Error(
+        `The agent has no model set, and ${provider} offers none on credits`,
+      );
     }
 
     const billable = !ownKey;
