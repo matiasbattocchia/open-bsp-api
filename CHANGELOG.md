@@ -69,3 +69,5 @@
 - A daily job deletes the organizations with no connected account, no member
   signing in and no paid plan for 90 days
   (`cron.unschedule('delete-inactive-organizations')` keeps them).
+- The remote MCP server refuses `Allowed-Contacts` and `Allowed-Accounts` (400):
+  an API key reaches its whole organization.

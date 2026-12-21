@@ -75,12 +75,6 @@ export async function status(caller: Caller): Promise<string> {
       `API key "${caller.name}" (${caller.role}) of ${
         org?.name ?? caller.orgId
       }.`,
-      ...(caller.allowedAccounts.length
-        ? [`Limited to the accounts ${caller.allowedAccounts.join(", ")}.`]
-        : []),
-      ...(caller.allowedContacts.length
-        ? [`Limited to the contacts ${caller.allowedContacts.join(", ")}.`]
-        : []),
       accounts.length ? "Accounts:" : "No accounts connected.",
       ...accounts,
     ].join("\n");

@@ -86,11 +86,6 @@ membership (`agents.extra.mcp`), which they may update under RLS. A person with
 no organization yet is let in: the tools say so, and `set_organization` creates
 or joins one.
 
-Optional `Allowed-Contacts` / `Allowed-Accounts` headers (comma-separated phone
-numbers) restrict which contacts/accounts an API key's caller can touch; empty
-or absent means unrestricted (RLS still applies). A restricted key gets no
-`query` or `change` tool.
-
 `query` and `change` forward to PostgREST and the Edge Functions with the
 caller's own credentials (the person's JWT, or the key in `api-key`); the
 credentials in the tool's arguments are dropped.

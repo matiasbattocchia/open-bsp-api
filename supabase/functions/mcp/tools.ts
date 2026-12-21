@@ -82,28 +82,19 @@ interface ResolveAccountParams {
   supabase: SupabaseClient<Database>;
   orgId: string;
   accountPhone?: string;
-  allowedAccounts: string[];
 }
 
-/**
- * Resolves a WhatsApp account for the organization, applying allowedAccounts filter.
- */
+/** Resolves a WhatsApp account of the organization. */
 async function resolveAccount(params: ResolveAccountParams) {
   const accountPhone = params.accountPhone;
-  const allowedAccounts = params.allowedAccounts;
 
-  let query = params.supabase
+  const { data: accounts } = await params.supabase
     .from("organizations_addresses")
     .select("address, phone:extra->>phone_number, name:extra->>verified_name")
     .eq("organization_id", params.orgId)
     .eq("service", "whatsapp")
-    .eq("status", "connected");
-
-  if (allowedAccounts.length) {
-    query = query.in("extra->>phone_number", allowedAccounts);
-  }
-
-  const { data: accounts } = await query.throwOnError();
+    .eq("status", "connected")
+    .throwOnError();
 
   if (!accounts.length) {
     throw new Error(
@@ -119,17 +110,9 @@ async function resolveAccount(params: ResolveAccountParams) {
     const found = accounts.find((a) => a.phone === accountPhone);
 
     if (!found) {
-      if (allowedAccounts.length) {
-        throw new Error(
-          `Account phone ${accountPhone} not found in allowed accounts. Allowed accounts: ${
-            allowedAccounts.join(", ")
-          }`,
-        );
-      } else {
-        throw new Error(
-          `Account phone ${accountPhone} not found in available accounts. Available accounts: ${availablePhones}`,
-        );
-      }
+      throw new Error(
+        `Account phone ${accountPhone} not found in available accounts. Available accounts: ${availablePhones}`,
+      );
     }
 
     return found;
@@ -149,8 +132,6 @@ interface ListConversationsParams {
   supabase: SupabaseClient<Database>;
   orgId: string;
   limit?: number;
-  allowedAccounts: string[];
-  allowedContacts: string[];
   accountPhone?: string;
 }
 
@@ -158,20 +139,17 @@ export async function listConversations(params: ListConversationsParams) {
   const accountPhone = params.accountPhone
     ? normalizePhone(params.accountPhone)
     : undefined;
-  const allowedAccounts = params.allowedAccounts;
-  const allowedContacts = params.allowedContacts;
   const limit = params.limit || 10;
 
   const account = await resolveAccount({
     supabase: params.supabase,
     orgId: params.orgId,
     accountPhone,
-    allowedAccounts,
   });
 
   // Query 1: Get recent messages to find active conversation IDs
   // Fetch enough messages to likely cover `limit` unique conversations
-  let recentQuery = params.supabase
+  const { data: recentMessages } = await params.supabase
     .from("messages")
     .select("conversation_id")
     .eq("organization_id", params.orgId)
@@ -182,13 +160,8 @@ export async function listConversations(params: ListConversationsParams) {
     // the contact answers.
     .is("content->campaign_id", null)
     .order("timestamp", { ascending: false })
-    .limit(limit * 20); // Fetch extra to account for multiple messages per conversation
-
-  if (allowedContacts.length) {
-    recentQuery = recentQuery.in("conversation_address", allowedContacts);
-  }
-
-  const { data: recentMessages } = await recentQuery.throwOnError();
+    .limit(limit * 20) // Fetch extra to account for multiple messages per conversation
+    .throwOnError();
 
   // Dedupe conversation IDs preserving order (most recent first)
   const conversationIds = [
@@ -285,8 +258,6 @@ interface FetchConversationParams {
   orgId: string;
   contactPhone: string;
   limit?: number;
-  allowedAccounts: string[];
-  allowedContacts: string[];
   accountPhone?: string;
 }
 
@@ -295,22 +266,11 @@ export async function fetchConversation(params: FetchConversationParams) {
   const accountPhone = params.accountPhone
     ? normalizePhone(params.accountPhone)
     : undefined;
-  const allowedAccounts = params.allowedAccounts;
-  const allowedContacts = params.allowedContacts;
-
-  if (allowedContacts.length && !allowedContacts.includes(contactPhone)) {
-    throw new Error(
-      `Contact ${contactPhone} is not allowed. Allowed contacts: ${
-        allowedContacts.join(", ")
-      }`,
-    );
-  }
 
   const account = await resolveAccount({
     supabase: params.supabase,
     orgId: params.orgId,
     accountPhone,
-    allowedAccounts,
   });
 
   const { data: conversation } = await params.supabase
@@ -388,12 +348,10 @@ interface SearchContactsParams {
   name?: string;
   number?: string;
   limit?: number;
-  allowedContacts: string[];
 }
 
 export async function searchContacts(params: SearchContactsParams) {
   const number = params.number ? normalizePhone(params.number) : undefined;
-  const allowedContacts = params.allowedContacts;
 
   let query = params.supabase
     .from("contacts_addresses")
@@ -401,10 +359,6 @@ export async function searchContacts(params: SearchContactsParams) {
     .eq("organization_id", params.orgId)
     .eq("service", "whatsapp")
     .eq("status", "active");
-
-  if (allowedContacts.length) {
-    query = query.in("address", allowedContacts);
-  }
 
   if (number) {
     query = query.like("address", `%${number}%`);
@@ -438,8 +392,7 @@ export async function searchContacts(params: SearchContactsParams) {
       for (const { phone } of contact.addresses as ContactEntry[]) {
         if (
           phone && !found.has(phone) &&
-          (!number || phone.includes(number)) &&
-          (!allowedContacts.length || allowedContacts.includes(phone))
+          (!number || phone.includes(number))
         ) {
           found.set(phone, { name: contact.name, phone });
         }
@@ -470,24 +423,16 @@ export async function searchContacts(params: SearchContactsParams) {
 interface ListAccountsParams {
   supabase: SupabaseClient<Database>;
   orgId: string;
-  allowedAccounts: string[];
 }
 
 export async function listAccounts(params: ListAccountsParams) {
-  const allowedAccounts = params.allowedAccounts;
-
-  let query = params.supabase
+  const { data: accounts } = await params.supabase
     .from("organizations_addresses")
     .select("phone:extra->>phone_number, name:extra->>verified_name")
     .eq("organization_id", params.orgId)
     .eq("service", "whatsapp")
-    .eq("status", "connected");
-
-  if (allowedAccounts.length) {
-    query = query.in("extra->>phone_number", allowedAccounts);
-  }
-
-  const { data: accounts } = await query.throwOnError();
+    .eq("status", "connected")
+    .throwOnError();
 
   return { accounts };
 }
@@ -498,8 +443,6 @@ interface SendMessageParams {
   content: OutgoingMessage;
   contactPhone: string;
   accountPhone?: string;
-  allowedAccounts: string[];
-  allowedContacts: string[];
 }
 
 export async function sendMessage(params: SendMessageParams) {
@@ -507,22 +450,11 @@ export async function sendMessage(params: SendMessageParams) {
   const accountPhone = params.accountPhone
     ? normalizePhone(params.accountPhone)
     : undefined;
-  const allowedAccounts = params.allowedAccounts;
-  const allowedContacts = params.allowedContacts;
-
-  if (allowedContacts.length && !allowedContacts.includes(contactPhone)) {
-    throw new Error(
-      `Contact ${contactPhone} not allowed. Allowed contacts: ${
-        allowedContacts.join(", ")
-      }`,
-    );
-  }
 
   const account = await resolveAccount({
     supabase: params.supabase,
     orgId: params.orgId,
     accountPhone,
-    allowedAccounts,
   });
 
   // What can't reach the contact now (a text past the 24-hour window) is
@@ -577,20 +509,17 @@ interface ListTemplatesParams {
   supabase: SupabaseClient<Database>;
   orgId: string;
   accountPhone?: string;
-  allowedAccounts: string[];
 }
 
 export async function listTemplates(params: ListTemplatesParams) {
   const accountPhone = params.accountPhone
     ? normalizePhone(params.accountPhone)
     : undefined;
-  const allowedAccounts = params.allowedAccounts;
 
   const account = await resolveAccount({
     supabase: params.supabase,
     orgId: params.orgId,
     accountPhone,
-    allowedAccounts,
   });
 
   const { data: templates } = await listTemplatesMethod(
@@ -615,20 +544,17 @@ interface FetchTemplateDetailsParams {
   orgId: string;
   templateId: string;
   accountPhone?: string;
-  allowedAccounts: string[];
 }
 
 export async function fetchTemplate(params: FetchTemplateDetailsParams) {
   const accountPhone = params.accountPhone
     ? normalizePhone(params.accountPhone)
     : undefined;
-  const allowedAccounts = params.allowedAccounts;
 
   const account = await resolveAccount({
     supabase: params.supabase,
     orgId: params.orgId,
     accountPhone,
-    allowedAccounts,
   });
 
   const t = await fetchTemplateMethod(

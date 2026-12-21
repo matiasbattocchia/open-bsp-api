@@ -317,8 +317,7 @@ Two authentication methods:
   Access is scoped to your user via RLS.
 - **API key (servers and bots)** — send an `api-key: <API_KEY>` header
   (`Authorization: Bearer <API_KEY>` also works). Get it from OpenBSP > Settings
-  > API Keys. Optionally, `Allowed-Contacts` and `Allowed-Accounts` headers
-  > restrict which phone numbers the key can access.
+  > API Keys. A key reaches its whole organization, within its role.
 
 Claude Code (then authenticate from the `/mcp` panel):
 
@@ -380,10 +379,6 @@ and will be removed: use the tools above, which take every service.
 | `send_message`       | `reply`; a template, `change` with `POST /rest/v1/messages` |
 | `list_templates`     | `query` on `whatsapp_templates`                             |
 | `fetch_template`     | `query` on `whatsapp_templates`                             |
-
-A key narrowed by `Allowed-Contacts` or `Allowed-Accounts` sees only those in
-`inbox` and `reply`, and gets no `publish`, `metrics`, `query`, `change` or
-`api_reference`: no rule could keep them to those.
 
 ## Hosted version
 

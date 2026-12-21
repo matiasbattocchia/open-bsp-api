@@ -15,50 +15,7 @@ import {
 } from "../_shared/inbox.ts";
 import { type MetricsAsked, readMetrics } from "../_shared/metrics.ts";
 import type { MessageInsert, PostOptions } from "../_shared/supabase.ts";
-import { type Caller, type Key, remember, workspace } from "./caller.ts";
-
-const digits = (text: string | null) => (text ?? "").replace(/\D/g, "");
-
-type Addressed = {
-  organization_address: string;
-  conversation_address: string | null;
-};
-
-/**
- * What an API key narrowed to by header (Allowed-Accounts, Allowed-Contacts:
- * phone numbers): only those accounts' conversations, with those contacts.
- */
-async function keyLimits(
-  key: Key,
-): Promise<((row: Addressed) => boolean) | undefined> {
-  if (!key.allowedAccounts.length && !key.allowedContacts.length) return;
-
-  let accounts: Set<string> | undefined;
-  if (key.allowedAccounts.length) {
-    const { data } = await key.supabase
-      .from("organizations_addresses")
-      .select("address, extra")
-      .eq("organization_id", key.orgId)
-      .throwOnError();
-    accounts = new Set(
-      data
-        .filter((a) =>
-          key.allowedAccounts.includes(
-            digits(
-              (a.extra as { phone_number?: string } | null)?.phone_number ??
-                null,
-            ),
-          )
-        )
-        .map((a) => a.address),
-    );
-  }
-
-  return (row) =>
-    (!accounts || accounts.has(row.organization_address)) &&
-    (!key.allowedContacts.length ||
-      key.allowedContacts.includes(digits(row.conversation_address)));
-}
+import { type Caller, remember, workspace } from "./caller.ts";
 
 /** The conversation, if the caller may see it. */
 async function conversation(caller: Caller, orgId: string, id: string) {
@@ -72,17 +29,7 @@ async function conversation(caller: Caller, orgId: string, id: string) {
     .maybeSingle()
     .throwOnError();
 
-  const limits = caller.kind === "key" ? await keyLimits(caller) : undefined;
-  if (
-    !conv ||
-    (limits &&
-      !limits({
-        organization_address: conv.organization_address,
-        conversation_address: conv.address,
-      }))
-  ) {
-    throw new Error(`Conversation ${id} not found`);
-  }
+  if (!conv) throw new Error(`Conversation ${id} not found`);
   return conv;
 }
 
@@ -119,7 +66,6 @@ export async function inbox(
   const { text, cursor } = await readInbox(caller.supabase, reader, {
     since: since ?? membership?.inboxCursor ??
       new Date(Date.now() - FIRST_LOOK_BACK_MS).toISOString(),
-    visible: caller.kind === "key" ? await keyLimits(caller) : undefined,
   });
 
   // A person's inbox moves on, unless they asked for a time of their own.

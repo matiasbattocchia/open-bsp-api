@@ -1082,7 +1082,7 @@ const OUTSIDE_CONTENT =
 
 /**
  * What arrived after `since`, and the cursor past it (none when nothing
- * did). `visible` narrows what the reader may see (an API key's own limits).
+ * did).
  */
 export async function readInbox(
   supabase: SupabaseClient,
@@ -1090,7 +1090,6 @@ export async function readInbox(
   options: {
     since: string;
     notes?: string[];
-    visible?: (row: Row) => boolean;
   },
 ): Promise<{ text: string; cursor?: string }> {
   const { since, timeZone } = { ...options, ...reader };
@@ -1115,7 +1114,6 @@ export async function readInbox(
   const byConversation = new Map<string, Row[]>();
   for (const m of rows) {
     if (m.content?.internal) continue;
-    if (options.visible && !options.visible(m)) continue;
     const chat = await lookup.chatOf(m);
     byConversation.set(chat, [...(byConversation.get(chat) ?? []), m]);
   }

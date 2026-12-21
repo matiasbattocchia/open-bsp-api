@@ -350,9 +350,7 @@ app.post("/whatsapp-web-management/sessions/events", async (c) => {
         // For whatsapp-web the address IS the bare phone number (unlike the
         // Cloud API, where address is an opaque phone_number_id). Mirror it into
         // extra.phone_number so consumers that key off that field work across
-        // both services — notably the MCP `Allowed-Accounts` filter, which
-        // matches on extra->>phone_number and would otherwise never match a
-        // whatsapp-web account.
+        // both services.
         extra: { ...extra, phone_number: address },
       });
 

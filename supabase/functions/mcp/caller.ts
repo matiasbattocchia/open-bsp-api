@@ -26,9 +26,6 @@ export type Key = {
   name: string;
   orgId: string;
   role: Role;
-  // Phone numbers (digits) the caller narrowed the key to, by header.
-  allowedContacts: string[];
-  allowedAccounts: string[];
 };
 
 export type Caller = Person | Key;
