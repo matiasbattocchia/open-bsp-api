@@ -235,3 +235,68 @@ export function sameExcept(
         JSON.stringify(canonical(next[key]))
     );
 }
+
+/**
+ * What a login asks for now that it had not asked an account for when the
+ * account connected: the permissions features added since, which only
+ * connecting again grants. One the account was asked for and declined is not
+ * new: asking again would be noise.
+ */
+export function newScopes(
+  asking: readonly string[],
+  asked: readonly string[],
+): string[] {
+  return asking.filter((scope) => !asked.includes(scope));
+}
+
+/**
+ * Marks each connected account of the service with its new scopes
+ * (extra.new_scopes), so the app asks to connect it again once a deploy adds
+ * a permission to the login. `scopes` gives what the login asks a row's
+ * account for now and what it asked it for (an account connected before that
+ * was kept: what it granted), or nothing for a row no login asks anything of.
+ * Returns how many accounts changed.
+ */
+export async function markNewScopes(
+  client: SupabaseClient<Database>,
+  service: Service,
+  scopes: (
+    extra: Record<string, unknown>,
+  ) => { asking: readonly string[]; asked?: readonly string[] } | undefined,
+): Promise<number> {
+  const { data: rows } = await client
+    .from("organizations_addresses")
+    .select("organization_id, address, extra, updated_at")
+    .eq("service", service)
+    .eq("status", "connected")
+    .throwOnError();
+
+  let changed = 0;
+
+  for (const row of rows) {
+    const extra = (row.extra ?? {}) as Record<string, unknown>;
+    const wanted = scopes(extra);
+    const found = wanted?.asked ? newScopes(wanted.asking, wanted.asked) : [];
+    const held = (extra.new_scopes ?? []) as string[];
+
+    if (
+      found.length === held.length && found.every((s) => held.includes(s))
+    ) continue;
+
+    // Unless the account was written since it was read: a login there knows
+    // better, and the next sweep reads what it wrote.
+    const { data } = await client
+      .from("organizations_addresses")
+      .update({ extra: { new_scopes: found } })
+      .eq("organization_id", row.organization_id)
+      .eq("service", service)
+      .eq("address", row.address)
+      .eq("updated_at", row.updated_at)
+      .select("address")
+      .throwOnError();
+
+    changed += data.length;
+  }
+
+  return changed;
+}

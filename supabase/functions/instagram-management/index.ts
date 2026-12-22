@@ -14,6 +14,7 @@ import {
   disconnect,
   instagramDeletionStatus,
   type InstagramLoginPayload,
+  markNewInstagramScopes,
   parseSignedRequest,
   performInstagramLogin,
   readProfiles,
@@ -346,8 +347,13 @@ app.post("/instagram-management/refresh-tokens", async (c) => {
   const work = (async () => {
     const summary = await refreshTokens(client);
     const profiles = await readProfiles(client);
-    log.info("Refreshed the Instagram tokens", { ...summary, profiles });
-    return { ...summary, profiles };
+    const new_scopes = await markNewInstagramScopes(client);
+    log.info("Refreshed the Instagram tokens", {
+      ...summary,
+      profiles,
+      new_scopes,
+    });
+    return { ...summary, profiles, new_scopes };
   })().catch((error) => {
     log.error("Could not refresh the Instagram tokens", error);
     throw error;

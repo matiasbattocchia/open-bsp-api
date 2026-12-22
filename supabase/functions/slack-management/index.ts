@@ -29,6 +29,7 @@ import {
   isServiceRole,
 } from "../_shared/supabase.ts";
 import {
+  BOT_SCOPES,
   buildAuthorizeUrl,
   type ConnectMode,
   ensureFreshToken,
@@ -36,9 +37,14 @@ import {
   slackApi,
   type SlackConnection,
   SlackError,
+  USER_SCOPES,
 } from "../_shared/slack.ts";
+import { markNewScopes } from "../_shared/connections.ts";
 import { syncBotConnection, syncConnection } from "./sync.ts";
-import type { OrganizationAddressVault } from "../_shared/types/extra_types.ts";
+import type {
+  OrganizationAddressVault,
+  SlackOrganizationAddressExtra,
+} from "../_shared/types/extra_types.ts";
 
 // authorize-url only composes the public OAuth URL (client_id + scopes);
 // refresh-tokens authenticates with the service-role key (cron).
@@ -270,6 +276,8 @@ app.post("/slack-management/connect", async (c) => {
           ? {
             bot_user_id: access.bot_user_id,
             bot_scopes: access.scope,
+            requested_scopes: [...BOT_SCOPES],
+            new_scopes: [],
             expires_at: access.expires_in
               ? new Date(Date.now() + access.expires_in * 1000).toISOString()
               : undefined,
@@ -341,6 +349,8 @@ app.post("/slack-management/connect", async (c) => {
           ? new Date(Date.now() + authed.expires_in * 1000).toISOString()
           : undefined,
         scopes: authed.scope,
+        requested_scopes: [...USER_SCOPES],
+        new_scopes: [],
       },
     })
     .throwOnError();
@@ -507,7 +517,26 @@ app.post("/slack-management/refresh-tokens", async (c) => {
     }
   }
 
-  return c.json(summary);
+  // What the installs ask for now and did not ask then: the member's on a
+  // member's row, the bot's on the workspace's.
+  const new_scopes = await markNewScopes(client, "slack", (extra) => {
+    const { slack_user_id, scopes, bot_scopes, requested_scopes } =
+      extra as SlackOrganizationAddressExtra;
+    if (slack_user_id) {
+      return {
+        asking: USER_SCOPES,
+        asked: requested_scopes ?? scopes?.split(","),
+      };
+    }
+    if (bot_scopes) {
+      return {
+        asking: BOT_SCOPES,
+        asked: requested_scopes ?? bot_scopes.split(","),
+      };
+    }
+  });
+
+  return c.json({ ...summary, new_scopes });
 });
 
 Deno.serve(app.fetch);

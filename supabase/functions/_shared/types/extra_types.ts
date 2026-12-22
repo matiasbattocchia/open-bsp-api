@@ -113,6 +113,13 @@ export type InstagramOrganizationAddressExtra = {
   token_expires_at?: string; // ISO; when the long-lived token expires
   token_refreshed_at?: string; // ISO; last successful refresh (or initial issue)
   scopes?: string[]; // granted permissions
+  // What the login asked for when the account last connected (absent from an
+  // account connected before it was kept: what it granted stands for it);
+  // one asked for and not granted was declined.
+  requested_scopes?: string[];
+  // What the login asks for now and did not ask then: connecting again
+  // grants it. Marked by the token sweep; a login clears it.
+  new_scopes?: string[];
   // The onboarding link (onboarding_tokens.id) it last connected through;
   // null or absent when a member connected it in the app. Every signup writes
   // it. The link may be deleted since, and the account still says it came by
@@ -141,6 +148,13 @@ export type TikTokOrganizationAddressExtra = {
   refresh_token_expires_at?: string; // ISO
   token_refreshed_at?: string; // ISO; last successful refresh (or initial issue)
   scopes?: string[]; // granted scopes
+  // What the login asked for when the account last connected (absent from an
+  // account connected before it was kept: what it granted stands for it);
+  // one asked for and not granted was declined.
+  requested_scopes?: string[];
+  // What the login asks for now and did not ask then: connecting again
+  // grants it. Marked by the token sweep; a login clears it.
+  new_scopes?: string[];
   // The onboarding link (onboarding_tokens.id) it last connected through;
   // null or absent when a member connected it in the app. Every signup writes
   // it. The link may be deleted since, and the account still says it came by
@@ -181,11 +195,19 @@ export type SlackOrganizationAddressExtra = {
   // anchor
   team_name?: string;
   enterprise_id?: string | null;
+  bot_user_id?: string;
+  bot_scopes?: string; // comma-separated granted bot scopes
   // personal
   team_id?: string;
   slack_user_id?: string;
   expires_at?: string; // ISO; rotated-token expiry
   scopes?: string; // comma-separated granted user scopes
+  // Both: what the install asked for (the bot's on the anchor, the member's
+  // here). Slack grants it all or nothing.
+  requested_scopes?: string[];
+  // What the install asks for now and did not ask then: installing again
+  // grants it. Marked by the token sweep; an install clears it.
+  new_scopes?: string[];
 };
 
 // A vault column (see store_vault) as it reads: `true` for each value held,

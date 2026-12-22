@@ -17,6 +17,7 @@ import {
 } from "../_shared/tiktok.ts";
 import {
   disconnect,
+  markNewTikTokScopes,
   performTikTokLogin,
   readProfiles,
   refreshTokens,
@@ -383,6 +384,7 @@ app.post("/tiktok-management/refresh-tokens", async (c) => {
   const client = createUnsecureClient();
   const summary = await refreshTokens(client);
   const profiles = await readProfiles(client);
+  const new_scopes = await markNewTikTokScopes(client);
 
   const webhooks = summary.total
     ? await ensureWebhooks().catch((error) => {
@@ -391,7 +393,7 @@ app.post("/tiktok-management/refresh-tokens", async (c) => {
     })
     : [];
 
-  return c.json({ ...summary, profiles, webhooks });
+  return c.json({ ...summary, profiles, new_scopes, webhooks });
 });
 
 Deno.serve(app.fetch);

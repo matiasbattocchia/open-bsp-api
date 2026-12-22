@@ -271,7 +271,7 @@ insert into public.agents (id, name, user_id, organization_id, extra) values
 ;
 
 -- Mountain Peaks connected its accounts while on starter, and is back on free
--- now (see the billing history below): still connected, four of them count
+-- now (see the billing history below): still connected, five of them count
 -- against Free's three, as after any downgrade, so the connect buttons show
 -- locked. Raised here for the inserts, its tier goes back after them.
 update billing.subscriptions
@@ -292,8 +292,10 @@ insert into public.organizations_addresses (organization_id, service, address, e
 -- while (the service's doing, so each carries an issue, and a warning in logs
 -- below); @jaspers.market, an Instagram account that granted everything
 -- (messages, comments, publishing, insights), where the chats, posts and
--- metrics below are; and @mountain.peaks, whose token died, still connected
--- since messages keep arriving.
+-- metrics below are; @mountain.peaks, whose token died, still connected
+-- since messages keep arriving; and @mountain.trails, which works but
+-- connected before the login asked for comments, so the token sweep marked
+-- them new (as it marks @mountain.peaks: connecting again grants them).
 insert into public.organizations_addresses (organization_id, service, address, extra, vault, status, issue) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'whatsapp-web', '5492604237117',
    '{"device_jid": "5492604237117:12@s.whatsapp.net", "phone_number": "5492604237117"}', null, 'connected', null),
@@ -313,9 +315,16 @@ insert into public.organizations_addresses (organization_id, service, address, e
        'instagram_business_manage_insights')),
    '{"access_token": "IGAA...x9Z"}', 'connected', null),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'instagram', '17841400000000002',
-   '{"ig_user_id": "17841400000000002", "username": "mountain.peaks", "name": "Mountain Peaks", "token_expires_at": "2026-12-15T00:00:00Z", "token_refreshed_at": "2026-10-16T00:00:00Z", "scopes": ["instagram_business_basic", "instagram_business_manage_messages"]}',
+   '{"ig_user_id": "17841400000000002", "username": "mountain.peaks", "name": "Mountain Peaks", "token_expires_at": "2026-12-15T00:00:00Z", "token_refreshed_at": "2026-10-16T00:00:00Z", "scopes": ["instagram_business_basic", "instagram_business_manage_messages"], "new_scopes": ["instagram_business_manage_comments"]}',
    '{"access_token": "IGAA...k2Q"}', 'connected',
-   '{"reason": "expired"}')
+   '{"reason": "expired"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'instagram', '17841400000000003',
+   jsonb_build_object(
+     'ig_user_id', '17841400000000003', 'username', 'mountain.trails', 'name', 'Mountain Trails',
+     'token_expires_at', now() + interval '40 days', 'token_refreshed_at', now() - interval '20 days',
+     'scopes', jsonb_build_array('instagram_business_basic', 'instagram_business_manage_messages'),
+     'new_scopes', jsonb_build_array('instagram_business_manage_comments')),
+   '{"access_token": "IGAA...t7R"}', 'connected', null)
 ;
 
 -- The warnings whatsapp-web-management writes when the bridge reports a
@@ -328,11 +337,12 @@ insert into public.logs (organization_id, organization_address, level, category,
    'WhatsApp Web number temporarily banned', '{"code": 101, "expire": 72000}')
 ;
 
--- A TikTok account, connected with every scope: it publishes, and its
--- insights are read (see METRICS).
+-- A TikTok account: it publishes, and its insights are read (see METRICS).
+-- Its owner declined answering comments when asked: the account's page says
+-- so, and nothing asks for it again.
 insert into public.organizations_addresses (organization_id, service, address, extra, vault, status) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'tiktok', '-000mountainpeaks00000000000000000000',
-   '{"open_id": "-000mountainpeaks00000000000000000000", "username": "mountainpeaks", "name": "Mountain Peaks", "token_expires_at": "2027-06-01T00:00:00Z", "refresh_token_expires_at": "2027-12-01T00:00:00Z", "scopes": ["user.info.basic", "video.publish", "video.upload", "user.insights", "video.insights"]}',
+   '{"open_id": "-000mountainpeaks00000000000000000000", "username": "mountainpeaks", "name": "Mountain Peaks", "token_expires_at": "2027-06-01T00:00:00Z", "refresh_token_expires_at": "2027-12-01T00:00:00Z", "scopes": ["user.info.basic", "user.info.username", "user.info.stats", "user.info.profile", "user.account.type", "user.insights", "video.list", "video.insights", "comment.list", "video.publish", "video.upload", "biz.spark.auth", "discovery.search.words"], "requested_scopes": ["user.info.basic", "user.info.username", "user.info.stats", "user.info.profile", "user.account.type", "user.insights", "video.list", "video.insights", "comment.list", "comment.list.manage", "video.publish", "video.upload", "biz.spark.auth", "discovery.search.words"]}',
    '{"access_token": "act.fake", "refresh_token": "rft.fake"}', 'connected')
 ;
 

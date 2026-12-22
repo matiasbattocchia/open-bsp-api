@@ -10,6 +10,7 @@ import {
   canConnect,
   clearDeadToken,
   isQuotaError,
+  markNewScopes,
   recordRefusedConnection,
   sameExcept,
 } from "../_shared/connections.ts";
@@ -441,6 +442,8 @@ export async function performInstagramLogin(
       .toISOString(),
     token_refreshed_at: new Date(now).toISOString(),
     scopes: normalizePermissions(shortLived.permissions),
+    requested_scopes: SCOPES,
+    new_scopes: [],
     onboarding_token_id: payload.onboarding_token_id ?? null,
   };
 
@@ -505,6 +508,18 @@ export async function performInstagramLogin(
   });
 
   return data;
+}
+
+/**
+ * Marks the accounts the login asks more of now than when they connected (see
+ * markNewScopes).
+ */
+export function markNewInstagramScopes(client: Client) {
+  return markNewScopes(client, "instagram", (extra) => {
+    const { requested_scopes, scopes } =
+      extra as InstagramOrganizationAddressExtra;
+    return { asking: SCOPES, asked: requested_scopes ?? scopes };
+  });
 }
 
 /**

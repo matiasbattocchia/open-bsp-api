@@ -4,6 +4,7 @@ import { HTTPException } from "jsr:@hono/hono/http-exception";
 import {
   canConnect,
   isQuotaError,
+  markNewScopes,
   recordRefusedConnection,
   sameExcept,
 } from "../_shared/connections.ts";
@@ -16,6 +17,7 @@ import {
   isDeadToken,
   refreshToken,
   revokeToken,
+  SCOPES,
   type TikTokProfile,
   tokenFields,
 } from "../_shared/tiktok.ts";
@@ -121,6 +123,8 @@ export async function performTikTokLogin(
       ? await profileExtra(client, payload.organization_id, open_id, profile)
       : {}),
     ...tokens.extra,
+    requested_scopes: SCOPES,
+    new_scopes: [],
     onboarding_token_id: payload.onboarding_token_id ?? null,
   };
 
@@ -189,6 +193,18 @@ export async function performTikTokLogin(
   });
 
   return data;
+}
+
+/**
+ * Marks the accounts the login asks more of now than when they connected (see
+ * markNewScopes).
+ */
+export function markNewTikTokScopes(client: Client) {
+  return markNewScopes(client, "tiktok", (extra) => {
+    const { requested_scopes, scopes } =
+      extra as TikTokOrganizationAddressExtra;
+    return { asking: SCOPES, asked: requested_scopes ?? scopes };
+  });
 }
 
 /**
