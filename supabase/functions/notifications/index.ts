@@ -12,6 +12,7 @@ import { APP_URL } from "../_shared/urls.ts";
 import { describeIssue } from "../_shared/account_issue.ts";
 import { describeQuota } from "../_shared/quota.ts";
 import { campaignEmail, type CampaignRow } from "./campaign_email.ts";
+import { invoiceEmail, type InvoiceNoticeRow } from "./invoice_email.ts";
 
 /**
  * Emails, sent through Resend from database triggers (public.edge_function):
@@ -19,6 +20,8 @@ import { campaignEmail, type CampaignRow } from "./campaign_email.ts";
  *   public.invitations INSERT (pending)            → the invitee
  *   public.invitations UPDATE pending → accepted   → the inviter
  *   billing.alerts     INSERT (near / capped)      → every member
+ *   billing.invoices_notices INSERT, an unpaid invoice
+ *                                                  → the owners
  *   public.organizations_addresses UPDATE, a new issue
  *                                                  → whoever can reconnect it
  *   public.campaigns   UPDATE, paused by the cron  → who made it, or the
@@ -39,7 +42,7 @@ Deno.serve(async (req) => {
   }
 
   const payload = (await req.json()) as WebhookPayload<
-    InvitationRow | AlertRow | AddressRow | CampaignRow
+    InvitationRow | AlertRow | InvoiceNoticeRow | AddressRow | CampaignRow
   >;
   const source = `${payload.schema}.${payload.table}`;
 
@@ -60,6 +63,10 @@ Deno.serve(async (req) => {
       }
     } else if (source === "billing.alerts" && payload.type === "INSERT") {
       await quotaAlert(client, payload.record as AlertRow);
+    } else if (
+      source === "billing.invoices_notices" && payload.type === "INSERT"
+    ) {
+      await invoiceNotice(client, payload.record as InvoiceNoticeRow);
     } else if (
       source === "public.organizations_addresses" && payload.type === "UPDATE"
     ) {
@@ -164,6 +171,76 @@ async function quotaAlert(client: SupabaseClient<Database>, alert: AlertRow) {
   await sendEmails(
     [...emails].map((to): Email => ({ to, ...content })),
     `quota/${alert.organization_id}/${alert.product_id}/${alert.period}/${alert.level}/${alert.created_at}`,
+  );
+}
+
+/** An invoice left for the owners to pay (billing.invoices_notices). */
+async function invoiceNotice(
+  client: SupabaseClient<Database>,
+  notice: InvoiceNoticeRow,
+) {
+  const billing = client.schema("billing");
+
+  const { data: invoice } = await billing.from("invoices")
+    .select("organization_id, number, currency, ended_plan_id")
+    .eq("id", notice.invoice_id).single().throwOnError();
+
+  const { organization_id } = invoice;
+
+  const [
+    { data: organization },
+    { data: subscription },
+    { data: unpaid },
+    { data: owners },
+  ] = await Promise.all([
+    client.from("organizations").select("name").eq("id", organization_id)
+      .single().throwOnError(),
+    billing.from("subscriptions").select("plan_id, plans(price)")
+      .eq("organization_id", organization_id).maybeSingle().throwOnError(),
+    billing.from("invoices").select("id, subtotal, payments(amount, status)")
+      .eq("organization_id", organization_id).eq("status", "issued")
+      .throwOnError(),
+    client.from("agents").select("user_id")
+      .eq("organization_id", organization_id).eq("role", "owner")
+      .not("user_id", "is", null).is("deleted_at", null).throwOnError(),
+  ]);
+
+  const owed = unpaid.map(({ id, subtotal, payments }) => ({
+    id,
+    due: payments
+      .filter(({ status }) => status === "succeeded")
+      .reduce((due, { amount }) => due - amount, subtotal),
+    refused: payments.some(({ status }) => status === "failed"),
+  }));
+  const own = owed.find(({ id }) => id === notice.invoice_id);
+
+  // Paid or reissued since.
+  if (!own) return;
+
+  const paid_plan_id = (subscription?.plans?.price ?? 0) > 0
+    ? subscription!.plan_id
+    : null;
+
+  const content = invoiceEmail(
+    organization.name,
+    notice,
+    { ...invoice, ...own },
+    {
+      plan_id: notice.kind === "moved" ? invoice.ended_plan_id : paid_plan_id,
+      owed: owed.reduce((sum, { due }) => sum + due, 0),
+    },
+  );
+
+  const emails = new Set<string>();
+
+  for (const { user_id } of owners) {
+    const { data } = await client.auth.admin.getUserById(user_id!);
+    if (data.user?.email) emails.add(data.user.email);
+  }
+
+  await sendEmails(
+    [...emails].map((to): Email => ({ to, ...content })),
+    `invoice/${notice.invoice_id}/${notice.kind}/${notice.due_on}`,
   );
 }
 

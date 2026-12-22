@@ -133,9 +133,12 @@ async function collectInvoice(db: Client, collection: Collection) {
 }
 
 /** Ends the subscription of an organization with nothing left to renew. */
-async function endSubscription(
+export async function endSubscription(
   db: Client,
-  { organization_id, paddle_subscription_id }: Collection,
+  { organization_id, paddle_subscription_id }: Pick<
+    Collection,
+    "organization_id" | "paddle_subscription_id"
+  >,
 ) {
   const { status } = await paddle<PaddleSubscription>(
     "GET",

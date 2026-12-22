@@ -191,7 +191,8 @@ insert into billing.costs (provider, product, effective_at, quantity, unit, pric
 --    - sheep@craft.com (owner)
 --    - goat@craft.com (admin - from Org 1)
 --
--- 3. Dark Forest (Org 3) - Aggressive creatures - For invitation testing
+-- 3. Dark Forest (Org 3) - Aggressive creatures - For invitation testing; its
+--    invoice is being charged
 --    - zombie@craft.com (owner)
 --    - goat@craft.com (pending admin invitation - from Org 1)
 --
@@ -1357,39 +1358,50 @@ group by interval, period
 on conflict (organization_id, product_id, interval, period)
 do update set quantity = billing.usage.quantity + excluded.quantity;
 
--- Plains' invoice for the cycle that just ended, on its way to be charged to
--- the saved payment method, as billing/collect leaves it.
-select billing.issue_cycle_invoice('4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e', billing.cycle_start_at('2026-11-11', current_date));
+-- Dark Forest is on starter since Nov 5.
+update billing.subscriptions
+set plan_id = 'starter', tier_id = 'starter', cycle_anchor = '2026-11-05'
+where organization_id = '5c3a4f0f-6e5b-6c8d-0e1f-2a3b4c5d6e7f';
+
+insert into billing.accounts (organization_id, name, email, country) values
+  ('5c3a4f0f-6e5b-6c8d-0e1f-2a3b4c5d6e7f', 'Dark Forest', 'billing@darkforest.test', 'BR');
+
+-- The invoices for the cycle that just ended: the saved payment method refused
+-- Plains', so its chats are headed by a card asking its owner, Sheep, to pay
+-- it; Dark Forest's is on its way to be charged, as billing/collect leaves it.
+select
+  billing.issue_cycle_invoice('4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e', billing.cycle_start_at('2026-11-11', current_date)),
+  billing.issue_cycle_invoice('5c3a4f0f-6e5b-6c8d-0e1f-2a3b4c5d6e7f', billing.cycle_start_at('2026-11-05', current_date));
 
 insert into billing.payments (invoice_id, organization_id, amount, method, status)
-select id, organization_id, subtotal, 'paddle', 'pending'
-from billing.invoices
-where organization_id = '4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e';
+select i.id, i.organization_id, i.subtotal, 'paddle', v.status
+from billing.invoices i
+join (values
+  ('4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e'::uuid, 'failed'),
+  ('5c3a4f0f-6e5b-6c8d-0e1f-2a3b4c5d6e7f'::uuid, 'pending')
+) as v (organization_id, status) using (organization_id);
 
--- Mountain Peaks paid for starter for two cycles, from the 1st two months
--- ago, and moved back to free this month: its billing account, the plan
--- changes and their invoices, as billing.draft_change_invoice and
--- billing.draft_cycle_invoice write them, issued and partly paid. The last
--- one, for the cycle that just ended, only charges what it used past starter
--- and is unpaid, to reissue. Each invoice keeps who it was issued to: the
--- first went out before the account had its company name and tax ID. The
--- second cycle had a 20% launch discount on the plan.
+-- Mountain Peaks pays for starter since the 1st two months ago: its billing
+-- account, the plan change and its invoices, as billing.issue_change_invoice
+-- and billing.issue_cycle_invoice write them, two of them paid. The last one
+-- was refused and its last day to pay went by, which moves the organization
+-- to free (below). Each invoice keeps who it was issued to: the first went out
+-- before the account had its company name and tax ID. The second cycle had a
+-- 20% launch discount on the plan.
 insert into billing.accounts (organization_id, name, email, tax_id, country, created_at) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'Mountain Peaks S.A.', 'billing@mountainpeaks.test', '30-71234567-8', 'AR',
    date_trunc('month', current_date) - interval '2 months' + interval '10 hours');
 
 update billing.subscriptions
-set cycle_anchor = (date_trunc('month', current_date) - interval '2 months')::date
+set plan_id = 'starter', tier_id = 'starter',
+    cycle_anchor = (date_trunc('month', current_date) - interval '2 months')::date
 where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c';
 
 with m as (select date_trunc('month', current_date)::date as m)
 insert into billing.subscription_changes (id, organization_id, from_plan_id, to_plan_id, status, effective_at, amount, applied_at)
-select * from (values
-  ('d5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80'::uuid, '3a182d8d-d6d8-44bd-b021-029915476b8c'::uuid, 'free', 'starter', 'applied',
-   (select m from m) - interval '2 months' + interval '10 hours', 5, (select m from m) - interval '2 months' + interval '10 hours'),
-  ('e6f7a8b9-c0d1-4e2f-9a3b-4c5d6e7f8091'::uuid, '3a182d8d-d6d8-44bd-b021-029915476b8c'::uuid, 'starter', 'free', 'applied',
-   (select m from m)::timestamp at time zone 'UTC', 0, (select m from m)::timestamp at time zone 'UTC' + interval '5 minutes')
-) as v;
+select 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80', '3a182d8d-d6d8-44bd-b021-029915476b8c', 'free', 'starter', 'applied',
+  m - interval '2 months' + interval '10 hours', 5, m - interval '2 months' + interval '10 hours'
+from m;
 
 -- Before the invoices: giving a discount reissues the unpaid ones it covers.
 insert into billing.discounts (id, organization_id, plan_id, percent, starts_on, ends_on, description)
@@ -1398,15 +1410,18 @@ select 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', '3a182d8d-d6d8-44bd-b021-02991547
   'Bonificación de lanzamiento';
 
 with m as (select date_trunc('month', current_date)::date as m)
-insert into billing.invoices (id, organization_id, number, subscription_change_id, period_start, period_end, status, currency, subtotal, issued_at, bill_to_name, bill_to_tax_id, bill_to_country)
+insert into billing.invoices (id, organization_id, number, subscription_change_id, period_start, period_end, status, currency, subtotal, issued_at, due_on, bill_to_name, bill_to_tax_id, bill_to_country)
 select v.id, '3a182d8d-d6d8-44bd-b021-029915476b8c', v.number, v.change_id,
   (m - v.start_months * interval '1 month')::date, (m - v.end_months * interval '1 month')::date,
   v.status, 'USD', v.subtotal, m - v.start_months * interval '1 month' + v.issued_after,
+  -- Two weeks to pay it, by yesterday at the latest: the third's are over
+  -- whatever the day of the month.
+  least((m - v.start_months * interval '1 month' + v.issued_after)::date + 14, current_date - 1),
   v.bill_to_name, v.bill_to_tax_id, 'AR'
 from m, (values
   ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 1, 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80'::uuid, 2, 1, 'paid', 5.00, interval '10 hours 30 minutes', 'Mountain Peaks', null),
   ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2, null, 2, 1, 'paid', 7.12, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8'),
-  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 3, null, 1, 0, 'issued', 1.45, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8')
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 3, null, 1, 0, 'issued', 6.45, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8')
 ) as v (id, number, change_id, start_months, end_months, status, subtotal, issued_after, bill_to_name, bill_to_tax_id);
 
 with m as (select date_trunc('month', current_date)::date as m)
@@ -1417,6 +1432,7 @@ from m, (values
   ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 'plan', 'starter', null, 1, 5, 5.00, 2, 1),
   ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 'plan', 'starter', null, 1, 5, 5.00, 1, 0),
   ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 'overage', 'starter', 'messages', 3120, 0.001, 3.12, 2, 1),
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'plan', 'starter', null, 1, 5, 5.00, 0, -1),
   ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'overage', 'starter', 'messages', 1400, 0.001, 1.40, 1, 0),
   ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'overage', 'starter', 'storage', 0.5, 0.10, 0.05, 1, 0)
 ) as v (invoice_id, type, plan_id, product_id, quantity, unit_price, amount, start_months, end_months);
@@ -1438,10 +1454,14 @@ from m, (values
   ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2.12, 'TRX-1131', interval '-1 month 10 days')
 ) as v (invoice_id, amount, external_id, paid_at);
 
--- The third one's charge was refused: it is Goat's to pay.
+-- The third one's charge was refused, and nobody paid it: Mountain Peaks moves
+-- to free, and the invoice is replaced by one for the days it had starter. A
+-- card over its chats says so, and Goat, its owner, can pay it or go back.
 insert into billing.payments (invoice_id, organization_id, amount, method, status, created_at) values
-  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4', '3a182d8d-d6d8-44bd-b021-029915476b8c', 1.45, 'paddle', 'failed',
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4', '3a182d8d-d6d8-44bd-b021-029915476b8c', 6.45, 'paddle', 'failed',
    date_trunc('month', current_date) + interval '12 hours');
+
+select billing.apply_due_dates();
 
 -- Ledger entries (AI consumption detail for Mountain Peaks)
 insert into billing.ledger (organization_id, product_id, type, quantity, agent_id, provider, model, metadata, billable, created_at) values

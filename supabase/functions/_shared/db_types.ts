@@ -236,6 +236,8 @@ export type Database = {
           bill_to_tax_id: string | null
           created_at: string
           currency: string
+          due_on: string
+          ended_plan_id: string | null
           id: string
           issued_at: string
           number: number
@@ -247,14 +249,17 @@ export type Database = {
           subscription_change_id: string | null
           subtotal: number
           updated_at: string
+          awaits_payment: boolean | null
         }
-        ComputedFields: never
+        ComputedFields: "awaits_payment"
         Insert: {
           bill_to_country?: string | null
           bill_to_name?: string | null
           bill_to_tax_id?: string | null
           created_at?: string
           currency?: string
+          due_on?: string
+          ended_plan_id?: string | null
           id?: string
           issued_at?: string
           number: number
@@ -273,6 +278,8 @@ export type Database = {
           bill_to_tax_id?: string | null
           created_at?: string
           currency?: string
+          due_on?: string
+          ended_plan_id?: string | null
           id?: string
           issued_at?: string
           number?: number
@@ -286,6 +293,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "invoices_ended_plan_id_fkey"
+            columns: ["ended_plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "invoices_replaced_by_fkey"
             columns: ["replaced_by"]
@@ -389,6 +403,36 @@ export type Database = {
             columns: ["product_id"]
             isOneToOne: false
             referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      invoices_notices: {
+        Row: {
+          created_at: string
+          due_on: string
+          invoice_id: string
+          kind: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          due_on: string
+          invoice_id: string
+          kind: string
+        }
+        Update: {
+          created_at?: string
+          due_on?: string
+          invoice_id?: string
+          kind?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "invoices_notices_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
             referencedColumns: ["id"]
           },
         ]
@@ -824,9 +868,19 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      apply_due_dates: { Args: Record<PropertyKey, never>; Returns: number }
       apply_subscription_changes: {
         Args: { _organization_id?: string }
         Returns: number
+      }
+      awaits_payment: {
+        Args: {
+          _invoice: Omit<
+            Database["billing"]["Tables"]["invoices"]["Row"],
+            Database["billing"]["Tables"]["invoices"]["ComputedFields"]
+          >
+        }
+        Returns: boolean
       }
       check_limit: {
         Args: {
@@ -906,6 +960,7 @@ export type Database = {
         }
         Returns: string
       }
+      notify_due_invoices: { Args: Record<PropertyKey, never>; Returns: number }
       plan_at: {
         Args: { _at: string; _organization_id: string }
         Returns: string
@@ -918,6 +973,10 @@ export type Database = {
       remaining: {
         Args: { _organization_id: string; _product_id: string }
         Returns: number
+      }
+      replace_invoice: {
+        Args: { _invoice_id: string; _lines: Json }
+        Returns: string
       }
       undiscounted_lines: { Args: { _invoice_id: string }; Returns: Json }
       upcoming_invoice: {

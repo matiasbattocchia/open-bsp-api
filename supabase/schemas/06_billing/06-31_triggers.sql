@@ -122,6 +122,13 @@ on billing.alerts
 for each row
 execute function public.edge_function('/notifications', 'post');
 
+-- A notice about an unpaid invoice is an email to the organization's owners.
+create trigger notify_billing_invoice
+after insert
+on billing.invoices_notices
+for each row
+execute function public.edge_function('/notifications', 'post');
+
 -- A payment that succeeds may settle its invoice.
 create trigger settle_billing_invoice
 after insert or update of status, amount

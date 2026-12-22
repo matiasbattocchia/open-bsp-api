@@ -448,6 +448,26 @@ Free, a cancellation at Paddle or the deletion of the organization ends the
 charges, after what was used is paid. For higher limits or a special feature,
 [get in touch](#community).
 
+An invoice can be paid for 14 days, its last one included (`due_on`). Its owners
+get an email when it is theirs to pay (its charge was refused, or there is no
+payment method yet) and another three days before the last day, and the app asks
+for it over the chats. Past that day the organization moves to Free: the invoice
+is replaced by one that charges the plan only for the days it was in use, with
+the extra messages and storage it already had. Paying it clears the debt; going
+back to a paid plan pays both at once and starts a period that day. An
+organization on Free that nobody uses for 90 days is deleted, and what it owed
+is written off.
+
+An operator gives an organization more time by moving the day of its unpaid
+invoices, before it passes. Its owners are reminded again before the new one:
+
+```sql
+update billing.invoices
+set due_on = '2027-01-31'
+where organization_id = '<organization id>'
+  and status = 'issued';
+```
+
 AI Credits apply only when agents use the built-in LLM gateway. Configuring an
 agent with your own provider API key (`api_key` in the agent's `vault`) bypasses
 credit consumption, and so does media preprocessing with your own Google key

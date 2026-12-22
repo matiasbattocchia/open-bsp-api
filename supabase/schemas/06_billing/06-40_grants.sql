@@ -39,6 +39,11 @@ to anon, authenticated;
 grant update (name, email, tax_id, country) on billing.accounts
 to authenticated, anon;
 
+-- An invoice's `awaits_payment` is read with it, by whoever may read the
+-- invoice.
+grant execute on function billing.awaits_payment(billing.invoices)
+to authenticated, anon;
+
 -- An owner reissues an unpaid invoice of theirs; the function checks it.
 grant execute on function billing.reissue_invoice(uuid)
 to authenticated, anon;

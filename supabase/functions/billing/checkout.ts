@@ -8,6 +8,7 @@ import {
   toMinor,
 } from "../_shared/paddle.ts";
 import type { Database } from "../_shared/supabase.ts";
+import { endSubscription } from "./collect.ts";
 import { type InvoiceLine, isExtra, lineName, toCents } from "./lines.ts";
 import { PlanChangeError } from "./plans.ts";
 
@@ -24,6 +25,8 @@ export type Outstanding = {
   pending: boolean;
   /** A payment of it was refused. */
   failed: boolean;
+  /** Left unpaid past its last day, it cost the organization its plan. */
+  ended: boolean;
   /** Its lines, when nothing was paid of it. */
   lines: InvoiceLine[];
 };
@@ -37,14 +40,15 @@ export async function outstandingInvoices(
     .schema("billing")
     .from("invoices")
     .select(
-      "id, number, subtotal, payments(amount, status), invoices_items(type, plan_id, product_id, amount, description, period_start, period_end)",
+      "id, number, subtotal, ended_plan_id, payments(amount, status), invoices_items(type, plan_id, product_id, amount, description, period_start, period_end)",
     )
     .eq("organization_id", organization_id)
     .eq("status", "issued")
     .order("number")
     .throwOnError();
 
-  return data.map(({ id, number, subtotal, payments, invoices_items }) => {
+  return data.map((invoice) => {
+    const { id, number, subtotal, payments, invoices_items } = invoice;
     const paid = payments
       .filter((p) => p.status === "succeeded")
       .reduce((sum, p) => sum + p.amount, 0);
@@ -55,6 +59,7 @@ export async function outstandingInvoices(
       due: toCents(subtotal - paid),
       pending: payments.some((p) => p.status === "pending"),
       failed: payments.some((p) => p.status === "failed"),
+      ended: invoice.ended_plan_id !== null,
       lines: paid ? [] : invoices_items,
     };
   });
@@ -179,7 +184,22 @@ export async function openCheckout(
     throw new PlanChangeError("The organization owes nothing", 409);
   }
 
-  if (account?.paddle_subscription_id) {
+  let paddle_subscription_id = account?.paddle_subscription_id ?? null;
+
+  // On a free plan, with nothing left for the subscription to charge: it ends
+  // now, as it would within the hour (collect), so what it failed to charge is
+  // not tried again next to this payment.
+  if (
+    paddle_subscription_id && !((subscription.plans?.price ?? 0) > 0) &&
+    invoices.every(({ pending, failed, ended }) =>
+      !pending && (failed || ended)
+    )
+  ) {
+    await endSubscription(db, { organization_id, paddle_subscription_id });
+    paddle_subscription_id = null;
+  }
+
+  if (paddle_subscription_id) {
     if (plan) {
       throw new PlanChangeError(
         "The subscription to the last plan is ending: try again in an hour",
@@ -187,10 +207,7 @@ export async function openCheckout(
       );
     }
 
-    const retry = await retryCollection(
-      account.paddle_subscription_id,
-      invoices,
-    );
+    const retry = await retryCollection(paddle_subscription_id, invoices);
 
     if (retry) return { transaction_id: retry.id, client_token };
   }
@@ -221,7 +238,7 @@ export async function openCheckout(
   }
 
   // The invoice that charges the plan for the cycle in course.
-  const current = plan || account?.paddle_subscription_id
+  const current = plan || paddle_subscription_id
     ? undefined
     : invoices.find(({ lines }) =>
       lines.some((line) =>

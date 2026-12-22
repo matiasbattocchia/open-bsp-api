@@ -490,10 +490,11 @@ $$;
 -- Deletes the organizations nobody uses any more and returns how many: older
 -- than `days`, none of whose accounts has been connected for `days` (counted
 -- from the last change to an account, its disconnection among them), that no
--- member has signed in to or kept a session open in for `days`, that pay
--- nothing and owe nothing (an issued invoice refuses the delete,
--- before_delete_on_organizations). The delete marks each one (mark_deleted) and reap_data does the
--- rest. A cron job runs it daily with 90 days (delete-inactive-organizations).
+-- member has signed in to or kept a session open in for `days`, and on a free
+-- plan. What they still owe is written off: their unpaid invoices are voided,
+-- as one refuses the delete (before_delete_on_organizations). The delete marks
+-- each one (mark_deleted) and reap_data does the rest. A cron job runs it
+-- daily with 90 days (delete-inactive-organizations).
 create function public.delete_inactive_organizations(days integer default 90)
 returns integer
 language plpgsql
@@ -534,12 +535,12 @@ begin
       join billing.plans p on p.id = s.plan_id
       where s.organization_id = o.id
         and p.price > 0
-    )
-    and not exists (
-      select 1 from billing.invoices i
-      where i.organization_id = o.id
-        and i.status = 'issued'
     );
+
+  update billing.invoices
+  set status = 'void'
+  where organization_id = any (_ids)
+    and status = 'issued';
 
   delete from public.organizations where id = any (_ids);
 

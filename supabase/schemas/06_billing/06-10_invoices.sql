@@ -21,6 +21,12 @@ create table billing.invoices (
   currency text default 'USD' not null,
   subtotal numeric not null default 0,
   issued_at timestamp with time zone default now() not null,
+  -- The last UTC day to pay it: past it, its organization moves to the free
+  -- plan (billing.apply_due_dates). Changed by hand to give one more time; its
+  -- owners are reminded before the new date.
+  due_on date default (current_date + 14) not null,
+  -- The plan its organization lost for leaving it unpaid.
+  ended_plan_id text,
   -- Who it was made out to when issued, copied from billing.accounts: later
   -- edits there reach only the invoices issued after.
   bill_to_name text,
@@ -46,6 +52,11 @@ alter table only billing.invoices
 add constraint invoices_replaced_by_fkey
 foreign key (replaced_by)
 references billing.invoices(id);
+
+alter table only billing.invoices
+add constraint invoices_ended_plan_id_fkey
+foreign key (ended_plan_id)
+references billing.plans(id);
 
 create unique index invoices_organization_id_number_key
 on billing.invoices
