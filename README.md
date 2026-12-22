@@ -453,10 +453,11 @@ get an email when it is theirs to pay (its charge was refused, or there is no
 payment method yet) and another three days before the last day, and the app asks
 for it over the chats. Past that day the organization moves to Free: the invoice
 is replaced by one that charges the plan only for the days it was in use, with
-the extra messages and storage it already had. Paying it clears the debt; going
-back to a paid plan pays both at once and starts a period that day. An
-organization on Free that nobody uses for 90 days is deleted, and what it owed
-is written off.
+the extra messages and storage it already had and the ones used since, past what
+the plan includes for a whole period, at that plan's prices. Paying it clears
+the debt; going back to a paid plan pays both at once and starts a period that
+day. An organization on Free that nobody uses for 90 days is deleted, and what
+it owed is written off.
 
 An operator gives an organization more time by moving the day of its unpaid
 invoices, before it passes. Its owners are reminded again before the new one:

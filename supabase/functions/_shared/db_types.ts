@@ -961,6 +961,16 @@ export type Database = {
         Returns: string
       }
       notify_due_invoices: { Args: Record<PropertyKey, never>; Returns: number }
+      overage_lines: {
+        Args: {
+          _end: string
+          _organization_id: string
+          _plan_id: string
+          _start: string
+          _until: string
+        }
+        Returns: Json
+      }
       plan_at: {
         Args: { _at: string; _organization_id: string }
         Returns: string

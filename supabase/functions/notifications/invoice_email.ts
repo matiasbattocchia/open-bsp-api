@@ -60,7 +60,7 @@ export function invoiceEmail(
         "Free's limits apply now. Past its messages, sending pauses until the next billing period; incoming messages keep arriving.",
         `${org} owes ${
           money(owed, currency)
-        } before tax: ${plan} is charged only for the days it was in use.`,
+        } before tax: ${plan} for the days it was in use, and any extra messages and storage.`,
         `To go back to ${plan}, choose it in Settings → Plans: what is owed is paid together with it.`,
       ],
       action: { label: "See plans", url: `${APP_URL}/settings/plans` },

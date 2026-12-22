@@ -839,17 +839,117 @@ as $$
     and l.amount > 0;
 $$;
 
+-- What the billing cycle from `_start` to `_end` (UTC days, the last one the
+-- first of the next cycle) used past what it includes, as `overage` rows of
+-- billing.invoices_items: one for each product `_plan_id` sells past its
+-- included amount, at that plan's price. A counter (messages) is charged on
+-- the cycle's count past the included amount; a gauge (storage), on its level
+-- at the end of each day past the included amount, averaged over the cycle's
+-- days. Plans changed during the cycle blend: each day includes what the plan
+-- in force at its end includes. `_until` is the day the charge stops: the
+-- cycle's end, or the day the organization leaves the plan before it.
+create function billing.overage_lines(
+  _organization_id uuid,
+  _plan_id text,
+  _start date,
+  _end date,
+  _until date
+) returns jsonb
+language plpgsql
+stable
+set search_path to ''
+as $$
+declare
+  _days integer := _end - _start;
+  _product record;
+  _quantity numeric;
+  _amount numeric;
+  _lines jsonb := '[]';
+begin
+  for _product in
+    select p.id, p.kind, pp.unit_price
+    from billing.plans_products pp
+    join billing.products p on p.id = pp.product_id
+    where pp.plan_id = _plan_id
+      and pp.unit_price is not null
+      and p.kind in ('counter', 'gauge')
+    order by p.id
+  loop
+    with days as (
+      select
+        d::date as day,
+        coalesce(pp.included, 0) as included
+      from generate_series(_start, _end - 1, interval '1 day') d
+      left join billing.plans_products pp
+        on pp.product_id = _product.id
+        and pp.plan_id = billing.plan_at(
+          _organization_id,
+          (d::date + 1)::timestamp at time zone 'UTC' - interval '1 microsecond'
+        )
+    )
+    select case _product.kind
+      when 'counter' then round(greatest(
+        0,
+        coalesce((
+          select u.quantity
+          from billing.usage u
+          where u.organization_id = _organization_id
+            and u.product_id = _product.id
+            and u.interval = 'cycle'
+            and u.period = _start
+        ), 0) - sum(days.included) / _days
+      ))
+      -- A gauge's level at the end of a day: its running total less what
+      -- changed after that day.
+      else round(coalesce(sum(greatest(
+        0,
+        coalesce((
+          select u.quantity
+          from billing.usage u
+          where u.organization_id = _organization_id
+            and u.product_id = _product.id
+            and u.interval = 'lifetime'
+        ), 0)
+        - coalesce((
+          select sum(u.quantity)
+          from billing.usage u
+          where u.organization_id = _organization_id
+            and u.product_id = _product.id
+            and u.interval = 'day'
+            and u.period > days.day
+        ), 0)
+        - days.included
+      )) filter (where days.day < _until), 0) / _days, 3)
+    end
+    into _quantity
+    from days;
+
+    _amount := round(_quantity * _product.unit_price, 2);
+
+    if _amount > 0 then
+      _lines := _lines || jsonb_build_object(
+        'type', 'overage',
+        'plan_id', _plan_id,
+        'product_id', _product.id,
+        'quantity', _quantity,
+        'unit_price', _product.unit_price,
+        'amount', _amount,
+        'period_start', _start,
+        'period_end', _until
+      );
+    end if;
+  end loop;
+
+  return _lines;
+end;
+$$;
+
 -- What the billing cycle that ends on `_cycle_end` (a UTC day, the first of
 -- the next cycle) is charged, as rows of billing.invoices_items. The plan the
--- next cycle starts on, at its price, in advance; and, for each product the
--- cycle's last plan sells past what it includes, what the cycle used past it.
--- A counter (messages) is charged on the cycle's count past the included
--- amount; a gauge (storage), on its level at the end of each day past the
--- included amount, averaged over the cycle's days. Plans changed during the
--- cycle blend: each day includes what the plan in force at its end includes,
--- and units past it are priced at the plan of the cycle's last day. An upgrade
--- between paid plans made during the cycle is charged with it: the price
--- difference for the days that were left (06-15).
+-- next cycle starts on, at its price, in advance; and what the cycle used past
+-- what it includes (billing.overage_lines), priced at the plan of its last
+-- day. An upgrade between paid plans made during the cycle is charged with it:
+-- the price difference for the days that were left (06-15).
 --
 -- Of a cycle still running, it is what its invoice would be with nothing more
 -- used: messages as counted so far, storage kept at its level of today until
@@ -865,12 +965,7 @@ as $$
 declare
   _anchor date;
   _start date;
-  _days integer;
   _next_plan billing.plans%rowtype;
-  _last_plan billing.plans%rowtype;
-  _product record;
-  _quantity numeric;
-  _amount numeric;
   _lines jsonb := '[]';
 begin
   select s.cycle_anchor into _anchor
@@ -878,7 +973,6 @@ begin
   where s.organization_id = _organization_id;
 
   _start := billing.cycle_start_at(_anchor, _cycle_end - 1);
-  _days := _cycle_end - _start;
 
   select p.* into _next_plan
   from billing.plans p
@@ -894,13 +988,6 @@ begin
       _organization_id,
       _cycle_end::timestamp at time zone 'UTC'
     )
-  );
-
-  select p.* into _last_plan
-  from billing.plans p
-  where p.id = billing.plan_at(
-    _organization_id,
-    _cycle_end::timestamp at time zone 'UTC' - interval '1 microsecond'
   );
 
   if _next_plan.price > 0 then
@@ -934,79 +1021,16 @@ begin
     and c.effective_at >= _start::timestamp at time zone 'UTC'
     and c.effective_at < _cycle_end::timestamp at time zone 'UTC';
 
-  for _product in
-    select p.id, p.kind, pp.unit_price
-    from billing.plans_products pp
-    join billing.products p on p.id = pp.product_id
-    where pp.plan_id = _last_plan.id
-      and pp.unit_price is not null
-      and p.kind in ('counter', 'gauge')
-    order by p.id
-  loop
-    with days as (
-      select
-        d::date as day,
-        coalesce(pp.included, 0) as included
-      from generate_series(_start, _cycle_end - 1, interval '1 day') d
-      left join billing.plans_products pp
-        on pp.product_id = _product.id
-        and pp.plan_id = billing.plan_at(
-          _organization_id,
-          (d::date + 1)::timestamp at time zone 'UTC' - interval '1 microsecond'
-        )
-    )
-    select case _product.kind
-      when 'counter' then round(greatest(
-        0,
-        coalesce((
-          select u.quantity
-          from billing.usage u
-          where u.organization_id = _organization_id
-            and u.product_id = _product.id
-            and u.interval = 'cycle'
-            and u.period = _start
-        ), 0) - sum(days.included) / _days
-      ))
-      -- A gauge's level at the end of a day: its running total less what
-      -- changed after that day.
-      else round(sum(greatest(
-        0,
-        coalesce((
-          select u.quantity
-          from billing.usage u
-          where u.organization_id = _organization_id
-            and u.product_id = _product.id
-            and u.interval = 'lifetime'
-        ), 0)
-        - coalesce((
-          select sum(u.quantity)
-          from billing.usage u
-          where u.organization_id = _organization_id
-            and u.product_id = _product.id
-            and u.interval = 'day'
-            and u.period > days.day
-        ), 0)
-        - days.included
-      )) / _days, 3)
-    end
-    into _quantity
-    from days;
-
-    _amount := round(_quantity * _product.unit_price, 2);
-
-    if _amount > 0 then
-      _lines := _lines || jsonb_build_object(
-        'type', 'overage',
-        'plan_id', _last_plan.id,
-        'product_id', _product.id,
-        'quantity', _quantity,
-        'unit_price', _product.unit_price,
-        'amount', _amount,
-        'period_start', _start,
-        'period_end', _cycle_end
-      );
-    end if;
-  end loop;
+  _lines := _lines || billing.overage_lines(
+    _organization_id,
+    billing.plan_at(
+      _organization_id,
+      _cycle_end::timestamp at time zone 'UTC' - interval '1 microsecond'
+    ),
+    _start,
+    _cycle_end,
+    _cycle_end
+  );
 
   return billing.discounted(_organization_id, _lines);
 end;
@@ -1517,8 +1541,11 @@ $$;
 -- its last day (billing.invoices.due_on), from the start of the current UTC
 -- day, and returns how many. The unpaid invoice that charges their plan for
 -- the cycle in course is replaced by one for the days before it; what it
--- charges besides stays. The free plan's limits apply from then on. They come
--- back like anyone on the free plan, paying what they owe with the new plan
+-- charges besides stays. What the cycle used until then past what the plan
+-- includes is charged with it, at the plan's prices (billing.overage_lines),
+-- or with their last unpaid invoice when the cycle's is paid; one partly paid
+-- stays as it is. The free plan's limits apply from then on. They come back
+-- like anyone on the free plan, paying what they owe with the new plan
 -- (billing/checkout.ts). pg_cron runs it hourly (apply-due-dates).
 create function billing.apply_due_dates() returns integer
 language plpgsql
@@ -1527,12 +1554,17 @@ set search_path to ''
 as $$
 declare
   _organization record;
-  _current uuid;
+  _unpaid uuid;
+  _overage jsonb;
   _lines jsonb;
   _moved integer := 0;
 begin
   for _organization in
-    select s.organization_id as id, s.plan_id
+    select
+      s.organization_id as id,
+      s.plan_id,
+      billing.cycle_start_at(s.cycle_anchor, current_date) as cycle_start,
+      billing.cycle_start_at(s.cycle_anchor, current_date, 1) as cycle_end
     from billing.subscriptions s
     join billing.plans p on p.id = s.plan_id
     where p.price > 0
@@ -1545,6 +1577,15 @@ begin
       )
     for update of s skip locked
   loop
+    -- Before the move: the cycle includes what the plan does, for all of it.
+    _overage := billing.overage_lines(
+      _organization.id,
+      _organization.plan_id,
+      _organization.cycle_start,
+      _organization.cycle_end,
+      current_date
+    );
+
     update billing.subscription_changes
     set status = 'canceled'
     where organization_id = _organization.id
@@ -1572,49 +1613,60 @@ begin
       and i.due_on < current_date
       and billing.awaits_payment(i);
 
-    select i.id into _current
+    select i.id into _unpaid
     from billing.invoices i
-    join billing.invoices_items t on t.invoice_id = i.id
+    cross join lateral (
+      select exists (
+        select 1
+        from billing.invoices_items t
+        where t.invoice_id = i.id
+          and t.type = 'plan'
+          and t.period_start <= current_date
+          and t.period_end > current_date
+      ) as charges_cycle
+    ) c
     where i.organization_id = _organization.id
       and i.status = 'issued'
-      and t.type = 'plan'
-      and t.period_start <= current_date
-      and t.period_end > current_date
+      and (c.charges_cycle or jsonb_array_length(_overage) > 0)
       and not exists (
         select 1
         from billing.payments p
         where p.invoice_id = i.id
           and p.status = 'succeeded'
-      );
+      )
+    order by c.charges_cycle desc, i.number desc
+    limit 1;
 
     if found then
-      select jsonb_agg(
-        case l.line ->> 'type'
-          when 'plan' then l.line || jsonb_build_object(
+      -- A plan's line for a cycle already over is charged whole.
+      select coalesce(jsonb_agg(
+        case
+          when l.line ->> 'type' = 'plan' and l.share < 1
+          then l.line || jsonb_build_object(
             'quantity', round(l.share, 4),
             'amount', round((l.line ->> 'unit_price')::numeric * l.share, 2),
             'period_end', current_date
           )
           else l.line
         end
-      ) into _lines
+      ), '[]') || _overage into _lines
       from (
         select
           x.line,
           (current_date - (x.line ->> 'period_start')::date)::numeric
             / ((x.line ->> 'period_end')::date
               - (x.line ->> 'period_start')::date) as share
-        from jsonb_array_elements(billing.undiscounted_lines(_current)) x (line)
+        from jsonb_array_elements(billing.undiscounted_lines(_unpaid)) x (line)
       ) l
       where l.line ->> 'type' <> 'plan' or l.share > 0;
 
-      if _lines is null then
+      if jsonb_array_length(_lines) = 0 then
         update billing.invoices
         set status = 'void'
-        where id = _current;
+        where id = _unpaid;
       else
         perform billing.replace_invoice(
-          _current,
+          _unpaid,
           billing.discounted(_organization.id, _lines)
         );
       end if;
