@@ -99,9 +99,7 @@ using (
 );
 
 -- Financial tables: readable by the organization's members, writable only by
--- the system, besides the details of who pays, which its owners keep. A draft
--- invoice is the system's until it is issued: nobody sees it, its items or its
--- payments.
+-- the system, besides the details of who pays, which its owners keep.
 
 alter table billing.accounts enable row level security;
 
@@ -148,7 +146,6 @@ using (
   organization_id = any (array(
     select private.get_authorized_orgs('member')
   ))
-  and status <> 'draft'
 );
 
 alter table billing.invoices_items enable row level security;
@@ -164,7 +161,6 @@ using (
     where i.organization_id = any (array(
       select private.get_authorized_orgs('member')
     ))
-    and i.status <> 'draft'
   )
 );
 
@@ -181,7 +177,6 @@ using (
     where i.organization_id = any (array(
       select private.get_authorized_orgs('member')
     ))
-    and i.status <> 'draft'
   )
 );
 

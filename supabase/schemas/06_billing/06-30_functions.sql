@@ -619,7 +619,7 @@ $$;
 -- billing edge function calls it right after writing an upgrade, and pg_cron
 -- hourly for the downgrades due at the end of a cycle. A move to a paid plan
 -- gives the organization its billing account (billing.ensure_account), and
--- a change that charges is drafted an invoice (billing.draft_change_invoice).
+-- a change that charges is issued an invoice (billing.issue_change_invoice).
 -- Harmless to whoever could call it: it only makes changes already written,
 -- once they are due.
 create function billing.apply_subscription_changes(
@@ -688,7 +688,7 @@ begin
     end if;
 
     if _change.amount > 0 then
-      perform billing.draft_change_invoice(_change.id);
+      perform billing.issue_change_invoice(_change.id);
     end if;
 
     _applied := _applied + 1;
@@ -792,168 +792,65 @@ begin
 end;
 $$;
 
--- The discount lines an invoice gets (06-16): under each plan line, the
--- organization's discount on that plan whose dates hold the line's first
--- day. A percentage is a share of the line (`quantity` the share,
--- `unit_price` the line); a fixed amount is all of it (`quantity` 1), never
--- more than the line.
-create function billing.invoice_discounts(_invoice_id uuid)
-returns table (
-  discount_id uuid,
-  plan_id text,
-  quantity numeric,
-  unit_price numeric,
-  amount numeric,
-  period_start date,
-  period_end date,
-  description text
-)
+-- An invoice's lines with its discounts (06-16): `_lines` as rows of
+-- billing.invoices_items, and under each plan line the organization's
+-- discount on that plan whose dates hold the line's first day. A percentage
+-- is a share of the line (`quantity` the share, `unit_price` the line); a
+-- fixed amount is all of it (`quantity` 1), never more than the line.
+create function billing.discounted(
+  _organization_id uuid,
+  _lines jsonb
+) returns jsonb
 language sql
 stable
-security definer
 set search_path to ''
 as $$
-  select
-    d.id,
-    t.plan_id,
-    coalesce(round(d.percent / 100, 4), 1),
-    case when d.percent is null then -least(d.amount, t.amount) else -t.amount end,
-    -least(t.amount, coalesce(round(t.amount * d.percent / 100, 2), d.amount)),
-    t.period_start,
-    t.period_end,
-    d.description
-  from billing.invoices_items t
-  join billing.invoices i on i.id = t.invoice_id
+  select _lines || coalesce(jsonb_agg(jsonb_build_object(
+    'type', 'discount',
+    'plan_id', l.plan_id,
+    'discount_id', d.id,
+    'description', d.description,
+    'quantity', coalesce(round(d.percent / 100, 4), 1),
+    'unit_price', case
+      when d.percent is null then -least(d.amount, l.amount)
+      else -l.amount
+    end,
+    'amount', -least(
+      l.amount,
+      coalesce(round(l.amount * d.percent / 100, 2), d.amount)
+    ),
+    'period_start', l.period_start,
+    'period_end', l.period_end
+  )), '[]')
+  from jsonb_populate_recordset(null::billing.invoices_items, _lines) l
   join billing.discounts d
-    on d.organization_id = i.organization_id
-    and d.plan_id = t.plan_id
-    and t.period_start >= d.starts_on
-    and t.period_start < d.ends_on
-  where t.invoice_id = _invoice_id
-    and t.type = 'plan'
-    and t.amount > 0;
+    on d.organization_id = _organization_id
+    and d.plan_id = l.plan_id
+    and l.period_start >= d.starts_on
+    and l.period_start < d.ends_on
+  where l.type = 'plan'
+    and l.amount > 0;
 $$;
 
--- Writes an invoice's discount lines anew (billing.invoice_discounts), and
--- its subtotal with them. For an invoice that is still the system's, a draft.
-create function billing.apply_discounts(_invoice_id uuid) returns void
-language plpgsql
-security definer
-set search_path to ''
-as $$
-begin
-  delete from billing.invoices_items
-  where invoice_id = _invoice_id
-    and type = 'discount';
-
-  insert into billing.invoices_items (
-    invoice_id,
-    type,
-    plan_id,
-    discount_id,
-    description,
-    quantity,
-    unit_price,
-    amount,
-    period_start,
-    period_end
-  )
-  select
-    _invoice_id,
-    'discount',
-    d.plan_id,
-    d.discount_id,
-    d.description,
-    d.quantity,
-    d.unit_price,
-    d.amount,
-    d.period_start,
-    d.period_end
-  from billing.invoice_discounts(_invoice_id) d;
-
-  update billing.invoices
-  set subtotal = (
-    select coalesce(sum(t.amount), 0)
-    from billing.invoices_items t
-    where t.invoice_id = _invoice_id
-  )
-  where id = _invoice_id;
-end;
-$$;
-
--- After a discount is given, changed or taken away, its organization's
--- invoices still unpaid follow it: a draft gets its discount lines written
--- anew; an issued one whose discount lines would change is reissued
--- (billing.reissue_invoice), voided for one with the next number. A paid
--- invoice, or one with a payment that succeeded, stays as it was.
-create function billing.refresh_discounts() returns trigger
-language plpgsql
-security definer
-set search_path to ''
-as $$
-declare
-  _invoice record;
-begin
-  for _invoice in
-    select i.id, i.status
-    from billing.invoices i
-    where i.organization_id in (new.organization_id, old.organization_id)
-      and i.status in ('draft', 'issued')
-    order by i.created_at
-  loop
-    if _invoice.status = 'draft' then
-      perform billing.apply_discounts(_invoice.id);
-    elsif not exists (
-      select 1
-      from billing.payments p
-      where p.invoice_id = _invoice.id
-        and p.status = 'succeeded'
-    ) and (
-      select coalesce(jsonb_agg(
-        jsonb_build_array(t.discount_id, t.amount)
-        order by t.discount_id, t.amount
-      ), '[]')
-      from billing.invoices_items t
-      where t.invoice_id = _invoice.id
-        and t.type = 'discount'
-    ) is distinct from (
-      select coalesce(jsonb_agg(
-        jsonb_build_array(d.discount_id, d.amount)
-        order by d.discount_id, d.amount
-      ), '[]')
-      from billing.invoice_discounts(_invoice.id) d
-    ) then
-      perform billing.reissue_invoice(_invoice.id);
-    end if;
-  end loop;
-
-  return null;
-end;
-$$;
-
--- Drafts the invoice of the billing cycle that ends on `_cycle_end` (a UTC
--- day, the first of the next cycle). It charges the plan the next cycle
--- starts on, at its price, in advance; and, for each product the cycle's
--- last plan sells past what it includes, what the cycle used past it. A
--- counter (messages) is charged on the cycle's count past the included
+-- What the billing cycle that ends on `_cycle_end` (a UTC day, the first of
+-- the next cycle) is charged, as rows of billing.invoices_items. The plan the
+-- next cycle starts on, at its price, in advance; and, for each product the
+-- cycle's last plan sells past what it includes, what the cycle used past it.
+-- A counter (messages) is charged on the cycle's count past the included
 -- amount; a gauge (storage), on its level at the end of each day past the
 -- included amount, averaged over the cycle's days. Plans changed during the
--- cycle blend: each day includes what the plan in force at its end
--- includes, and units past it are priced at the plan of the cycle's last day.
--- A discount on the plan gets its line under it (billing.apply_discounts).
+-- cycle blend: each day includes what the plan in force at its end includes,
+-- and units past it are priced at the plan of the cycle's last day.
 --
--- Returns the draft, or null when there is nothing to charge, the cycle's
--- invoice is already written (a voided one is drafted anew), or
--- `_cycle_end` ends no cycle counted from the organization's anchor. A cycle
--- cut short by a move to a paid plan ends none: the move set a new anchor,
--- and its own invoice (billing.draft_change_invoice) charged the cycle it
--- started.
-create function billing.draft_cycle_invoice(
+-- Of a cycle still running, it is what its invoice would be with nothing more
+-- used: messages as counted so far, storage kept at its level of today until
+-- the end, and the plan the change waiting for the next cycle moves to.
+create function billing.cycle_lines(
   _organization_id uuid,
   _cycle_end date
-) returns uuid
+) returns jsonb
 language plpgsql
-security definer
+stable
 set search_path to ''
 as $$
 declare
@@ -966,41 +863,28 @@ declare
   _quantity numeric;
   _amount numeric;
   _lines jsonb := '[]';
-  _invoice_id uuid;
 begin
   select s.cycle_anchor into _anchor
   from billing.subscriptions s
   where s.organization_id = _organization_id;
 
-  if not found then
-    return null;
-  end if;
-
   _start := billing.cycle_start_at(_anchor, _cycle_end - 1);
-
-  if billing.cycle_start_at(_anchor, _cycle_end) <> _cycle_end
-    or _start < _anchor then
-    return null;
-  end if;
-
-  if exists (
-    select 1
-    from billing.invoices i
-    where i.organization_id = _organization_id
-      and i.subscription_change_id is null
-      and i.period_start = _start
-      and i.status <> 'void'
-  ) then
-    return null;
-  end if;
-
   _days := _cycle_end - _start;
 
   select p.* into _next_plan
   from billing.plans p
-  where p.id = billing.plan_at(
-    _organization_id,
-    _cycle_end::timestamp at time zone 'UTC'
+  where p.id = coalesce(
+    (
+      select c.to_plan_id
+      from billing.subscription_changes c
+      where c.organization_id = _organization_id
+        and c.status = 'scheduled'
+        and c.effective_at <= _cycle_end::timestamp at time zone 'UTC'
+    ),
+    billing.plan_at(
+      _organization_id,
+      _cycle_end::timestamp at time zone 'UTC'
+    )
   );
 
   select p.* into _last_plan
@@ -1096,24 +980,72 @@ begin
     end if;
   end loop;
 
-  if jsonb_array_length(_lines) = 0 then
-    return null;
-  end if;
+  return billing.discounted(_organization_id, _lines);
+end;
+$$;
+
+-- Issues an invoice of `_lines` (rows of billing.invoices_items): the next
+-- number in its organization's sequence (the organization's subscription
+-- locked, so two issued at once never share one), and a copy of who it is
+-- made out to, which later edits of the account leave as it was. The currency
+-- is the lines' plan's.
+create function billing.issue_invoice(
+  _organization_id uuid,
+  _subscription_change_id uuid,
+  _period_start date,
+  _period_end date,
+  _lines jsonb
+) returns uuid
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _invoice_id uuid;
+begin
+  perform billing.ensure_account(_organization_id);
+
+  perform 1
+  from billing.subscriptions s
+  where s.organization_id = _organization_id
+  for update;
 
   insert into billing.invoices (
     organization_id,
+    number,
+    subscription_change_id,
     period_start,
     period_end,
     currency,
-    subtotal
+    subtotal,
+    bill_to_name,
+    bill_to_tax_id,
+    bill_to_country
   )
   select
     _organization_id,
-    _start,
-    _cycle_end,
-    coalesce(_next_plan.currency, _last_plan.currency, 'USD'),
-    sum((l ->> 'amount')::numeric)
-  from jsonb_array_elements(_lines) l
+    coalesce((
+      select max(i.number)
+      from billing.invoices i
+      where i.organization_id = _organization_id
+    ), 0) + 1,
+    _subscription_change_id,
+    _period_start,
+    _period_end,
+    (
+      select p.currency
+      from billing.plans p
+      where p.id = _lines -> 0 ->> 'plan_id'
+    ),
+    (
+      select sum(l.amount)
+      from jsonb_populate_recordset(null::billing.invoices_items, _lines) l
+    ),
+    a.name,
+    a.tax_id,
+    a.country
+  from billing.accounts a
+  where a.organization_id = _organization_id
   returning id into _invoice_id;
 
   insert into billing.invoices_items (
@@ -1121,6 +1053,9 @@ begin
     type,
     plan_id,
     product_id,
+    ledger_id,
+    discount_id,
+    description,
     quantity,
     unit_price,
     amount,
@@ -1129,55 +1064,175 @@ begin
   )
   select
     _invoice_id,
-    l ->> 'type',
-    l ->> 'plan_id',
-    l ->> 'product_id',
-    (l ->> 'quantity')::numeric,
-    (l ->> 'unit_price')::numeric,
-    (l ->> 'amount')::numeric,
-    (l ->> 'period_start')::date,
-    (l ->> 'period_end')::date
-  from jsonb_array_elements(_lines) l;
-
-  perform billing.apply_discounts(_invoice_id);
+    l.type,
+    l.plan_id,
+    l.product_id,
+    l.ledger_id,
+    l.discount_id,
+    l.description,
+    l.quantity,
+    l.unit_price,
+    l.amount,
+    l.period_start,
+    l.period_end
+  from jsonb_populate_recordset(null::billing.invoices_items, _lines) l;
 
   return _invoice_id;
 end;
 $$;
 
--- Drafts the invoices of the billing cycles that ended in the last three
--- days, pg_cron's hourly job: first the plan changes due, so a downgrade at a
--- cycle's end is the plan the next one starts on. Three days give the job
--- room to miss runs; each invoice is written once. Returns how many it
--- drafted.
-create function billing.draft_cycle_invoices() returns integer
+-- The invoice the organization's current cycle is heading to
+-- (billing.cycle_lines), computed when asked and written nowhere: it is
+-- issued the day the cycle ends (`period_end`). `items` are rows of
+-- billing.invoices_items. No row when there is nothing to charge, as on a
+-- free plan. Its members read it, and so does the system.
+create function billing.upcoming_invoice(_organization_id uuid)
+returns table (
+  period_start date,
+  period_end date,
+  currency text,
+  subtotal numeric,
+  items jsonb
+)
+language plpgsql
+stable
+security definer
+set search_path to ''
+as $$
+declare
+  _anchor date;
+  _lines jsonb;
+begin
+  if coalesce((select auth.role()), '') in ('anon', 'authenticated')
+    and not _organization_id = any (array(
+      select private.get_authorized_orgs('member')
+    )) then
+    return;
+  end if;
+
+  select s.cycle_anchor into _anchor
+  from billing.subscriptions s
+  where s.organization_id = _organization_id;
+
+  if not found then
+    return;
+  end if;
+
+  period_start := billing.cycle_start_at(_anchor, current_date);
+  period_end := billing.cycle_start_at(_anchor, current_date, 1);
+  _lines := billing.cycle_lines(_organization_id, period_end);
+
+  if jsonb_array_length(_lines) = 0 then
+    return;
+  end if;
+
+  select p.currency into currency
+  from billing.plans p
+  where p.id = _lines -> 0 ->> 'plan_id';
+
+  select sum(l.amount) into subtotal
+  from jsonb_populate_recordset(null::billing.invoices_items, _lines) l;
+
+  items := _lines;
+
+  return next;
+end;
+$$;
+
+-- Issues the invoice of the billing cycle that ended on `_cycle_end`
+-- (billing.cycle_lines). Returns it, or null when there is nothing to charge,
+-- the cycle has its invoice already (besides the ones voided), or
+-- `_cycle_end` ends no cycle counted from the organization's anchor. A cycle
+-- cut short by a move to a paid plan ends none: the move set a new anchor,
+-- and its own invoice (billing.issue_change_invoice) charged the cycle it
+-- started.
+create function billing.issue_cycle_invoice(
+  _organization_id uuid,
+  _cycle_end date
+) returns uuid
 language plpgsql
 security definer
 set search_path to ''
 as $$
 declare
-  _drafted integer;
+  _anchor date;
+  _start date;
+  _lines jsonb;
 begin
-  perform billing.apply_subscription_changes();
-
-  select count(billing.draft_cycle_invoice(
-    s.organization_id,
-    billing.cycle_start_at(s.cycle_anchor, current_date)
-  ))
-  into _drafted
+  select s.cycle_anchor into _anchor
   from billing.subscriptions s
-  where current_date - billing.cycle_start_at(s.cycle_anchor, current_date) < 3;
+  where s.organization_id = _organization_id;
 
-  return _drafted;
+  if not found then
+    return null;
+  end if;
+
+  _start := billing.cycle_start_at(_anchor, _cycle_end - 1);
+
+  if billing.cycle_start_at(_anchor, _cycle_end) <> _cycle_end
+    or _start < _anchor then
+    return null;
+  end if;
+
+  if exists (
+    select 1
+    from billing.invoices i
+    where i.organization_id = _organization_id
+      and i.subscription_change_id is null
+      and i.period_start = _start
+      and i.status <> 'void'
+  ) then
+    return null;
+  end if;
+
+  _lines := billing.cycle_lines(_organization_id, _cycle_end);
+
+  if jsonb_array_length(_lines) = 0 then
+    return null;
+  end if;
+
+  return billing.issue_invoice(
+    _organization_id,
+    null,
+    _start,
+    _cycle_end,
+    _lines
+  );
 end;
 $$;
 
--- Drafts the invoice of a plan change that charges (06-15): one plan line,
+-- Issues the invoices of the billing cycles that ended in the last three
+-- days, pg_cron's hourly job: first the plan changes due, so a downgrade at a
+-- cycle's end is the plan the next one starts on. Three days give the job
+-- room to miss runs; each invoice is issued once. Returns how many it issued.
+create function billing.issue_cycle_invoices() returns integer
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _issued integer;
+begin
+  perform billing.apply_subscription_changes();
+
+  select count(billing.issue_cycle_invoice(
+    s.organization_id,
+    billing.cycle_start_at(s.cycle_anchor, current_date)
+  ))
+  into _issued
+  from billing.subscriptions s
+  where current_date - billing.cycle_start_at(s.cycle_anchor, current_date) < 3;
+
+  return _issued;
+end;
+$$;
+
+-- Issues the invoice of a plan change that charges (06-15): one plan line,
 -- the change's amount, for what is left of the cycle from the day of the
 -- change (all of it, from a free plan, which starts the cycle), and a
--- discount on the plan under it. Returns the
--- draft, or null when the change charges nothing or has its invoice already.
-create function billing.draft_change_invoice(_change_id uuid) returns uuid
+-- discount on the plan under it. Returns it, or null when the change charges
+-- nothing or has its invoice already.
+create function billing.issue_change_invoice(_change_id uuid) returns uuid
 language plpgsql
 security definer
 set search_path to ''
@@ -1186,7 +1241,6 @@ declare
   _change billing.subscription_changes%rowtype;
   _day date;
   _end date;
-  _invoice_id uuid;
 begin
   select c.* into _change
   from billing.subscription_changes c
@@ -1208,97 +1262,32 @@ begin
   from billing.subscriptions s
   where s.organization_id = _change.organization_id;
 
-  insert into billing.invoices (
-    organization_id,
-    subscription_change_id,
-    period_start,
-    period_end,
-    currency,
-    subtotal
-  )
-  select
+  return billing.issue_invoice(
     _change.organization_id,
     _change.id,
     _day,
     _end,
-    p.currency,
-    _change.amount
-  from billing.plans p
-  where p.id = _change.to_plan_id
-  returning id into _invoice_id;
-
-  insert into billing.invoices_items (
-    invoice_id,
-    type,
-    plan_id,
-    quantity,
-    unit_price,
-    amount,
-    period_start,
-    period_end
-  )
-  values (
-    _invoice_id,
-    'plan',
-    _change.to_plan_id,
-    1,
-    _change.amount,
-    _change.amount,
-    _day,
-    _end
+    billing.discounted(
+      _change.organization_id,
+      jsonb_build_array(jsonb_build_object(
+        'type', 'plan',
+        'plan_id', _change.to_plan_id,
+        'quantity', 1,
+        'unit_price', _change.amount,
+        'amount', _change.amount,
+        'period_start', _day,
+        'period_end', _end
+      ))
+    )
   );
-
-  perform billing.apply_discounts(_invoice_id);
-
-  return _invoice_id;
-end;
-$$;
-
--- Issues an invoice: the next number in its organization's sequence (the
--- organization's subscription locked, so two issued at once never share one),
--- and a copy of who it is made out to, which later edits of the account leave
--- as it was.
-create function billing.issue_invoice() returns trigger
-language plpgsql
-security definer
-set search_path to ''
-as $$
-declare
-  _account billing.accounts%rowtype;
-begin
-  select a.* into _account
-  from billing.accounts a
-  where a.organization_id = new.organization_id;
-
-  if not found then
-    raise exception 'Organization % has no billing account to issue invoice % to',
-      new.organization_id, new.id;
-  end if;
-
-  perform 1
-  from billing.subscriptions s
-  where s.organization_id = new.organization_id
-  for update;
-
-  new.number := coalesce((
-    select max(i.number)
-    from billing.invoices i
-    where i.organization_id = new.organization_id
-  ), 0) + 1;
-  new.issued_at := now();
-  new.bill_to_name := _account.name;
-  new.bill_to_tax_id := _account.tax_id;
-  new.bill_to_country := _account.country;
-
-  return new;
 end;
 $$;
 
 -- Reissues an unpaid invoice to its organization's billing account as it is
 -- now, for a payer whose details changed after it was issued: the invoice is
 -- voided, keeps its number and points to its replacement, which has the same
--- lines, its discount lines as the discounts are now (billing.apply_discounts),
--- and the next number. Its owners call it, and so does the system
+-- lines, its discounts as they are now (billing.discounted), and the next
+-- number. Its owners call it, and so does the system
 -- (billing.refresh_discounts); an invoice with a payment that succeeded is
 -- past reissuing.
 create function billing.reissue_invoice(_invoice_id uuid) returns uuid
@@ -1346,62 +1335,89 @@ begin
   set status = 'void'
   where id = _old.id;
 
-  insert into billing.invoices (
-    organization_id,
-    subscription_change_id,
-    period_start,
-    period_end,
-    currency,
-    subtotal
-  )
-  values (
+  _new_id := billing.issue_invoice(
     _old.organization_id,
     _old.subscription_change_id,
     _old.period_start,
     _old.period_end,
-    _old.currency,
-    _old.subtotal
-  )
-  returning id into _new_id;
-
-  insert into billing.invoices_items (
-    invoice_id,
-    type,
-    plan_id,
-    product_id,
-    ledger_id,
-    quantity,
-    unit_price,
-    amount,
-    period_start,
-    period_end
-  )
-  select
-    _new_id,
-    t.type,
-    t.plan_id,
-    t.product_id,
-    t.ledger_id,
-    t.quantity,
-    t.unit_price,
-    t.amount,
-    t.period_start,
-    t.period_end
-  from billing.invoices_items t
-  where t.invoice_id = _old.id
-    and t.type <> 'discount';
-
-  perform billing.apply_discounts(_new_id);
-
-  update billing.invoices
-  set status = 'issued'
-  where id = _new_id;
+    billing.discounted(
+      _old.organization_id,
+      billing.undiscounted_lines(_old.id)
+    )
+  );
 
   update billing.invoices
   set replaced_by = _new_id
   where id = _old.id;
 
   return _new_id;
+end;
+$$;
+
+-- An invoice's lines besides its discounts, as billing.discounted takes them.
+create function billing.undiscounted_lines(_invoice_id uuid) returns jsonb
+language sql
+stable
+set search_path to ''
+as $$
+  select coalesce(jsonb_agg(to_jsonb(t) order by t.type desc, t.id), '[]')
+  from billing.invoices_items t
+  where t.invoice_id = _invoice_id
+    and t.type <> 'discount';
+$$;
+
+-- After a discount is given, changed or taken away, its organization's unpaid
+-- invoices follow it: one whose discount lines would change is reissued
+-- (billing.reissue_invoice), voided for one with the next number. A paid
+-- invoice, or one with a payment that succeeded, stays as it was.
+create function billing.refresh_discounts() returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _invoice record;
+begin
+  for _invoice in
+    select i.id, i.organization_id
+    from billing.invoices i
+    where i.organization_id in (new.organization_id, old.organization_id)
+      and i.status = 'issued'
+      and not exists (
+        select 1
+        from billing.payments p
+        where p.invoice_id = i.id
+          and p.status = 'succeeded'
+      )
+    order by i.number
+  loop
+    if (
+      select jsonb_agg(
+        jsonb_build_array(t.discount_id, t.amount)
+        order by t.discount_id, t.amount
+      )
+      from billing.invoices_items t
+      where t.invoice_id = _invoice.id
+        and t.type = 'discount'
+    ) is distinct from (
+      select jsonb_agg(
+        jsonb_build_array(l.discount_id, l.amount)
+        order by l.discount_id, l.amount
+      )
+      from jsonb_populate_recordset(
+        null::billing.invoices_items,
+        billing.discounted(
+          _invoice.organization_id,
+          billing.undiscounted_lines(_invoice.id)
+        )
+      ) l
+      where l.type = 'discount'
+    ) then
+      perform billing.reissue_invoice(_invoice.id);
+    end if;
+  end loop;
+
+  return null;
 end;
 $$;
 

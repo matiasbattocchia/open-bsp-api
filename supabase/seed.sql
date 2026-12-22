@@ -1335,6 +1335,11 @@ update billing.subscriptions
 set plan_id = 'starter', tier_id = 'starter', cycle_anchor = '2026-11-11'
 where organization_id = '4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e';
 
+-- Its billing account, as moving to a paid plan gives it: Settings → Billing
+-- shows its upcoming invoice, with no invoices yet.
+insert into billing.accounts (organization_id, name, email, country) values
+  ('4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e', 'Plains', 'billing@plains.test', 'UY');
+
 with days as (
   select d::date as day, 40 + (extract(doy from d)::int * 37) % 360 as quantity
   from generate_series(current_date - 59, current_date, interval '1 day') d

@@ -180,8 +180,8 @@ export type Database = {
           created_at: string
           currency: string
           id: string
-          issued_at: string | null
-          number: number | null
+          issued_at: string
+          number: number
           organization_id: string
           period_end: string | null
           period_start: string | null
@@ -199,8 +199,8 @@ export type Database = {
           created_at?: string
           currency?: string
           id?: string
-          issued_at?: string | null
-          number?: number | null
+          issued_at?: string
+          number: number
           organization_id: string
           period_end?: string | null
           period_start?: string | null
@@ -217,8 +217,8 @@ export type Database = {
           created_at?: string
           currency?: string
           id?: string
-          issued_at?: string | null
-          number?: number | null
+          issued_at?: string
+          number?: number
           organization_id?: string
           period_end?: string | null
           period_start?: string | null
@@ -767,7 +767,6 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      apply_discounts: { Args: { _invoice_id: string }; Returns: undefined }
       apply_subscription_changes: {
         Args: { _organization_id?: string }
         Returns: number
@@ -786,6 +785,10 @@ export type Database = {
           error: true
         } & "the function billing.cycle_end with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
       }
+      cycle_lines: {
+        Args: { _cycle_end: string; _organization_id: string }
+        Returns: Json
+      }
       cycle_start: {
         Args: { "": Database["billing"]["Tables"]["subscriptions"]["Row"] }
         Returns: {
@@ -796,28 +799,29 @@ export type Database = {
         Args: { _anchor: string; _cycles?: number; _on: string }
         Returns: string
       }
-      draft_change_invoice: { Args: { _change_id: string }; Returns: string }
-      draft_cycle_invoice: {
+      discounted: {
+        Args: { _lines: Json; _organization_id: string }
+        Returns: Json
+      }
+      ensure_account: { Args: { _organization_id: string }; Returns: undefined }
+      issue_change_invoice: { Args: { _change_id: string }; Returns: string }
+      issue_cycle_invoice: {
         Args: { _cycle_end: string; _organization_id: string }
         Returns: string
       }
-      draft_cycle_invoices: {
+      issue_cycle_invoices: {
         Args: Record<PropertyKey, never>
         Returns: number
       }
-      ensure_account: { Args: { _organization_id: string }; Returns: undefined }
-      invoice_discounts: {
-        Args: { _invoice_id: string }
-        Returns: {
-          amount: number
-          description: string
-          discount_id: string
-          period_end: string
-          period_start: string
-          plan_id: string
-          quantity: number
-          unit_price: number
-        }[]
+      issue_invoice: {
+        Args: {
+          _lines: Json
+          _organization_id: string
+          _period_end: string
+          _period_start: string
+          _subscription_change_id: string
+        }
+        Returns: string
       }
       plan_at: {
         Args: { _at: string; _organization_id: string }
@@ -831,6 +835,17 @@ export type Database = {
       remaining: {
         Args: { _organization_id: string; _product_id: string }
         Returns: number
+      }
+      undiscounted_lines: { Args: { _invoice_id: string }; Returns: Json }
+      upcoming_invoice: {
+        Args: { _organization_id: string }
+        Returns: {
+          currency: string
+          items: Json
+          period_end: string
+          period_start: string
+          subtotal: number
+        }[]
       }
       update_usage: {
         Args: {

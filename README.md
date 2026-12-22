@@ -420,10 +420,12 @@ Extra storage is charged on the period's average: the storage kept at the end of
 each day, above the plan's included storage, averaged over the period's days.
 Extra messages and storage are billed for the period they were used, at the
 prices of the plan the period ended on; the plan itself, in advance. A period's
-invoice is drafted when it ends, and an upgrade that costs gets one of its own.
-Invoices are issued by hand and numbered in sequence for whoever pays them. An
-organization's owners see them, with their payments, in Settings → Billing,
-where they also say who they are made out to: name, email, tax ID and country.
+invoice is issued when it ends, and an upgrade that costs gets one of its own,
+at once; they are numbered in sequence for each organization, and their amounts
+are before tax. An organization's members see them in Settings → Billing, with
+their payments and the upcoming one: what the period's invoice would be with
+nothing more used. Its owners say there who they are made out to: name, email,
+tax ID and country.
 
 Plans are billed by periods a month long, in UTC days. On Free a period is a
 calendar month. Moving from Free to a paid plan starts a period that day, at the

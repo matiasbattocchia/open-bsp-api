@@ -1,26 +1,26 @@
--- What an organization is charged, in its plan's currency. Drafted by
--- billing.draft_cycle_invoice when a billing cycle ends, and by
--- billing.draft_change_invoice for an upgrade that charges; reviewed and
--- issued by hand. Issuing numbers it in its organization's sequence and copies
--- who it is made out to (billing.issue_invoice); succeeded payments that cover
--- it mark it paid (billing.settle_invoice). A draft voided is drafted anew; an
--- unpaid invoice reissued is voided and points to the one that replaced it
--- (billing.reissue_invoice).
+-- What an organization is charged, in its plan's currency, before tax:
+-- whoever collects the payment adds it. Issued by billing.issue_cycle_invoice
+-- when a billing cycle ends, and by billing.issue_change_invoice for an
+-- upgrade that charges, numbered in its organization's sequence and with a
+-- copy of who it is made out to (billing.issue_invoice); until then a cycle's
+-- is billing.upcoming_invoice, computed when asked. Succeeded payments that
+-- cover it mark it paid (billing.settle_invoice). An unpaid invoice reissued
+-- is voided and points to the one that replaced it (billing.reissue_invoice).
 create table billing.invoices (
   id uuid default gen_random_uuid() not null,
   organization_id uuid not null,
-  -- Sequential per organization, from 1, given when the invoice is issued.
-  number integer,
+  -- Sequential per organization, from 1.
+  number integer not null,
   -- The plan change it charges; null for a cycle's invoice.
   subscription_change_id uuid,
   -- In UTC days, the end excluded: the cycle a cycle's invoice closes, or
   -- what is left of the cycle for a plan change's.
   period_start date,
   period_end date,
-  status text not null default 'draft',
+  status text not null default 'issued',
   currency text default 'USD' not null,
   subtotal numeric not null default 0,
-  issued_at timestamp with time zone,
+  issued_at timestamp with time zone default now() not null,
   -- Who it was made out to when issued, copied from billing.accounts: later
   -- edits there reach only the invoices issued after.
   bill_to_name text,
@@ -47,11 +47,6 @@ add constraint invoices_replaced_by_fkey
 foreign key (replaced_by)
 references billing.invoices(id);
 
--- A draft has no number yet; an issued or paid invoice has one, for good.
-alter table only billing.invoices
-add constraint invoices_number_check
-check (status = 'void' or (status = 'draft') = (number is null));
-
 create unique index invoices_organization_id_number_key
 on billing.invoices
 using btree (organization_id, number);
@@ -70,7 +65,7 @@ where subscription_change_id is null and status <> 'void';
 
 alter table only billing.invoices
 add constraint invoices_status_check
-check (status in ('draft', 'issued', 'paid', 'void'));
+check (status in ('issued', 'paid', 'void'));
 
 create index invoices_organization_id_idx
 on billing.invoices

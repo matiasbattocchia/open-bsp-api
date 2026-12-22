@@ -42,3 +42,8 @@ to authenticated, anon;
 -- An owner reissues an unpaid invoice of theirs; the function checks it.
 grant execute on function billing.reissue_invoice(uuid)
 to authenticated, anon;
+
+-- Its members read where the current cycle's invoice is heading; the function
+-- checks it.
+grant execute on function billing.upcoming_invoice(uuid)
+to authenticated, anon;

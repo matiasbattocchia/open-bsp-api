@@ -3,7 +3,7 @@
 -- between starts_on and ends_on (that day excluded), whole: three monthly
 -- cycles from the day the first starts is three invoices, whatever day each
 -- organization's cycle starts on. Each plan line of a cycle it covers gets a
--- discount line under it (billing.invoice_discounts), and the invoices still
+-- discount line under it (billing.discounted), and the invoices still
 -- unpaid follow it when it changes (billing.refresh_discounts).
 create table billing.discounts (
   id uuid default gen_random_uuid() not null,
