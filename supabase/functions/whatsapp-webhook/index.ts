@@ -1186,11 +1186,26 @@ async function processMessage(request: Request): Promise<Response> {
             for (const thread of history.threads) {
               // The thread's context identifies the contact for the whole
               // conversation. Register the address it is filed under and key
-              // every message in the thread to it.
-              const filed = addressOf({
+              // every message in the thread to it. A thread without one names
+              // no single contact (a group's carries group_id on its
+              // messages): it is left out, and the rest of the history goes
+              // in.
+              const filed = thread.context && addressOf({
                 phone: thread.context.wa_id,
                 bsuid: thread.context.user_id,
-              })!;
+              });
+
+              if (!thread.context || !filed) {
+                log.warn("History thread without a contact, skipped", {
+                  organization_id,
+                  organization_address,
+                  thread_id: thread.id,
+                  messages: thread.messages.length,
+                  group: thread.messages.some((m) => m.group_id),
+                });
+                continue;
+              }
+
               const contact_address = filed.address;
 
               contacts_addresses.push({

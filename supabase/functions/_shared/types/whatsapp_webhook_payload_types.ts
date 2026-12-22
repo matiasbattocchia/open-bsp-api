@@ -118,7 +118,9 @@ export type WebhookHistoryMessage = WebhookMessageBase & {
 // History thread containing messages
 export type WebhookHistoryThread = {
   id?: string; // User phone number; omitted for username users w/o available phone.
-  context: { // The contact this thread/conversation is with.
+  // The contact this thread/conversation is with; absent from a thread that
+  // names no single contact.
+  context?: {
     wa_id?: string; // User phone number, when available.
     user_id: string; // Business-scoped user ID (BSUID).
     parent_user_id?: string; // Only if parent BSUIDs are enabled.
