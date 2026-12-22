@@ -136,6 +136,9 @@ using (
   ))
 );
 
+-- No policy: the system's alone.
+alter table billing.checkouts enable row level security;
+
 alter table billing.invoices enable row level security;
 
 create policy "members can read their org invoices"

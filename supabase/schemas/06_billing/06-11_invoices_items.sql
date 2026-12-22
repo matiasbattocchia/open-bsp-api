@@ -47,7 +47,7 @@ references billing.products(id);
 
 alter table only billing.invoices_items
 add constraint invoices_items_type_check
-check (type in ('plan', 'discount', 'credit', 'overage'));
+check (type in ('plan', 'upgrade', 'discount', 'credit', 'overage'));
 
 create index invoices_items_invoice_id_idx
 on billing.invoices_items

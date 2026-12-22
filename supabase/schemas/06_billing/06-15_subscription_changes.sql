@@ -1,9 +1,10 @@
 -- A plan change. An organization is billed by cycles, a month long from its
 -- anchor (billing.subscriptions.cycle_anchor), in UTC days; usage is counted
 -- by them. An upgrade takes effect at once. From a free plan it starts a
--- cycle that day, the anchor moving to it, and `amount` is the plan's price;
--- between paid plans, `amount` is the price difference for the days left in
--- the cycle, the day of the change included. A downgrade waits for the next
+-- cycle that day, the anchor moving to it, and `amount` is the plan's price,
+-- paid upfront (billing.complete_checkout) and invoiced at once; between paid
+-- plans, `amount` is the price difference for the days left in the cycle, the
+-- day of the change included, and goes on the cycle's invoice. A downgrade waits for the next
 -- cycle, when the counters start over, so a plan's lower caps never meet a
 -- cycle already past them, and leaves the anchor where it is. A cycle's
 -- included quantity blends its plans by the days each was in force, which

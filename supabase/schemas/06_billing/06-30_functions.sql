@@ -619,7 +619,7 @@ $$;
 -- billing edge function calls it right after writing an upgrade, and pg_cron
 -- hourly for the downgrades due at the end of a cycle. A move to a paid plan
 -- gives the organization its billing account (billing.ensure_account), and
--- a change that charges is issued an invoice (billing.issue_change_invoice).
+-- one from a free plan is issued its invoice (billing.issue_change_invoice).
 -- Harmless to whoever could call it: it only makes changes already written,
 -- once they are due.
 create function billing.apply_subscription_changes(
@@ -687,7 +687,7 @@ begin
       perform billing.ensure_account(_change.organization_id);
     end if;
 
-    if _change.amount > 0 then
+    if _change.starts_cycle and _change.amount > 0 then
       perform billing.issue_change_invoice(_change.id);
     end if;
 
@@ -840,7 +840,9 @@ $$;
 -- amount; a gauge (storage), on its level at the end of each day past the
 -- included amount, averaged over the cycle's days. Plans changed during the
 -- cycle blend: each day includes what the plan in force at its end includes,
--- and units past it are priced at the plan of the cycle's last day.
+-- and units past it are priced at the plan of the cycle's last day. An upgrade
+-- between paid plans made during the cycle is charged with it: the price
+-- difference for the days that were left (06-15).
 --
 -- Of a cycle still running, it is what its invoice would be with nothing more
 -- used: messages as counted so far, storage kept at its level of today until
@@ -905,6 +907,25 @@ begin
       'period_end', billing.cycle_start_at(_anchor, _cycle_end, 1)
     );
   end if;
+
+  select _lines || coalesce(jsonb_agg(jsonb_build_object(
+    'type', 'upgrade',
+    'plan_id', c.to_plan_id,
+    'quantity', 1,
+    'unit_price', c.amount,
+    'amount', c.amount,
+    'period_start', (c.effective_at at time zone 'UTC')::date,
+    'period_end', _cycle_end
+  ) order by c.effective_at), '[]')
+  into _lines
+  from billing.subscription_changes c
+  join billing.plans f on f.id = c.from_plan_id
+  where c.organization_id = _organization_id
+    and c.status = 'applied'
+    and c.amount > 0
+    and f.price > 0
+    and c.effective_at >= _start::timestamp at time zone 'UTC'
+    and c.effective_at < _cycle_end::timestamp at time zone 'UTC';
 
   for _product in
     select p.id, p.kind, pp.unit_price
@@ -1227,11 +1248,11 @@ begin
 end;
 $$;
 
--- Issues the invoice of a plan change that charges (06-15): one plan line,
--- the change's amount, for what is left of the cycle from the day of the
--- change (all of it, from a free plan, which starts the cycle), and a
--- discount on the plan under it. Returns it, or null when the change charges
--- nothing or has its invoice already.
+-- Issues the invoice of a move from a free plan to a paid one (06-15), which
+-- starts a cycle: the plan's line for it, and a discount on the plan under
+-- it. Returns it, or null when the change charges nothing or has its invoice
+-- already. An upgrade between paid plans has none: the cycle's invoice
+-- charges it (billing.cycle_lines).
 create function billing.issue_change_invoice(_change_id uuid) returns uuid
 language plpgsql
 security definer
@@ -1418,6 +1439,162 @@ begin
   end loop;
 
   return null;
+end;
+$$;
+
+-- Makes what a checkout paid for (06-17), once: its unpaid invoices get their
+-- payment, and the organization moves to its plan, with that invoice paid.
+-- `_account` is what Paddle says of the payer: customer_id, subscription_id,
+-- and the email, country, business_name and tax_id given there, which fill
+-- the billing account where it is blank.
+--
+-- Returns false when the organization got to a paid plan some other way in
+-- between: the plan was paid twice, and its subscription and its share of the
+-- payment are to give back.
+create function billing.complete_checkout(
+  _checkout_id text,
+  _method text,
+  _account jsonb
+) returns boolean
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _checkout billing.checkouts%rowtype;
+  _line record;
+  _invoice_id uuid;
+  _next_id uuid;
+  _change_id uuid;
+begin
+  select c.* into _checkout
+  from billing.checkouts c
+  where c.id = _checkout_id
+  for update;
+
+  if not found then
+    raise exception 'No checkout %', _checkout_id
+      using errcode = 'no_data_found';
+  end if;
+
+  if _checkout.completed_at is not null then
+    return true;
+  end if;
+
+  update billing.checkouts
+  set completed_at = now()
+  where id = _checkout_id;
+
+  perform billing.ensure_account(_checkout.organization_id);
+
+  update billing.accounts a
+  set paddle_customer_id = _account ->> 'customer_id',
+      name = case
+        when a.tax_id is null then coalesce(_account ->> 'business_name', a.name)
+        else a.name
+      end,
+      email = coalesce(a.email, _account ->> 'email'),
+      tax_id = coalesce(a.tax_id, _account ->> 'tax_id'),
+      country = coalesce(a.country, _account ->> 'country')
+  where a.organization_id = _checkout.organization_id;
+
+  for _line in
+    select l.invoice_id, l.amount
+    from jsonb_to_recordset(_checkout.invoices) l(invoice_id uuid, amount numeric)
+  loop
+    -- One reissued since is paid through the one that replaced it.
+    _invoice_id := _line.invoice_id;
+
+    loop
+      select i.replaced_by into _next_id
+      from billing.invoices i
+      where i.id = _invoice_id;
+
+      exit when _next_id is null;
+      _invoice_id := _next_id;
+    end loop;
+
+    insert into billing.payments (
+      invoice_id,
+      organization_id,
+      amount,
+      method,
+      status,
+      external_id
+    )
+    values (
+      _invoice_id,
+      _checkout.organization_id,
+      _line.amount,
+      _method,
+      'succeeded',
+      _checkout_id
+    );
+  end loop;
+
+  if _checkout.plan_id is null then
+    return true;
+  end if;
+
+  if exists (
+    select 1
+    from billing.subscriptions s
+    join billing.plans p on p.id = s.plan_id
+    where s.organization_id = _checkout.organization_id
+      and p.price > 0
+  ) then
+    return false;
+  end if;
+
+  update billing.accounts
+  set paddle_subscription_id = _account ->> 'subscription_id'
+  where organization_id = _checkout.organization_id;
+
+  update billing.subscription_changes
+  set status = 'canceled'
+  where organization_id = _checkout.organization_id
+    and status = 'scheduled';
+
+  insert into billing.subscription_changes (
+    organization_id,
+    from_plan_id,
+    to_plan_id,
+    agent_id,
+    effective_at,
+    amount
+  )
+  select
+    s.organization_id,
+    s.plan_id,
+    _checkout.plan_id,
+    _checkout.agent_id,
+    now(),
+    _checkout.price
+  from billing.subscriptions s
+  where s.organization_id = _checkout.organization_id
+  returning id into _change_id;
+
+  perform billing.apply_subscription_changes(_checkout.organization_id);
+
+  insert into billing.payments (
+    invoice_id,
+    organization_id,
+    amount,
+    method,
+    status,
+    external_id
+  )
+  select
+    i.id,
+    i.organization_id,
+    i.subtotal,
+    _method,
+    'succeeded',
+    _checkout_id
+  from billing.invoices i
+  where i.subscription_change_id = _change_id;
+
+  return true;
 end;
 $$;
 

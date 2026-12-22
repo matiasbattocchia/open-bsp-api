@@ -6,7 +6,7 @@ export type SubscriptionChange =
 
 /** A plan change the request cannot make, with the HTTP status that says so. */
 export class PlanChangeError extends Error {
-  constructor(message: string, readonly status: 402 | 404 | 409) {
+  constructor(message: string, readonly status: 402 | 404 | 409 | 501) {
     super(message);
   }
 }
@@ -43,8 +43,10 @@ export function upgradeAmount(
  * Moves an organization to a plan (billing.subscription_changes): a pricier
  * one now, charging upgradeAmount; any other when the billing cycle ends. A
  * new change cancels the one waiting, and picking the current plan only
- * cancels it. An upgrade is paid, so it needs `paid`: the caller vouching
- * that the charge is settled.
+ * cancels it. A move from a free plan is paid upfront, through a checkout
+ * (openCheckout), or with `paid`: an operator vouching for it. An upgrade
+ * between paid plans goes on the cycle's invoice, so an organization that
+ * owes one already settles it first.
  */
 export async function changePlan(
   db: SupabaseClient<Database>,
@@ -87,10 +89,26 @@ export async function changePlan(
   const upgrade = plan.price > fromPrice;
 
   if (upgrade && !paid) {
-    throw new PlanChangeError(
-      "An upgrade is paid, and there is no checkout yet",
-      402,
-    );
+    if (fromPrice === 0) {
+      throw new PlanChangeError(
+        "A move from a free plan is paid upfront, through a checkout",
+        402,
+      );
+    }
+
+    const { count } = await billing
+      .from("invoices")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", organization_id)
+      .eq("status", "issued")
+      .throwOnError();
+
+    if (count) {
+      throw new PlanChangeError(
+        "The organization has an unpaid invoice: it goes first",
+        402,
+      );
+    }
   }
 
   await billing

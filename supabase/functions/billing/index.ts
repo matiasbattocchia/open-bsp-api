@@ -11,11 +11,11 @@ import {
   type ManagementEnv,
   requireRoles,
 } from "../_shared/management_auth.ts";
+import { openCheckout } from "./checkout.ts";
 import { changePlan, PlanChangeError } from "./plans.ts";
 
-// The service role (an operator, and the payment webhook to come) or an
-// organization's owner: a plan is money, on the control side of the admin
-// line, like API keys and webhooks.
+// The service role (an operator) or an organization's owner: a plan is money,
+// on the control side of the admin line, like API keys and webhooks.
 const app = new Hono<ManagementEnv>();
 
 app.use("*", cors());
@@ -49,8 +49,9 @@ app.use("*", async (c, next) => {
   await authenticate(c, () => requireRoles(["owner"])(c, next));
 });
 
-// Moves the organization to a plan: a pricier one now (the service role only,
-// until there is checkout), any other when the billing cycle ends. Picking the
+// Moves the organization to a plan: a pricier one now, any other when the
+// billing cycle ends. A move from a free plan is the service role's here: an
+// owner makes it by paying for it (/billing/checkout). Picking the
 // current plan cancels a change waiting for it. Answers the change made or
 // scheduled, or null when none waits.
 app.post("/billing/plan", async (c) => {
@@ -78,6 +79,35 @@ app.post("/billing/plan", async (c) => {
   log.info(`Plan change for organization ${organization_id}`, change);
 
   return c.json({ change });
+});
+
+// Opens a payment at Paddle for the organization's unpaid invoices and, with
+// `plan_id`, its move from a free plan to that one. Answers what the browser
+// opens it with; the plan moves when the payment lands (paddle-webhook).
+app.post("/billing/checkout", async (c) => {
+  const { organization_id, plan_id } = await c.req.json<{
+    organization_id?: string;
+    plan_id?: string;
+  }>();
+
+  if (!organization_id) {
+    throw new HTTPException(400, { message: "organization_id is required" });
+  }
+
+  const service = isServiceRole(c.req.header("Authorization"));
+
+  const checkout = await openCheckout(createUnsecureClient(), {
+    organization_id,
+    plan_id: plan_id ?? null,
+    agent_id: service ? null : await getOwnAgentId(c, organization_id),
+  });
+
+  log.info(`Checkout for organization ${organization_id}`, {
+    transaction_id: checkout.transaction_id,
+    plan_id,
+  });
+
+  return c.json(checkout);
 });
 
 Deno.serve(app.fetch);

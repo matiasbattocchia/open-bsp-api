@@ -420,26 +420,29 @@ Extra storage is charged on the period's average: the storage kept at the end of
 each day, above the plan's included storage, averaged over the period's days.
 Extra messages and storage are billed for the period they were used, at the
 prices of the plan the period ended on; the plan itself, in advance. A period's
-invoice is issued when it ends, and an upgrade that costs gets one of its own,
-at once; they are numbered in sequence for each organization, and their amounts
-are before tax. An organization's members see them in Settings → Billing, with
-their payments and the upcoming one: what the period's invoice would be with
-nothing more used. Its owners say there who they are made out to: name, email,
-tax ID and country.
+invoice is issued when it ends, and a move from Free to a paid plan gets one of
+its own, at once; they are numbered in sequence for each organization, and their
+amounts are before tax. An organization's members see them in Settings →
+Billing, with their payments and the upcoming one: what the period's invoice
+would be with nothing more used. Its owners say there who they are made out to:
+name, email, tax ID and country.
 
 Plans are billed by periods a month long, in UTC days. On Free a period is a
 calendar month. Moving from Free to a paid plan starts a period that day, at the
 plan's full price, and the next ones start on that day of each month (on its
 last day, in a month without it). An upgrade between paid plans takes effect at
-once: it costs the price difference for the days left in the period, and that
-period's included messages are blended, each plan's counted for the days it was
-in force. A downgrade takes effect when the period ends, as its counts start
-over. An owner can downgrade, or cancel a downgrade, in Settings → Plans or with
-`POST /functions/v1/billing/plan` (`organization_id`, `plan_id`; the current
-plan cancels a downgrade).
+once: the price difference for the days left in the period goes on that period's
+invoice, and its included messages are blended, each plan's counted for the days
+it was in force. A downgrade takes effect when the period ends, as its counts
+start over. An owner changes plans in Settings → Plans or, between paid plans or
+down, with `POST /functions/v1/billing/plan` (`organization_id`, `plan_id`; the
+current plan cancels a downgrade).
 
-There are no online payments yet: to upgrade, or for higher limits or a special
-feature, [get in touch](#community).
+Payments are made at [Paddle](https://www.paddle.com), the seller of record,
+which adds the tax and emails the receipt. A move from Free is paid upfront,
+together with any invoice left unpaid; an owner also pays those on their own, in
+Settings → Billing. An organization that owes one can't upgrade before paying
+it. For higher limits or a special feature, [get in touch](#community).
 
 AI Credits apply only when agents use the built-in LLM gateway. Configuring an
 agent with your own provider API key (`api_key` in the agent's `vault`) bypasses
@@ -595,6 +598,23 @@ their data. To keep them, unschedule it:
 ```sql
 select cron.unschedule('delete-inactive-organizations');
 ```
+
+**Payments (optional).** Plans are paid through [Paddle](https://www.paddle.com)
+once the edge functions have these secrets. Without them, the app says that
+there are no online payments, and an operator changes plans with the service
+role (`POST /functions/v1/billing/plan`).
+
+- **PADDLE_API_KEY**: from Paddle > Developer tools > Authentication; a
+  sandbox's key (`pdl_sdbx_...`) uses Paddle's sandbox
+- **PADDLE_CLIENT_TOKEN**: a client-side token, from the same page
+- **PADDLE_WEBHOOK_SECRET**: the secret of a notification destination (Developer
+  tools > Notifications) with the URL
+  `https://{project_id}.supabase.co/functions/v1/paddle-webhook` and the events
+  `transaction.completed`, `adjustment.created` and `adjustment.updated`
+
+Paddle opens checkouts only with a default payment link set (Checkout > Checkout
+settings) and, outside the sandbox, on a domain it approved. No products are
+needed there: names and prices are sent with each payment.
 
 ## WhatsApp integration
 

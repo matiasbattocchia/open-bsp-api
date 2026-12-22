@@ -16,6 +16,8 @@ export type Database = {
           email: string | null
           name: string
           organization_id: string
+          paddle_customer_id: string | null
+          paddle_subscription_id: string | null
           tax_id: string | null
           updated_at: string
         }
@@ -26,6 +28,8 @@ export type Database = {
           email?: string | null
           name: string
           organization_id: string
+          paddle_customer_id?: string | null
+          paddle_subscription_id?: string | null
           tax_id?: string | null
           updated_at?: string
         }
@@ -35,6 +39,8 @@ export type Database = {
           email?: string | null
           name?: string
           organization_id?: string
+          paddle_customer_id?: string | null
+          paddle_subscription_id?: string | null
           tax_id?: string | null
           updated_at?: string
         }
@@ -84,6 +90,57 @@ export type Database = {
               "interval",
               "period",
             ]
+          },
+        ]
+      }
+      checkouts: {
+        Row: {
+          agent_id: string | null
+          amount: number
+          completed_at: string | null
+          created_at: string
+          currency: string
+          id: string
+          invoices: NonNullable<Json>
+          organization_id: string
+          plan_id: string | null
+          price: number | null
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent_id?: string | null
+          amount: number
+          completed_at?: string | null
+          created_at?: string
+          currency: string
+          id: string
+          invoices?: NonNullable<Json>
+          organization_id: string
+          plan_id?: string | null
+          price?: number | null
+          updated_at?: string
+        }
+        Update: {
+          agent_id?: string | null
+          amount?: number
+          completed_at?: string | null
+          created_at?: string
+          currency?: string
+          id?: string
+          invoices?: NonNullable<Json>
+          organization_id?: string
+          plan_id?: string | null
+          price?: number | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "checkouts_plan_id_fkey"
+            columns: ["plan_id"]
+            isOneToOne: false
+            referencedRelation: "plans"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -777,6 +834,10 @@ export type Database = {
           _organization_id: string
           _product_id: string
         }
+        Returns: boolean
+      }
+      complete_checkout: {
+        Args: { _account: Json; _checkout_id: string; _method: string }
         Returns: boolean
       }
       cycle_end: {

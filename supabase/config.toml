@@ -49,6 +49,11 @@ verify_jwt = false
 import_map = "./functions/deno.json"
 entrypoint = "./functions/billing/index.ts"
 
+[functions.paddle-webhook]
+verify_jwt = false
+import_map = "./functions/deno.json"
+entrypoint = "./functions/paddle-webhook/index.ts"
+
 [functions.tiktok-management]
 verify_jwt = false
 import_map = "./functions/deno.json"
