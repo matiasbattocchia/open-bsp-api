@@ -446,12 +446,17 @@ $$;
 -- messages_media, tens of thousands of random reads that pass the API's
 -- statement timeout when those pages are not cached. A hash join reads
 -- messages_media once instead.
+--
+-- That read takes seconds when the pages come from disk, past the 8 s every
+-- REST call gets: this function has a minute (PostgREST applies a function's
+-- statement_timeout to its call).
 create function public.unreferenced_media(n integer) returns setof text
 language sql
 stable
 security definer
 set search_path to ''
 set enable_nestloop to off
+set statement_timeout to '60s'
 as $$
   with pictures as (
     select unnest(public.media_files(a.extra)) as name
