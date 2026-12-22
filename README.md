@@ -440,9 +440,13 @@ current plan cancels a downgrade).
 
 Payments are made at [Paddle](https://www.paddle.com), the seller of record,
 which adds the tax and emails the receipt. A move from Free is paid upfront,
-together with any invoice left unpaid; an owner also pays those on their own, in
-Settings → Billing. An organization that owes one can't upgrade before paying
-it. For higher limits or a special feature, [get in touch](#community).
+together with any invoice left unpaid. The invoices that follow are charged to
+the same payment method, at noon UTC of the day they are issued; one that could
+not be charged is paid by an owner in Settings → Billing, with another method if
+need be. An organization that owes one can't upgrade before paying it. A move to
+Free, a cancellation at Paddle or the deletion of the organization ends the
+charges, after what was used is paid. For higher limits or a special feature,
+[get in touch](#community).
 
 AI Credits apply only when agents use the built-in LLM gateway. Configuring an
 agent with your own provider API key (`api_key` in the agent's `vault`) bypasses
@@ -612,7 +616,8 @@ role (`POST /functions/v1/billing/plan`).
 - **PADDLE_WEBHOOK_SECRET**: Paddle > Events > Notifications > the destination's
   menu > Edit destination. The destination has the URL
   `https://{project_id}.supabase.co/functions/v1/paddle-webhook` and the events
-  `transaction.completed`, `adjustment.created` and `adjustment.updated`
+  `transaction.completed`, `transaction.past_due`, `subscription.updated`,
+  `subscription.canceled`, `adjustment.created` and `adjustment.updated`
 
 Paddle opens checkouts only with a default payment link set (Checkout > Checkout
 settings) and, outside the sandbox, on a domain it approved. No products are

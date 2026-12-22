@@ -12,6 +12,7 @@ import {
   requireRoles,
 } from "../_shared/management_auth.ts";
 import { openCheckout } from "./checkout.ts";
+import { collect } from "./collect.ts";
 import { changePlan, PlanChangeError } from "./plans.ts";
 
 // The service role (an operator) or an organization's owner: a plan is money,
@@ -108,6 +109,17 @@ app.post("/billing/checkout", async (c) => {
   });
 
   return c.json(checkout);
+});
+
+// Collects the invoices of the organizations with a subscription at Paddle,
+// and ends the subscriptions of those that left: the hourly collect-invoices
+// job.
+app.post("/billing/collect", async (c) => {
+  if (!isServiceRole(c.req.header("Authorization"))) {
+    throw new HTTPException(403, { message: "For the service role only" });
+  }
+
+  return c.json({ collections: await collect(createUnsecureClient()) });
 });
 
 Deno.serve(app.fetch);

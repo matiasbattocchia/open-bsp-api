@@ -836,8 +836,30 @@ export type Database = {
         }
         Returns: boolean
       }
+      collections: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          currency: string
+          due: number
+          invoice_id: string
+          lines: Json
+          number: number
+          organization_id: string
+          paddle_subscription_id: string
+          renews_on: string
+        }[]
+      }
       complete_checkout: {
         Args: { _account: Json; _checkout_id: string; _method: string }
+        Returns: boolean
+      }
+      complete_collection: {
+        Args: {
+          _method: string
+          _paddle_subscription_id: string
+          _paid: number
+          _transaction_id: string
+        }
         Returns: boolean
       }
       cycle_end: {

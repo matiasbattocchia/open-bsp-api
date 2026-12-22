@@ -1336,7 +1336,7 @@ set plan_id = 'starter', tier_id = 'starter', cycle_anchor = '2026-11-11'
 where organization_id = '4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e';
 
 -- Its billing account, as moving to a paid plan gives it: Settings → Billing
--- shows its upcoming invoice, with no invoices yet.
+-- shows its upcoming invoice, over the last cycle's (issued below).
 insert into billing.accounts (organization_id, name, email, country) values
   ('4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e', 'Plains', 'billing@plains.test', 'UY');
 
@@ -1356,6 +1356,15 @@ from days,
 group by interval, period
 on conflict (organization_id, product_id, interval, period)
 do update set quantity = billing.usage.quantity + excluded.quantity;
+
+-- Plains' invoice for the cycle that just ended, on its way to be charged to
+-- the saved payment method, as billing/collect leaves it.
+select billing.issue_cycle_invoice('4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e', billing.cycle_start_at('2026-11-11', current_date));
+
+insert into billing.payments (invoice_id, organization_id, amount, method, status)
+select id, organization_id, subtotal, 'paddle', 'pending'
+from billing.invoices
+where organization_id = '4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e';
 
 -- Mountain Peaks paid for starter for two cycles, from the 1st two months
 -- ago, and moved back to free this month: its billing account, the plan
@@ -1428,6 +1437,11 @@ from m, (values
   ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 5.00, 'TRX-1107', interval '-1 month 3 days'),
   ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2.12, 'TRX-1131', interval '-1 month 10 days')
 ) as v (invoice_id, amount, external_id, paid_at);
+
+-- The third one's charge was refused: it is Goat's to pay.
+insert into billing.payments (invoice_id, organization_id, amount, method, status, created_at) values
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4', '3a182d8d-d6d8-44bd-b021-029915476b8c', 1.45, 'paddle', 'failed',
+   date_trunc('month', current_date) + interval '12 hours');
 
 -- Ledger entries (AI consumption detail for Mountain Peaks)
 insert into billing.ledger (organization_id, product_id, type, quantity, agent_id, provider, model, metadata, billable, created_at) values

@@ -12,7 +12,8 @@ create table billing.accounts (
   -- ISO 3166-1 alpha-2.
   country text,
   -- Its payer and its plan's subscription at Paddle, from its first checkout
-  -- (billing.complete_checkout). The card stays there.
+  -- (billing.complete_checkout). The card stays there. The subscription pays
+  -- the invoices that follow (billing.collections); null once it ends.
   paddle_customer_id text,
   paddle_subscription_id text,
   created_at timestamp with time zone default now() not null,

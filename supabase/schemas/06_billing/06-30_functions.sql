@@ -1356,6 +1356,12 @@ begin
   set status = 'void'
   where id = _old.id;
 
+  -- What was handed over to collect was the old one: the new one is handed
+  -- over in its place (billing.collections).
+  delete from billing.payments
+  where invoice_id = _old.id
+    and status = 'pending';
+
   _new_id := billing.issue_invoice(
     _old.organization_id,
     _old.subscription_change_id,
@@ -1448,9 +1454,12 @@ $$;
 -- and the email, country, business_name and tax_id given there, which fill
 -- the billing account where it is blank.
 --
--- Returns false when the organization got to a paid plan some other way in
--- between: the plan was paid twice, and its subscription and its share of the
--- payment are to give back.
+-- A checkout that starts a subscription, with a plan or with the invoice of
+-- the cycle in course, leaves it to pay the invoices that follow.
+--
+-- Returns false when the organization got to a paid plan, or to a
+-- subscription, some other way in between: it was paid twice, and this
+-- subscription and its share of the payment are to give back.
 create function billing.complete_checkout(
   _checkout_id text,
   _method text,
@@ -1532,11 +1541,16 @@ begin
     );
   end loop;
 
-  if _checkout.plan_id is null then
-    return true;
+  if _account ->> 'subscription_id' is not null and exists (
+    select 1
+    from billing.accounts a
+    where a.organization_id = _checkout.organization_id
+      and a.paddle_subscription_id is not null
+  ) then
+    return false;
   end if;
 
-  if exists (
+  if _checkout.plan_id is not null and exists (
     select 1
     from billing.subscriptions s
     join billing.plans p on p.id = s.plan_id
@@ -1548,7 +1562,12 @@ begin
 
   update billing.accounts
   set paddle_subscription_id = _account ->> 'subscription_id'
-  where organization_id = _checkout.organization_id;
+  where organization_id = _checkout.organization_id
+    and _account ->> 'subscription_id' is not null;
+
+  if _checkout.plan_id is null then
+    return true;
+  end if;
 
   update billing.subscription_changes
   set status = 'canceled'
@@ -1595,6 +1614,172 @@ begin
   where i.subscription_change_id = _change_id;
 
   return true;
+end;
+$$;
+
+-- What is to be done with the subscriptions at Paddle, for the billing edge
+-- function to do hourly (POST /billing/collect): collect an organization's
+-- unpaid invoice, its oldest one that no payment was tried for; or, with no
+-- invoice in the row, end the subscription of one on a free plan or deleted.
+-- An organization waits while a payment of its is pending.
+--
+-- `renews_on` is set when the invoice is the one its plan goes on with: it
+-- goes on the subscription's renewal, that day. Any other is charged at once.
+create function billing.collections()
+returns table (
+  organization_id uuid,
+  paddle_subscription_id text,
+  invoice_id uuid,
+  number integer,
+  currency text,
+  due numeric,
+  renews_on date,
+  lines jsonb
+)
+language sql
+stable
+set search_path to ''
+as $$
+  select
+    a.organization_id,
+    a.paddle_subscription_id,
+    i.id,
+    i.number,
+    i.currency,
+    i.due,
+    case
+      when o.deleted_at is null
+        and p.price > 0
+        and i.period_end = billing.cycle_start(s)
+      then i.period_end
+    end,
+    i.lines
+  from billing.accounts a
+  join public.organizations o on o.id = a.organization_id
+  left join billing.subscriptions s on s.organization_id = a.organization_id
+  left join billing.plans p on p.id = s.plan_id
+  left join lateral (
+    select
+      v.id,
+      v.number,
+      v.currency,
+      v.period_end,
+      v.subtotal - coalesce((
+        select sum(m.amount)
+        from billing.payments m
+        where m.invoice_id = v.id
+          and m.status = 'succeeded'
+      ), 0) as due,
+      (
+        select jsonb_agg(jsonb_build_object(
+          'type', t.type,
+          'plan_id', t.plan_id,
+          'product_id', t.product_id,
+          'amount', t.amount
+        ))
+        from billing.invoices_items t
+        where t.invoice_id = v.id
+      ) as lines
+    from billing.invoices v
+    where v.organization_id = a.organization_id
+      and v.status = 'issued'
+      and not exists (
+        select 1
+        from billing.payments m
+        where m.invoice_id = v.id
+          and m.status in ('pending', 'failed')
+      )
+    order by v.number
+    limit 1
+  ) i on true
+  where a.paddle_subscription_id is not null
+    and (
+      i.id is not null
+      or o.deleted_at is not null
+      or coalesce(p.price, 0) = 0
+    )
+    and not exists (
+      select 1
+      from billing.payments m
+      where m.organization_id = a.organization_id
+        and m.status = 'pending'
+    );
+$$;
+
+-- Records a payment a subscription at Paddle made: the pending one, or one of
+-- the same transaction that failed at first. With neither (Paddle renewed
+-- before the invoice was handed over), it goes to the oldest unpaid invoice,
+-- up to what that owes. The same transaction again changes nothing. Returns
+-- false when there was nothing to pay for.
+create function billing.complete_collection(
+  _paddle_subscription_id text,
+  _transaction_id text,
+  _method text,
+  _paid numeric
+) returns boolean
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _organization_id uuid;
+  _payment_id uuid;
+begin
+  select a.organization_id into _organization_id
+  from billing.accounts a
+  where a.paddle_subscription_id = _paddle_subscription_id
+  for update;
+
+  if not found then
+    return false;
+  end if;
+
+  select p.id into _payment_id
+  from billing.payments p
+  where p.organization_id = _organization_id
+    and (p.external_id = _transaction_id or p.status = 'pending')
+  order by (p.external_id = _transaction_id) desc nulls last
+  limit 1;
+
+  if found then
+    update billing.payments
+    set status = 'succeeded',
+        external_id = _transaction_id,
+        method = _method,
+        amount = least(amount, _paid)
+    where id = _payment_id
+      and status in ('pending', 'failed');
+
+    return true;
+  end if;
+
+  insert into billing.payments (
+    invoice_id,
+    organization_id,
+    amount,
+    method,
+    status,
+    external_id
+  )
+  select
+    i.id,
+    i.organization_id,
+    least(_paid, i.subtotal - coalesce((
+      select sum(p.amount)
+      from billing.payments p
+      where p.invoice_id = i.id
+        and p.status = 'succeeded'
+    ), 0)),
+    _method,
+    'succeeded',
+    _transaction_id
+  from billing.invoices i
+  where i.organization_id = _organization_id
+    and i.status = 'issued'
+  order by i.number
+  limit 1;
+
+  return found;
 end;
 $$;
 

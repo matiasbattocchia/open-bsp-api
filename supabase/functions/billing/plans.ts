@@ -46,7 +46,7 @@ export function upgradeAmount(
  * cancels it. A move from a free plan is paid upfront, through a checkout
  * (openCheckout), or with `paid`: an operator vouching for it. An upgrade
  * between paid plans goes on the cycle's invoice, so an organization that
- * owes one already settles it first.
+ * owes one already settles it first, unless it is about to be charged.
  */
 export async function changePlan(
   db: SupabaseClient<Database>,
@@ -96,14 +96,18 @@ export async function changePlan(
       );
     }
 
-    const { count } = await billing
+    const { data: invoices } = await billing
       .from("invoices")
-      .select("id", { count: "exact", head: true })
+      .select("payments(status)")
       .eq("organization_id", organization_id)
       .eq("status", "issued")
       .throwOnError();
 
-    if (count) {
+    if (
+      invoices.some(({ payments }) =>
+        !payments.some((payment) => payment.status === "pending")
+      )
+    ) {
       throw new PlanChangeError(
         "The organization has an unpaid invoice: it goes first",
         402,

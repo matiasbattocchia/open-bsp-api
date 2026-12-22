@@ -24,6 +24,8 @@ export function paddleClientToken(): string | undefined {
 export type PaddleTransaction = {
   id: string;
   status: string;
+  /** What made it: a checkout, a renewal, a charge, a change of card… */
+  origin: string;
   customer_id: string | null;
   subscription_id: string | null;
   payments: {
@@ -34,6 +36,16 @@ export type PaddleTransaction = {
   customer?: { email: string } | null;
   address?: { country_code: string } | null;
   business?: { name: string; tax_identifier: string | null } | null;
+};
+
+export type PaddleSubscription = {
+  id: string;
+  status: "active" | "canceled" | "past_due" | "paused" | "trialing";
+  next_billed_at: string | null;
+  /** A cancellation asked for at Paddle, when the period ends. */
+  scheduled_change: { action: string } | null;
+  items: { price: { name: string | null; unit_price: { amount: string } } }[];
+  next_transaction?: { details: { line_items: unknown[] } } | null;
 };
 
 export type PaddleAdjustment = {
@@ -51,12 +63,45 @@ export type PaddleEvent = {
   data: unknown;
 };
 
-/** An amount as Paddle takes it: a string, in the currency's lowest unit. */
-export function toMinor(amount: number, currency: string): string {
+/** How many of a currency's lowest unit make one: 100 cents, a dollar. */
+function minorUnits(currency: string): number {
   const digits = new Intl.NumberFormat("en", { style: "currency", currency })
     .resolvedOptions().maximumFractionDigits ?? 2;
 
-  return String(Math.round(amount * 10 ** digits));
+  return 10 ** digits;
+}
+
+/** An amount as Paddle takes it: a string, in the currency's lowest unit. */
+export function toMinor(amount: number, currency: string): string {
+  return String(Math.round(amount * minorUnits(currency)));
+}
+
+/** An amount as Paddle gives it, in the currency. */
+export function fromMinor(amount: string, currency: string): number {
+  return Number(amount) / minorUnits(currency);
+}
+
+/** An item Paddle charges with no catalog behind it: the price is ours. */
+export function paddleItem(
+  name: string,
+  amount: number,
+  currency: string,
+  monthly = false,
+) {
+  return {
+    quantity: 1,
+    price: {
+      name,
+      description: name,
+      unit_price: {
+        amount: toMinor(amount, currency),
+        currency_code: currency,
+      },
+      ...(monthly && { billing_cycle: { interval: "month", frequency: 1 } }),
+      quantity: { minimum: 1, maximum: 1 },
+      product: { name: `OpenBSP ${name}`, tax_category: "saas" },
+    },
+  };
 }
 
 /** Calls Paddle's API; throws with Paddle's own words when it refuses. */

@@ -1,3 +1,6 @@
+-- What was paid, or tried, toward an invoice. One collected by a subscription
+-- at Paddle is `pending` from when it is handed over until Paddle says how it
+-- went; `external_id` is Paddle's transaction, from then on.
 create table billing.payments (
   id uuid default gen_random_uuid() not null,
   invoice_id uuid not null,
