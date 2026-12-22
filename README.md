@@ -604,11 +604,13 @@ once the edge functions have these secrets. Without them, the app says that
 there are no online payments, and an operator changes plans with the service
 role (`POST /functions/v1/billing/plan`).
 
-- **PADDLE_API_KEY**: from Paddle > Developer tools > Authentication; a
-  sandbox's key (`pdl_sdbx_...`) uses Paddle's sandbox
-- **PADDLE_CLIENT_TOKEN**: a client-side token, from the same page
-- **PADDLE_WEBHOOK_SECRET**: the secret of a notification destination (Developer
-  tools > Notifications) with the URL
+- **PADDLE_API_KEY**: Paddle > My account > Settings > Authentication > API
+  keys, shown once, with write access to transactions and subscriptions and read
+  access to those, customers, addresses and businesses; a sandbox's key
+  (`pdl_sdbx_...`) uses Paddle's sandbox
+- **PADDLE_CLIENT_TOKEN**: a client-side token, on the same page
+- **PADDLE_WEBHOOK_SECRET**: Paddle > Events > Notifications > the destination's
+  menu > Edit destination. The destination has the URL
   `https://{project_id}.supabase.co/functions/v1/paddle-webhook` and the events
   `transaction.completed`, `adjustment.created` and `adjustment.updated`
 
