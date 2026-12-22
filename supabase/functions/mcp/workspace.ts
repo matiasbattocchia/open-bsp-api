@@ -4,14 +4,13 @@
 // themselves; a stateless server can do neither, so here Claude asks in chat
 // and calls these one at a time. An account connects in the browser (a link)
 // or on the phone (a pairing code), and `status` shows it once it has.
-import { accountLabel, newScopes, newScopesNote } from "../_shared/inbox.ts";
+import { describeAccount, listAccounts } from "../_shared/inbox.ts";
 import {
   acceptInvitation,
   createOrg,
   listInvitations,
 } from "../_shared/organizations.ts";
 import { APP_URL } from "../_shared/urls.ts";
-import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 import { callFunction } from "./api.ts";
 import {
   type Caller,
@@ -42,25 +41,10 @@ export type Connectable = keyof typeof SERVICES;
 
 /** The organization's accounts, every state, a line each. */
 async function accountLines(caller: Caller, orgId: string): Promise<string[]> {
-  const { data } = await caller.supabase
-    .from("organizations_addresses")
-    .select("service, address, status, issue, extra")
-    .eq("organization_id", orgId)
-    .neq("service", "local")
-    .order("service")
-    .throwOnError();
-
-  return data.map((a) => {
-    const i = a.issue as OrganizationAddressIssue | null;
-    const issue = i
-      ? ` (${i.reason}${i.detail ? `: ${i.detail}` : ""}${
-        i.until ? `, until ${i.until}` : ""
-      })`
-      : "";
-    return `- ${a.service} ${
-      accountLabel(a.address, a.extra)
-    }: ${a.status}${issue}${newScopesNote(newScopes(a))}`;
+  const accounts = await listAccounts(caller.supabase, orgId, {
+    connected: false,
   });
+  return accounts.map((a) => `- ${describeAccount(a)}`);
 }
 
 export async function status(caller: Caller): Promise<string> {

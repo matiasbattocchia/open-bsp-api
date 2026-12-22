@@ -92,10 +92,20 @@ const CONVERSATION_COLUMNS =
 // organization_address → how a person names the account
 export type Accounts = Map<string, Account>;
 
-/** An account as a person names it, and the permissions it lacks. */
+/**
+ * An OrganizationAddressIssue as a reader takes it. Its own file imports what
+ * the plugin's import map lacks.
+ */
+type Issue = { reason: string; until?: string; detail?: string; url?: string };
+
+/** An account as a person names it, and how it stands. */
 export type Account = {
+  address: string;
   service: string;
   label: string;
+  status: string;
+  /** What the service broke, while it lasts (activeIssue). */
+  issue: Issue | null;
   /** What OpenBSP asks for now and didn't when it connected (newScopes). */
   newScopes: string[];
 };
@@ -121,6 +131,14 @@ export function accountLabel(
     e.team_name ?? e.verified_name ?? e.name ?? address;
 }
 
+type AccountState = { status: string; issue: unknown; extra: unknown };
+
+/** The account's problem, or null: one with an end is over once it passes. */
+function activeIssue(account: AccountState): Issue | null {
+  const issue = account.issue as Issue | null;
+  return issue?.until && new Date(issue.until) < new Date() ? null : issue;
+}
+
 /**
  * The permissions OpenBSP asks for now that a working account wasn't asked for
  * when it connected, as the token sweeps mark them (extra.new_scopes): what
@@ -128,57 +146,64 @@ export function accountLabel(
  * account that isn't connected or has a problem: connecting it again is due
  * anyway.
  */
-export function newScopes(account: {
-  status: string;
-  issue: unknown;
-  extra: unknown;
-}): string[] {
-  const issue = account.issue as { until?: string } | null;
-  const broken = issue && !(issue.until && new Date(issue.until) < new Date());
-  if (account.status !== "connected" || broken) return [];
+function newScopes(account: AccountState): string[] {
+  if (account.status !== "connected" || activeIssue(account)) return [];
   return (account.extra as { new_scopes?: string[] } | null)?.new_scopes ?? [];
 }
 
-/** What an account's line adds for the permissions it lacks: none, nothing. */
-export function newScopesNote(scopes: string[]): string {
-  return scopes.length
-    ? ` (new permissions: ${
-      scopes.join(", ")
-    }; connecting it again grants them)`
-    : "";
-}
-
-/** An account in a line: its service, its name, the permissions it lacks. */
-export function describeAccount(account: Account): string {
-  return `${account.service} ${account.label}${
-    newScopesNote(account.newScopes)
+/**
+ * An account in a line, as every status shows it: its service, its name, its
+ * state, what the service broke, and the permissions it lacks.
+ */
+export function describeAccount(
+  { service, label, status, issue, newScopes }: Account,
+): string {
+  const notes = [
+    issue && [
+      issue.reason,
+      issue.detail && `: ${issue.detail}`,
+      issue.until && `, until ${issue.until}`,
+    ].filter(Boolean).join(""),
+    newScopes.length &&
+    `new permissions: ${newScopes.join(", ")}; connecting it again grants them`,
+  ].filter(Boolean);
+  return `${service} ${label}: ${status}${
+    notes.map((note) => ` (${note})`).join("")
   }`;
 }
 
-/** The organization's accounts, named: the connected ones, or every one. */
-export async function resolveAccounts(
+/** The organization's accounts: the connected ones, or every one. */
+export async function listAccounts(
   supabase: SupabaseClient,
   orgId: string,
   { connected = true } = {},
-): Promise<Accounts> {
+): Promise<Account[]> {
   let query = supabase
     .from("organizations_addresses")
     .select("service, address, status, issue, extra")
     .eq("organization_id", orgId)
     .neq("service", "local");
   if (connected) query = query.eq("status", "connected");
-  const { data } = await query.throwOnError();
+  const { data } = await query.order("service").throwOnError();
 
-  return new Map(
-    (data ?? []).map((a) => [
-      a.address,
-      {
-        service: a.service,
-        label: accountLabel(a.address, a.extra),
-        newScopes: newScopes(a),
-      },
-    ]),
-  );
+  return (data ?? []).map((a) => ({
+    address: a.address,
+    service: a.service,
+    label: accountLabel(a.address, a.extra),
+    status: a.status,
+    issue: activeIssue(a),
+    newScopes: newScopes(a),
+  }));
+}
+
+/** listAccounts, by address: what names a conversation's account. */
+export async function resolveAccounts(
+  supabase: SupabaseClient,
+  orgId: string,
+  options?: { connected?: boolean },
+): Promise<Accounts> {
+  const accounts = await listAccounts(supabase, orgId, options);
+  return new Map(accounts.map((a) => [a.address, a]));
 }
 
 // ── Names ───────────────────────────────────────────────────────────────

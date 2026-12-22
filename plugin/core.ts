@@ -21,7 +21,13 @@ import {
   publishingAccount,
   replyContent,
 } from "../supabase/functions/_shared/inbox.ts";
-import { type Accounts, describeAccount, type Org } from "./org.ts";
+import {
+  type Account,
+  type Accounts,
+  describeAccount,
+  listAccounts,
+  type Org,
+} from "./org.ts";
 import type { MessageContent, OutgoingMessageInsert } from "./types.ts";
 
 export type Reply = {
@@ -213,16 +219,29 @@ export async function publishPost(
   );
 }
 
+/**
+ * The accounts a status shows: the connected ones, and those their service
+ * disconnected (banned, logged out), which carry the problem until someone
+ * sees to it. One a member disconnected carries none.
+ */
+export async function statusAccounts(
+  supabase: SupabaseClient,
+  orgId: string,
+): Promise<Account[]> {
+  const all = await listAccounts(supabase, orgId, { connected: false });
+  return all.filter((a) => a.status === "connected" || a.issue);
+}
+
 /** Who is signed in, the organization they work in, and its accounts. */
 export function describeSession(
   user: string | null,
   org: Org | null,
-  accounts: Accounts,
+  accounts: Account[],
 ): string[] {
-  const list = [...accounts.values()].map(describeAccount);
   return [
     user ? `Signed in as ${user}.` : "Not signed in.",
     `Organization: ${org ? org.orgName : "none"}.`,
-    `Accounts: ${list.join(", ") || "none connected"}.`,
+    accounts.length ? "Accounts:" : "No accounts connected.",
+    ...accounts.map((a) => `- ${describeAccount(a)}`),
   ];
 }

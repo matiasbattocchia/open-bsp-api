@@ -34,7 +34,12 @@ import {
   resolveAccounts,
   type Role,
 } from "./org.ts";
-import { describeSession, publishPost, sendReply } from "./core.ts";
+import {
+  describeSession,
+  publishPost,
+  sendReply,
+  statusAccounts,
+} from "./core.ts";
 import { campaignColumns, describeCampaign, runCampaign } from "./campaign.ts";
 import { API_REFERENCE } from "../supabase/functions/_shared/api_reference.ts";
 import { apiKeyHash } from "../supabase/functions/_shared/crypto.ts";
@@ -237,18 +242,18 @@ async function logout(): Promise<void> {
 async function status(json: boolean): Promise<void> {
   const session = await signedIn();
   const org = await workingOrg(session).catch(() => null);
-  const accounts = org
-    ? await resolveAccounts(session.supabase, org.orgId)
-    : new Map();
+  const accounts = org ? await statusAccounts(session.supabase, org.orgId) : [];
 
   if (json) {
     return print({
       user: session.user,
       organization: org && { id: org.orgId, name: org.orgName, role: org.role },
-      accounts: [...accounts].map(([address, a]) => ({
-        address,
+      accounts: accounts.map((a) => ({
+        address: a.address,
         service: a.service,
         label: a.label,
+        status: a.status,
+        issue: a.issue,
         new_scopes: a.newScopes,
       })),
     });

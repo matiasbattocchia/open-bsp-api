@@ -23,7 +23,7 @@ organization rather than as a member.
 
 | Command                                         | What it does                                                |
 | ----------------------------------------------- | ----------------------------------------------------------- |
-| `openbsp status [--json]`                       | Who is signed in, the organization, its connected accounts  |
+| `openbsp status [--json]`                       | Who is signed in, the organization, its accounts' state     |
 | `openbsp orgs [--json]`                         | Your organizations and the invitations waiting for you      |
 | `openbsp orgs use <id\|name>`                   | Work in another organization                                |
 | `openbsp orgs create <name>`                    | Create one                                                  |

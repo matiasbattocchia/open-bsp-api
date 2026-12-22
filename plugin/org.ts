@@ -16,9 +16,11 @@ export {
   type Role,
 } from "../supabase/functions/_shared/organizations.ts";
 export {
+  type Account,
   accountLabel,
   type Accounts,
   describeAccount,
+  listAccounts,
   resolveAccounts,
 } from "../supabase/functions/_shared/inbox.ts";
 

@@ -70,7 +70,12 @@ import {
   guardedByHooks,
 } from "./permission.ts";
 import { PERMISSION_NOTES } from "./modes.ts";
-import { describeSession, publishPost, sendReply } from "./core.ts";
+import {
+  describeSession,
+  publishPost,
+  sendReply,
+  statusAccounts,
+} from "./core.ts";
 import {
   campaignColumns,
   describeCampaign,
@@ -416,7 +421,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => {
   tools.push({
     name: "status",
     description:
-      "What is set up: the signed-in user, the organization, its connected accounts and how often to check for messages.",
+      "What is set up: the signed-in user, the organization, its accounts (with what broke one, or the permissions it lacks) and how often to check for messages.",
     inputSchema: { type: "object" as const, properties: {} },
   });
 
@@ -704,7 +709,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
         };
 
       case "status":
-        return { content: [{ type: "text" as const, text: status() }] };
+        return { content: [{ type: "text" as const, text: await status() }] };
 
       case "logout":
         await signOut();
@@ -863,10 +868,15 @@ async function signOut(): Promise<void> {
   mcp.sendToolListChanged().catch(() => {});
 }
 
-function status(): string {
+async function status(): Promise<string> {
   const { checkEvery } = loadConfig();
   return [
-    ...describeSession(authedAs, org, accounts),
+    // Read now: an account can break while the session is open.
+    ...describeSession(
+      authedAs,
+      org,
+      org ? await statusAccounts(supabase, org.orgId) : [],
+    ),
     `Checking: ${checkEvery ? `every ${checkEvery}` : "when the user asks"}.`,
     "Permission mode: in /config (search OpenBSP).",
   ].join("\n");
