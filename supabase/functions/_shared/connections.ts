@@ -242,7 +242,7 @@ export function sameExcept(
  * connecting again grants. One the account was asked for and declined is not
  * new: asking again would be noise.
  */
-export function newScopes(
+function scopesNotAsked(
   asking: readonly string[],
   asked: readonly string[],
 ): string[] {
@@ -276,7 +276,9 @@ export async function markNewScopes(
   for (const row of rows) {
     const extra = (row.extra ?? {}) as Record<string, unknown>;
     const wanted = scopes(extra);
-    const found = wanted?.asked ? newScopes(wanted.asking, wanted.asked) : [];
+    const found = wanted?.asked
+      ? scopesNotAsked(wanted.asking, wanted.asked)
+      : [];
     const held = (extra.new_scopes ?? []) as string[];
 
     if (

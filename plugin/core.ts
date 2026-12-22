@@ -21,7 +21,7 @@ import {
   publishingAccount,
   replyContent,
 } from "../supabase/functions/_shared/inbox.ts";
-import type { Accounts, Org } from "./org.ts";
+import { type Accounts, describeAccount, type Org } from "./org.ts";
 import type { MessageContent, OutgoingMessageInsert } from "./types.ts";
 
 export type Reply = {
@@ -219,7 +219,7 @@ export function describeSession(
   org: Org | null,
   accounts: Accounts,
 ): string[] {
-  const list = [...accounts.values()].map((a) => `${a.service} ${a.label}`);
+  const list = [...accounts.values()].map(describeAccount);
   return [
     user ? `Signed in as ${user}.` : "Not signed in.",
     `Organization: ${org ? org.orgName : "none"}.`,

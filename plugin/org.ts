@@ -18,6 +18,7 @@ export {
 export {
   accountLabel,
   type Accounts,
+  describeAccount,
   resolveAccounts,
 } from "../supabase/functions/_shared/inbox.ts";
 

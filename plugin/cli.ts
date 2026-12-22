@@ -245,7 +245,12 @@ async function status(json: boolean): Promise<void> {
     return print({
       user: session.user,
       organization: org && { id: org.orgId, name: org.orgName, role: org.role },
-      accounts: [...accounts].map(([address, a]) => ({ address, ...a })),
+      accounts: [...accounts].map(([address, a]) => ({
+        address,
+        service: a.service,
+        label: a.label,
+        new_scopes: a.newScopes,
+      })),
     });
   }
   console.log(describeSession(session.user, org, accounts).join("\n"));

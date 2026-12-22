@@ -196,7 +196,7 @@ To answer a comment in public, insert a message with \`{"type": "data", "kind": 
 | service | service | PK |
 | address | text | PK (the account's id on the service) |
 | agent_id | uuid | owner of a personal account; null = the org's shared inbox |
-| extra | jsonb | whatsapp: phone_number, verified_name, waba_id, and where the number stands with Meta, read daily and on its webhooks, each \`{"value", "timestamp"}\` (since when Meta says it): quality_rating (GREEN, YELLOW, RED), throughput (STANDARD, HIGH), messaging_limit (TIER_250 … TIER_UNLIMITED: the contacts its business portfolio may start a conversation with a day); instagram/tiktok: username, name; slack: team_name |
+| extra | jsonb | whatsapp: phone_number, verified_name, waba_id, and where the number stands with Meta, read daily and on its webhooks, each \`{"value", "timestamp"}\` (since when Meta says it): quality_rating (GREEN, YELLOW, RED), throughput (STANDARD, HIGH), messaging_limit (TIER_250 … TIER_UNLIMITED: the contacts its business portfolio may start a conversation with a day); instagram/tiktok: username, name, and its permissions: scopes (granted), requested_scopes (asked for when it connected; asked and not granted = declined); slack: team_name; instagram, tiktok and slack: new_scopes, the permissions OpenBSP asks for now and didn't when the account connected (features added since), which connecting it again grants |
 | vault | jsonb | the account's credentials held, as \`true\` per key: access_token, refresh_token |
 | decrypted_vault | jsonb | their values, for owners (null on a member's personal account), when selected: \`select=*,decrypted_vault\` |
 | status | text | connected, disconnected |

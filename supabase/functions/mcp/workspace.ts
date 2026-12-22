@@ -4,7 +4,7 @@
 // themselves; a stateless server can do neither, so here Claude asks in chat
 // and calls these one at a time. An account connects in the browser (a link)
 // or on the phone (a pairing code), and `status` shows it once it has.
-import { accountLabel } from "../_shared/inbox.ts";
+import { accountLabel, newScopes, newScopesNote } from "../_shared/inbox.ts";
 import {
   acceptInvitation,
   createOrg,
@@ -59,7 +59,7 @@ async function accountLines(caller: Caller, orgId: string): Promise<string[]> {
       : "";
     return `- ${a.service} ${
       accountLabel(a.address, a.extra)
-    }: ${a.status}${issue}`;
+    }: ${a.status}${issue}${newScopesNote(newScopes(a))}`;
   });
 }
 

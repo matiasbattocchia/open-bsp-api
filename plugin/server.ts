@@ -53,7 +53,13 @@ import {
 import { ALLOWED_PATH_PREFIXES, request } from "./api.ts";
 import { readInbox } from "./inbox.ts";
 import { Back, canShowDialogs, Stopped, type Ui, waitFor } from "./dialogs.ts";
-import { type Accounts, type Org, resolveAccounts, resolveOrg } from "./org.ts";
+import {
+  type Accounts,
+  describeAccount,
+  type Org,
+  resolveAccounts,
+  resolveOrg,
+} from "./org.ts";
 import { type Question, Setup, type Step, STEPS } from "./setup.ts";
 import {
   approveCampaign,
@@ -284,7 +290,7 @@ const NO_ORG =
   "No organization yet — the `setup` tool creates one or joins an invitation";
 
 const mcp = new Server(
-  { name: "openbsp", version: "0.13.2" },
+  { name: "openbsp", version: "0.13.3" },
   {
     capabilities: { tools: { listChanged: true }, resources: {} },
     instructions: [
@@ -768,9 +774,7 @@ async function postAuthInit(): Promise<string> {
   if (org) {
     try {
       accounts = await resolveAccounts(supabase, org.orgId);
-      const list = [...accounts.values()]
-        .map((a) => `${a.service} ${a.label}`)
-        .join(", ");
+      const list = [...accounts.values()].map(describeAccount).join(", ");
       notes.push(`accounts: ${list || "none connected"}`);
     } catch (err) {
       notes.push(

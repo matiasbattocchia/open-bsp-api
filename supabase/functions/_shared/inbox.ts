@@ -90,7 +90,15 @@ const CONVERSATION_COLUMNS =
   "id, organization_id, service, organization_address, address, name, type";
 
 // organization_address → how a person names the account
-export type Accounts = Map<string, { service: string; label: string }>;
+export type Accounts = Map<string, Account>;
+
+/** An account as a person names it, and the permissions it lacks. */
+export type Account = {
+  service: string;
+  label: string;
+  /** What OpenBSP asks for now and didn't when it connected (newScopes). */
+  newScopes: string[];
+};
 
 /** Who reads the inbox, and where. */
 export type Reader = {
@@ -113,6 +121,40 @@ export function accountLabel(
     e.team_name ?? e.verified_name ?? e.name ?? address;
 }
 
+/**
+ * The permissions OpenBSP asks for now that a working account wasn't asked for
+ * when it connected, as the token sweeps mark them (extra.new_scopes): what
+ * features added since need, which connecting it again grants. None for an
+ * account that isn't connected or has a problem: connecting it again is due
+ * anyway.
+ */
+export function newScopes(account: {
+  status: string;
+  issue: unknown;
+  extra: unknown;
+}): string[] {
+  const issue = account.issue as { until?: string } | null;
+  const broken = issue && !(issue.until && new Date(issue.until) < new Date());
+  if (account.status !== "connected" || broken) return [];
+  return (account.extra as { new_scopes?: string[] } | null)?.new_scopes ?? [];
+}
+
+/** What an account's line adds for the permissions it lacks: none, nothing. */
+export function newScopesNote(scopes: string[]): string {
+  return scopes.length
+    ? ` (new permissions: ${
+      scopes.join(", ")
+    }; connecting it again grants them)`
+    : "";
+}
+
+/** An account in a line: its service, its name, the permissions it lacks. */
+export function describeAccount(account: Account): string {
+  return `${account.service} ${account.label}${
+    newScopesNote(account.newScopes)
+  }`;
+}
+
 /** The organization's accounts, named: the connected ones, or every one. */
 export async function resolveAccounts(
   supabase: SupabaseClient,
@@ -121,7 +163,7 @@ export async function resolveAccounts(
 ): Promise<Accounts> {
   let query = supabase
     .from("organizations_addresses")
-    .select("service, address, extra")
+    .select("service, address, status, issue, extra")
     .eq("organization_id", orgId)
     .neq("service", "local");
   if (connected) query = query.eq("status", "connected");
@@ -130,7 +172,11 @@ export async function resolveAccounts(
   return new Map(
     (data ?? []).map((a) => [
       a.address,
-      { service: a.service, label: accountLabel(a.address, a.extra) },
+      {
+        service: a.service,
+        label: accountLabel(a.address, a.extra),
+        newScopes: newScopes(a),
+      },
     ]),
   );
 }
