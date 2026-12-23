@@ -93,6 +93,16 @@ app.use("*", async (c, next) => {
     return c.json({ error: message }, 401);
   };
 
+  // The credential could not be checked, which says nothing about it: a 401
+  // would have the client drop it, or ask the person to sign in again.
+  const unavailable = (err: unknown) => {
+    log.error("Could not check the credential", err);
+    c.header("Retry-After", "5");
+    return c.json({
+      error: "The credential could not be checked right now. Try again.",
+    }, 503);
+  };
+
   try {
     const credential = readCredential(c.req.raw);
 
@@ -106,9 +116,9 @@ app.use("*", async (c, next) => {
         .eq("key_hash", await apiKeyHash(apiKey))
         .maybeSingle();
 
-      if (apiKeyError || !key) {
-        return unauthorized("API key not authorized", apiKeyError);
-      }
+      // A key that isn't valid finds no row; it is never an error.
+      if (apiKeyError) return unavailable(apiKeyError);
+      if (!key) return unauthorized("API key not authorized");
 
       // A key reaches its whole organization: a request asking to narrow it
       // to some phone numbers is refused rather than widened.
@@ -140,6 +150,13 @@ app.use("*", async (c, next) => {
       // A person via OAuth (or a plain Supabase session JWT).
       const supabase = createClient(c.req.raw);
       const { data, error } = await supabase.auth.getUser(credential.token);
+
+      // Auth answers 4xx to a token that isn't valid; anything else (no
+      // answer, a 5xx, too many requests) is not about the token.
+      const status = error?.status ?? 0;
+      if (error && (status < 400 || status === 429 || status >= 500)) {
+        return unavailable(error);
+      }
 
       if (error || !data.user) {
         return unauthorized("Invalid token", error);
