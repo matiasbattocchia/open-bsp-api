@@ -151,6 +151,15 @@ using btree (
   timestamp desc
 );
 
+-- An account belongs to one organization. Told so, the planner expects as many
+-- rows of the two together as the account has; taken as unrelated, 1,200 of
+-- 44,000, which makes a poll of an account's last hours read all its messages
+-- by the index above, instead of the last hours by
+-- messages_org_created_at_idx, and time out.
+create statistics public.messages_account_stats (dependencies)
+on organization_id, organization_address
+from public.messages;
+
 -- A contact's comments, wherever they are filed: a comment lives in its
 -- post's publication, and a contact's chat is read as its own rows plus their
 -- comments (_shared/chat.ts). Partial, so it holds the comments alone.
