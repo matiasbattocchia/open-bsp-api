@@ -98,13 +98,18 @@ export type Database = {
           agent_id: string | null
           amount: number
           completed_at: string | null
+          counted: Json | null
           created_at: string
           currency: string
           id: string
-          invoices: NonNullable<Json>
+          invoice_id: string | null
+          items: Json | null
           organization_id: string
+          period_end: string | null
+          period_start: string | null
           plan_id: string | null
           price: number | null
+          quoted_at: string | null
           updated_at: string
         }
         ComputedFields: never
@@ -112,29 +117,46 @@ export type Database = {
           agent_id?: string | null
           amount: number
           completed_at?: string | null
+          counted?: Json | null
           created_at?: string
           currency: string
           id: string
-          invoices?: NonNullable<Json>
+          invoice_id?: string | null
+          items?: Json | null
           organization_id: string
+          period_end?: string | null
+          period_start?: string | null
           plan_id?: string | null
           price?: number | null
+          quoted_at?: string | null
           updated_at?: string
         }
         Update: {
           agent_id?: string | null
           amount?: number
           completed_at?: string | null
+          counted?: Json | null
           created_at?: string
           currency?: string
           id?: string
-          invoices?: NonNullable<Json>
+          invoice_id?: string | null
+          items?: Json | null
           organization_id?: string
+          period_end?: string | null
+          period_start?: string | null
           plan_id?: string | null
           price?: number | null
+          quoted_at?: string | null
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "checkouts_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "checkouts_plan_id_fkey"
             columns: ["plan_id"]
@@ -250,8 +272,9 @@ export type Database = {
           subtotal: number
           updated_at: string
           awaits_payment: boolean | null
+          is_replaceable: boolean | null
         }
-        ComputedFields: "awaits_payment"
+        ComputedFields: "awaits_payment" | "is_replaceable"
         Insert: {
           bill_to_country?: string | null
           bill_to_name?: string | null
@@ -655,6 +678,7 @@ export type Database = {
           agent_id: string | null
           amount: number
           applied_at: string | null
+          checkout_id: string | null
           created_at: string
           effective_at: string
           from_plan_id: string | null
@@ -669,6 +693,7 @@ export type Database = {
           agent_id?: string | null
           amount?: number
           applied_at?: string | null
+          checkout_id?: string | null
           created_at?: string
           effective_at: string
           from_plan_id?: string | null
@@ -682,6 +707,7 @@ export type Database = {
           agent_id?: string | null
           amount?: number
           applied_at?: string | null
+          checkout_id?: string | null
           created_at?: string
           effective_at?: string
           from_plan_id?: string | null
@@ -692,6 +718,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "subscription_changes_checkout_id_fkey"
+            columns: ["checkout_id"]
+            isOneToOne: false
+            referencedRelation: "checkouts"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "subscription_changes_from_plan_id_fkey"
             columns: ["from_plan_id"]
@@ -941,13 +974,30 @@ export type Database = {
         Returns: Json
       }
       ensure_account: { Args: { _organization_id: string }; Returns: undefined }
-      issue_change_invoice: { Args: { _change_id: string }; Returns: string }
+      is_replaceable: {
+        Args: {
+          _invoice: Omit<
+            Database["billing"]["Tables"]["invoices"]["Row"],
+            Database["billing"]["Tables"]["invoices"]["ComputedFields"]
+          >
+        }
+        Returns: boolean
+      }
+      issue_change_invoice: {
+        Args: {
+          _change_id: string
+          _items: Json
+          _period_end: string
+          _period_start: string
+        }
+        Returns: string
+      }
       issue_cycle_invoice: {
         Args: { _cycle_end: string; _organization_id: string }
         Returns: string
       }
       issue_cycle_invoices: {
-        Args: Record<PropertyKey, never>
+        Args: { _organization_id?: string }
         Returns: number
       }
       issue_invoice: {
@@ -959,6 +1009,10 @@ export type Database = {
           _subscription_change_id: string
         }
         Returns: string
+      }
+      lines_until: {
+        Args: { _day: string; _invoice_id: string }
+        Returns: Json
       }
       notify_due_invoices: { Args: Record<PropertyKey, never>; Returns: number }
       overage_lines: {
@@ -988,6 +1042,10 @@ export type Database = {
         Args: { _invoice_id: string; _lines: Json }
         Returns: string
       }
+      restart_usage: {
+        Args: { _counted: Json; _organization_id: string; _start: string }
+        Returns: undefined
+      }
       undiscounted_lines: { Args: { _invoice_id: string }; Returns: Json }
       upcoming_invoice: {
         Args: { _organization_id: string }
@@ -1006,6 +1064,19 @@ export type Database = {
           _quantity?: number
         }
         Returns: undefined
+      }
+      upgrade_invoice: {
+        Args: { _organization_id: string; _plan_id: string }
+        Returns: {
+          blocked: string
+          counted: Json
+          currency: string
+          items: Json
+          period_end: string
+          period_start: string
+          quoted_at: string
+          subtotal: number
+        }[]
       }
     }
     Enums: {

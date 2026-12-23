@@ -419,34 +419,39 @@ arriving.
 Extra storage is charged on the period's average: the storage kept at the end of
 each day, above the plan's included storage, averaged over the period's days.
 Extra messages and storage are billed for the period they were used, at the
-prices of the plan the period ended on; the plan itself, in advance. A period's
-invoice is issued when it ends, and a move from Free to a paid plan gets one of
-its own, at once; they are numbered in sequence for each organization, and their
-amounts are before tax. An organization's members see them in Settings →
-Billing, with their payments and the upcoming one: what the period's invoice
-would be with nothing more used. Its owners say there who they are made out to:
-name, email, tax ID and country.
+prices of the plan in force; the plan itself, in advance. A period's invoice is
+issued when it ends, and an upgrade gets one of its own, once it is paid; they
+are numbered in sequence for each organization, and their amounts are before
+tax. An organization's members see them in Settings → Billing, with their
+payments and the upcoming one: what the period's invoice would be with nothing
+more used. Its owners say there who they are made out to: name, email, tax ID
+and country.
 
 Plans are billed by periods a month long, in UTC days. On Free a period is a
-calendar month. Moving from Free to a paid plan starts a period that day, at the
-plan's full price, and the next ones start on that day of each month (on its
-last day, in a month without it). An upgrade between paid plans takes effect at
-once: the price difference for the days left in the period goes on that period's
-invoice, and its included messages are blended, each plan's counted for the days
-it was in force. A downgrade takes effect when the period ends, as its counts
-start over. An owner changes plans in Settings → Plans or, between paid plans or
-down, with `POST /functions/v1/billing/plan` (`organization_id`, `plan_id`; the
-current plan cancels a downgrade).
+calendar month. An upgrade is paid upfront and starts a period that day: the
+plan's full price, its counts from zero, and the next periods starting on that
+day of each month (on its last day, in a month without it). Its invoice settles
+the plan it leaves too: the extra messages and storage used until that day are
+added, and the unused days of a period already paid are taken off. A downgrade
+takes effect when the period ends, as its counts start over. An owner changes
+plans in Settings → Plans or, down, with `POST /functions/v1/billing/plan`
+(`organization_id`, `plan_id`; the current plan cancels a downgrade).
+
+What an upgrade charges is calculated when its payment is opened: messages sent
+while it is being paid count toward the new plan, and nothing changes when it is
+not paid. It takes in the invoices left unpaid, which are voided once it is
+paid, with the plan charged only for the days it was in use. One with a charge
+on its way, or paid in part, is settled before upgrading.
 
 Payments are made at [Paddle](https://www.paddle.com), the seller of record,
-which adds the tax and emails the receipt. A move from Free is paid upfront,
-together with any invoice left unpaid. The invoices that follow are charged to
-the same payment method, at noon UTC of the day they are issued; one that could
-not be charged is paid by an owner in Settings → Billing, with another method if
-need be. An organization that owes one can't upgrade before paying it. A move to
-Free, a cancellation at Paddle or the deletion of the organization ends the
-charges, after what was used is paid. For higher limits or a special feature,
-[get in touch](#community).
+which adds the tax and emails the receipt. An invoice can have many payments,
+and each payment is of one invoice. The invoices that follow an upgrade are
+charged to the same payment method, at noon UTC of the day they are issued; one
+that could not be charged is paid by an owner in Settings → Billing, with
+another method if need be. An upgrade between paid plans can't be charged to the
+saved payment method yet. A move to Free, a cancellation at Paddle or the
+deletion of the organization ends the charges, after what was used is paid. For
+higher limits or a special feature, [get in touch](#community).
 
 An invoice can be paid for 14 days, its last one included (`due_on`). Its owners
 get an email when it is theirs to pay (its charge was refused, or there is no
@@ -455,9 +460,9 @@ for it over the chats. Past that day the organization moves to Free: the invoice
 is replaced by one that charges the plan only for the days it was in use, with
 the extra messages and storage it already had and the ones used since, past what
 the plan includes for a whole period, at that plan's prices. Paying it clears
-the debt; going back to a paid plan pays both at once and starts a period that
-day. An organization on Free that nobody uses for 90 days is deleted, and what
-it owed is written off.
+the debt; going back to a paid plan takes it in, as any upgrade does. An
+organization on Free that nobody uses for 90 days is deleted, and what it owed
+is written off.
 
 An operator gives an organization more time by moving the day of its unpaid
 invoices, before it passes. Its owners are reminded again before the new one:

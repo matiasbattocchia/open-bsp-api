@@ -1,14 +1,13 @@
 -- A plan change. An organization is billed by cycles, a month long from its
 -- anchor (billing.subscriptions.cycle_anchor), in UTC days; usage is counted
--- by them. An upgrade takes effect at once. From a free plan it starts a
--- cycle that day, the anchor moving to it, and `amount` is the plan's price,
--- paid upfront (billing.complete_checkout) and invoiced at once; between paid
--- plans, `amount` is the price difference for the days left in the cycle, the
--- day of the change included, and goes on the cycle's invoice. A downgrade waits for the next
+-- by them. An upgrade takes effect at once and starts a cycle that day, the
+-- anchor moving to it and the counters starting over; it is paid upfront
+-- (billing.complete_checkout) and has an invoice of its own, which settles the
+-- plan it leaves (billing.upgrade_invoice). A downgrade waits for the next
 -- cycle, when the counters start over, so a plan's lower caps never meet a
--- cycle already past them, and leaves the anchor where it is. A cycle's
--- included quantity blends its plans by the days each was in force, which
--- these rows date.
+-- cycle already past them, and leaves the anchor where it is. A cycle is on
+-- one plan, then, except when an invoice left unpaid moves its organization to
+-- the free one (billing.apply_due_dates).
 --
 -- Every change is written `scheduled` and made by
 -- billing.apply_subscription_changes once `effective_at` has come: right away
@@ -22,7 +21,11 @@ create table billing.subscription_changes (
   to_plan_id text not null,
   status text not null default 'scheduled',
   effective_at timestamp with time zone not null,
+  -- The plan's price, for an upgrade; 0 makes one that is not invoiced.
   amount numeric not null default 0,
+  -- The checkout that paid for it, whose invoice it takes; null when an
+  -- operator makes it, and its invoice is calculated then.
+  checkout_id text,
   -- Who asked: a member's agent, or null for the service role (a payment, an
   -- operator).
   agent_id uuid,

@@ -1,11 +1,13 @@
 -- What an organization is charged, in its plan's currency, before tax:
 -- whoever collects the payment adds it. Issued by billing.issue_cycle_invoice
 -- when a billing cycle ends, and by billing.issue_change_invoice for an
--- upgrade that charges, numbered in its organization's sequence and with a
--- copy of who it is made out to (billing.issue_invoice); until then a cycle's
--- is billing.upcoming_invoice, computed when asked. Succeeded payments that
--- cover it mark it paid (billing.settle_invoice). An unpaid invoice reissued
--- is voided and points to the one that replaced it (billing.reissue_invoice).
+-- upgrade, numbered in its organization's sequence and with a copy of who it
+-- is made out to (billing.issue_invoice); until then a cycle's is
+-- billing.upcoming_invoice, and an upgrade's billing.upgrade_invoice, computed
+-- when asked. It can take several payments, each its own, and the succeeded
+-- ones that cover it mark it paid (billing.settle_invoice). An unpaid invoice
+-- reissued (billing.reissue_invoice), or whose lines went to an upgrade's, is
+-- voided and points to the one that replaced it.
 create table billing.invoices (
   id uuid default gen_random_uuid() not null,
   organization_id uuid not null,
@@ -13,8 +15,8 @@ create table billing.invoices (
   number integer not null,
   -- The plan change it charges; null for a cycle's invoice.
   subscription_change_id uuid,
-  -- In UTC days, the end excluded: the cycle a cycle's invoice closes, or
-  -- what is left of the cycle for a plan change's.
+  -- In UTC days, the end excluded: the cycle a cycle's invoice closes, or the
+  -- one a plan change's starts.
   period_start date,
   period_end date,
   status text not null default 'issued',
@@ -32,7 +34,7 @@ create table billing.invoices (
   bill_to_name text,
   bill_to_tax_id text,
   bill_to_country text,
-  -- A voided invoice's replacement, issued with the details current then.
+  -- A voided invoice's replacement, which charges what it did.
   replaced_by uuid,
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null

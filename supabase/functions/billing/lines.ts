@@ -16,7 +16,7 @@ export function toCents(amount: number): number {
 
 /** Whether a line is charged once, on top of the plan. */
 export function isExtra({ type }: InvoiceLine): boolean {
-  return type === "upgrade" || type === "overage";
+  return type === "overage";
 }
 
 function planName(plan_id: string): string {
@@ -24,8 +24,30 @@ function planName(plan_id: string): string {
 }
 
 /** What a line is called on Paddle's checkout and receipts. */
-export function lineName({ type, plan_id, product_id }: InvoiceLine): string {
+export function lineName(line: InvoiceLine): string {
+  const { type, plan_id, product_id, description } = line;
+
   if (type === "plan") return planName(plan_id!);
-  if (type === "upgrade") return `Upgrade to ${planName(plan_id!)}`;
+  if (type === "credit") return `Unused days of ${planName(plan_id!)}`;
+  if (type === "discount") return description ?? "Discount";
   return `Extra ${product_id}`;
+}
+
+function day(time: number): string {
+  return new Date(time).toLocaleDateString("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+}
+
+/** A line's name with the days it pays for: "Starter (Dec 1 – Dec 10)". */
+export function datedName(line: InvoiceLine): string {
+  const { period_start, period_end } = line;
+  if (!period_start || !period_end) return lineName(line);
+
+  // The end is the day after the last one.
+  const last = Date.parse(period_end) - 24 * 60 * 60 * 1000;
+
+  return `${lineName(line)} (${day(Date.parse(period_start))} – ${day(last)})`;
 }

@@ -13,7 +13,9 @@ create table billing.invoices_items (
   unit_price numeric not null,
   amount numeric not null,
   -- What it pays for, in UTC days, the end excluded: a plan's cycle, or the
-  -- cycle whose usage went past what was included.
+  -- days of it the plan was in force (`quantity` is their share); the cycle
+  -- whose usage went past what was included; or, for a credit, the days of a
+  -- plan already paid that an upgrade leaves unused.
   period_start date,
   period_end date,
   created_at timestamp with time zone default now() not null,
@@ -47,7 +49,7 @@ references billing.products(id);
 
 alter table only billing.invoices_items
 add constraint invoices_items_type_check
-check (type in ('plan', 'upgrade', 'discount', 'credit', 'overage'));
+check (type in ('plan', 'discount', 'credit', 'overage'));
 
 create index invoices_items_invoice_id_idx
 on billing.invoices_items

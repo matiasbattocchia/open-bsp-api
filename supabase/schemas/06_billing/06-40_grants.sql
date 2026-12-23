@@ -52,3 +52,7 @@ to authenticated, anon;
 -- checks it.
 grant execute on function billing.upcoming_invoice(uuid)
 to authenticated, anon;
+
+-- And what moving to a pricier plan would charge now; so does this one.
+grant execute on function billing.upgrade_invoice(uuid, text)
+to authenticated, anon;

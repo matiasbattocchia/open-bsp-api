@@ -4,6 +4,10 @@ import type { Database } from "../_shared/supabase.ts";
 export type SubscriptionChange =
   Database["billing"]["Tables"]["subscription_changes"]["Row"];
 
+/** An upgrade's invoice, calculated and not issued (billing.upgrade_invoice). */
+export type UpgradeInvoice =
+  Database["billing"]["Functions"]["upgrade_invoice"]["Returns"][number];
+
 /** A plan change the request cannot make, with the HTTP status that says so. */
 export class PlanChangeError extends Error {
   constructor(message: string, readonly status: 402 | 404 | 409 | 501) {
@@ -11,42 +15,101 @@ export class PlanChangeError extends Error {
   }
 }
 
-/** A billing cycle: the UTC day it starts and the day the next one starts. */
-export type Cycle = { start: string; end: string };
+/** The plan, to move an organization to. */
+export async function activePlan(
+  db: SupabaseClient<Database>,
+  plan_id: string,
+) {
+  const { data: plan } = await db
+    .schema("billing")
+    .from("plans")
+    .select("id, price, currency")
+    .eq("id", plan_id)
+    .eq("active", true)
+    .maybeSingle()
+    .throwOnError();
 
-/** Days from one UTC date (YYYY-MM-DD) to another. */
-function daysBetween(from: string, to: string): number {
-  return (Date.parse(to) - Date.parse(from)) / 86_400_000;
+  if (!plan) throw new PlanChangeError(`No plan ${plan_id}`, 404);
+
+  return plan;
+}
+
+/** The plan the organization is on, and when its billing cycle ends. */
+export async function currentPlan(
+  db: SupabaseClient<Database>,
+  organization_id: string,
+) {
+  const { data: subscription } = await db
+    .schema("billing")
+    .from("subscriptions")
+    .select("plan_id, plans(price), cycle_end")
+    .eq("organization_id", organization_id)
+    .maybeSingle()
+    .throwOnError();
+
+  if (!subscription) {
+    throw new PlanChangeError(
+      "The organization has no subscription: billing does not apply to it",
+      409,
+    );
+  }
+
+  return {
+    id: subscription.plan_id,
+    price: subscription.plans?.price ?? 0,
+    cycle_end: subscription.cycle_end!,
+  };
 }
 
 /**
- * What an upgrade charges. From a free plan, the plan's price: the upgrade
- * starts a cycle (billing.apply_subscription_changes). Between paid plans,
- * the price difference for the days left in the cycle, the day of the change
- * included, to the cent.
+ * What moving the organization to a pricier plan charges now. The invoice of
+ * a cycle that just ended is issued first, for this one to take in.
  */
-export function upgradeAmount(
-  fromPrice: number,
-  toPrice: number,
-  cycle: Cycle,
-  at: Date,
-): number {
-  if (fromPrice === 0) return toPrice;
+export async function upgradeInvoice(
+  db: SupabaseClient<Database>,
+  { organization_id, plan_id }: { organization_id: string; plan_id: string },
+): Promise<UpgradeInvoice> {
+  const billing = db.schema("billing");
 
-  const left = daysBetween(at.toISOString().slice(0, 10), cycle.end);
-  const length = daysBetween(cycle.start, cycle.end);
+  await billing
+    .rpc("issue_cycle_invoices", { _organization_id: organization_id })
+    .throwOnError();
 
-  return Math.round((toPrice - fromPrice) * left / length * 100) / 100;
+  const { data: invoice } = await billing
+    .rpc("upgrade_invoice", {
+      _organization_id: organization_id,
+      _plan_id: plan_id,
+    })
+    .maybeSingle()
+    .throwOnError();
+
+  if (!invoice) {
+    throw new PlanChangeError(`Plan ${plan_id} is not an upgrade`, 409);
+  }
+
+  if (invoice.blocked === "charging") {
+    throw new PlanChangeError(
+      "The organization has an invoice about to be charged: once it is paid, try again",
+      409,
+    );
+  }
+
+  if (invoice.blocked === "partly_paid") {
+    throw new PlanChangeError(
+      "The organization has an invoice paid in part: the rest of it goes first",
+      402,
+    );
+  }
+
+  return invoice;
 }
 
 /**
  * Moves an organization to a plan (billing.subscription_changes): a pricier
- * one now, charging upgradeAmount; any other when the billing cycle ends. A
- * new change cancels the one waiting, and picking the current plan only
- * cancels it. A move from a free plan is paid upfront, through a checkout
- * (openCheckout), or with `paid`: an operator vouching for it. An upgrade
- * between paid plans goes on the cycle's invoice, so an organization that
- * owes one already settles it first, unless it is about to be charged.
+ * one now, with its invoice; any other when the billing cycle ends. A new
+ * change cancels the one waiting, and picking the current plan only cancels
+ * it. An upgrade is paid upfront, through a checkout (openCheckout), or made
+ * with `paid`: an operator vouching for it, whose invoice is left to pay.
  */
 export async function changePlan(
   db: SupabaseClient<Database>,
@@ -59,60 +122,20 @@ export async function changePlan(
 ): Promise<SubscriptionChange | null> {
   const billing = db.schema("billing");
 
-  const { data: subscription } = await billing
-    .from("subscriptions")
-    .select("plan_id, plans(price), cycle_start, cycle_end")
-    .eq("organization_id", organization_id)
-    .maybeSingle()
-    .throwOnError();
+  const current = await currentPlan(db, organization_id);
+  const plan = await activePlan(db, plan_id);
+  const upgrade = plan.price > current.price;
 
-  if (!subscription) {
-    throw new PlanChangeError(
-      "The organization has no subscription: billing does not apply to it",
-      409,
-    );
-  }
-
-  const { data: plan } = await billing
-    .from("plans")
-    .select("id, price")
-    .eq("id", plan_id)
-    .eq("active", true)
-    .maybeSingle()
-    .throwOnError();
-
-  if (!plan) {
-    throw new PlanChangeError(`No plan ${plan_id}`, 404);
-  }
-
-  const fromPrice = subscription.plans?.price ?? 0;
-  const upgrade = plan.price > fromPrice;
-
-  if (upgrade && !paid) {
-    if (fromPrice === 0) {
+  if (upgrade) {
+    if (!paid) {
       throw new PlanChangeError(
-        "A move from a free plan is paid upfront, through a checkout",
+        "An upgrade is paid upfront, through a checkout",
         402,
       );
     }
 
-    const { data: invoices } = await billing
-      .from("invoices")
-      .select("payments(status)")
-      .eq("organization_id", organization_id)
-      .eq("status", "issued")
-      .throwOnError();
-
-    if (
-      invoices.some(({ payments }) =>
-        !payments.some((payment) => payment.status === "pending")
-      )
-    ) {
-      throw new PlanChangeError(
-        "The organization has an unpaid invoice: it goes first",
-        402,
-      );
-    }
+    // Refused for what blocks it: its invoice is calculated as it is made.
+    await upgradeInvoice(db, { organization_id, plan_id });
   }
 
   await billing
@@ -122,23 +145,19 @@ export async function changePlan(
     .eq("status", "scheduled")
     .throwOnError();
 
-  if (plan.id === subscription.plan_id) return null;
-
-  const now = new Date();
-  const cycle = {
-    start: subscription.cycle_start!,
-    end: subscription.cycle_end!,
-  };
+  if (plan.id === current.id) return null;
 
   const { data: change, error } = await billing
     .from("subscription_changes")
     .insert({
       organization_id,
-      from_plan_id: subscription.plan_id,
+      from_plan_id: current.id,
       to_plan_id: plan.id,
       agent_id,
-      effective_at: upgrade ? now.toISOString() : `${cycle.end}T00:00:00Z`,
-      amount: upgrade ? upgradeAmount(fromPrice, plan.price, cycle, now) : 0,
+      effective_at: upgrade
+        ? new Date().toISOString()
+        : `${current.cycle_end}T00:00:00Z`,
+      amount: upgrade ? plan.price : 0,
     })
     .select()
     .single();

@@ -614,14 +614,15 @@ $$;
 
 -- Makes the plan changes whose time has come (06-15): the subscription takes
 -- the new plan and its tier. An upgrade keeps a tier already above the plan's,
--- one granted by hand; a downgrade takes the plan's own. A move from a free
--- plan to a paid one starts a cycle: the anchor moves to that day. The
--- billing edge function calls it right after writing an upgrade, and pg_cron
--- hourly for the downgrades due at the end of a cycle. A move to a paid plan
--- gives the organization its billing account (billing.ensure_account), and
--- one from a free plan is issued its invoice (billing.issue_change_invoice).
--- Harmless to whoever could call it: it only makes changes already written,
--- once they are due.
+-- one granted by hand; a downgrade takes the plan's own. An upgrade starts a
+-- cycle: the anchor moves to its day, the counters start over
+-- (billing.restart_usage) and its invoice is issued
+-- (billing.issue_change_invoice), both as its checkout calculated them, or as
+-- they are now for one without a checkout. The billing edge function calls it
+-- right after writing an upgrade, and pg_cron hourly for the downgrades due at
+-- the end of a cycle. A move to a paid plan gives the organization its billing
+-- account (billing.ensure_account). Harmless to whoever could call it: it only
+-- makes changes already written, once they are due.
 create function billing.apply_subscription_changes(
   _organization_id uuid default null
 ) returns integer
@@ -632,6 +633,10 @@ as $$
 declare
   _change record;
   _tier billing.tiers%rowtype;
+  _start date;
+  _end date;
+  _items jsonb;
+  _counted jsonb;
   _applied integer := 0;
 begin
   for _change in
@@ -639,11 +644,11 @@ begin
       c.id,
       c.organization_id,
       c.to_plan_id,
+      c.checkout_id,
       p.min_tier,
       c.amount,
       p.price > 0 as to_paid,
-      p.price > coalesce(f.price, 0) as is_upgrade,
-      coalesce(f.price, 0) = 0 and p.price > 0 as starts_cycle
+      p.price > coalesce(f.price, 0) as is_upgrade
     from billing.subscription_changes c
     join billing.plans p on p.id = c.to_plan_id
     left join billing.plans f on f.id = c.from_plan_id
@@ -664,6 +669,21 @@ begin
       raise exception 'No active tier found for plan %', _change.to_plan_id;
     end if;
 
+    -- Before the move: the cycle that ends is the plan's it leaves.
+    select q.period_start, q.period_end, q.items, q.counted
+    into _start, _end, _items, _counted
+    from billing.checkouts q
+    where q.id = _change.checkout_id;
+
+    if _change.is_upgrade and _start is null then
+      select q.period_start, q.period_end, q.items, q.counted
+      into _start, _end, _items, _counted
+      from billing.upgrade_invoice(
+        _change.organization_id,
+        _change.to_plan_id
+      ) q;
+    end if;
+
     update billing.subscriptions s
     set plan_id = _change.to_plan_id,
         tier_id = case
@@ -672,10 +692,7 @@ begin
           ) > _tier.level then s.tier_id
           else _tier.id
         end,
-        cycle_anchor = case
-          when _change.starts_cycle then current_date
-          else s.cycle_anchor
-        end
+        cycle_anchor = coalesce(_start, s.cycle_anchor)
     where s.organization_id = _change.organization_id;
 
     update billing.subscription_changes
@@ -687,14 +704,79 @@ begin
       perform billing.ensure_account(_change.organization_id);
     end if;
 
-    if _change.starts_cycle and _change.amount > 0 then
-      perform billing.issue_change_invoice(_change.id);
+    if _start is not null then
+      perform billing.restart_usage(
+        _change.organization_id,
+        _start,
+        _counted
+      );
+
+      if _change.amount > 0 then
+        perform billing.issue_change_invoice(
+          _change.id,
+          _start,
+          _end,
+          _items
+        );
+      end if;
     end if;
 
     _applied := _applied + 1;
   end loop;
 
   return _applied;
+end;
+$$;
+
+-- Starts an organization's counters over for the cycle that starts on
+-- `_start`: each at what it counted since `_counted`, its running totals when
+-- the invoice of the cycle before was calculated. So what is used while that
+-- invoice is being paid counts once, in the new cycle.
+create function billing.restart_usage(
+  _organization_id uuid,
+  _start date,
+  _counted jsonb
+) returns void
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _counter record;
+  _total numeric;
+begin
+  for _counter in
+    select c.key as product_id, c.value::numeric as counted
+    from jsonb_each_text(_counted) c
+    order by c.key
+  loop
+    -- The cycle's row and then the total's, as billing.update_usage locks
+    -- them.
+    insert into billing.usage as u (
+      organization_id,
+      product_id,
+      interval,
+      period,
+      quantity
+    )
+    values (_organization_id, _counter.product_id, 'cycle', _start, 0)
+    on conflict (organization_id, product_id, interval, period)
+    do update set quantity = u.quantity;
+
+    select u.quantity into _total
+    from billing.usage u
+    where u.organization_id = _organization_id
+      and u.product_id = _counter.product_id
+      and u.interval = 'lifetime'
+    for update;
+
+    update billing.usage u
+    set quantity = greatest(0, coalesce(_total, 0) - _counter.counted)
+    where u.organization_id = _organization_id
+      and u.product_id = _counter.product_id
+      and u.interval = 'cycle'
+      and u.period = _start;
+  end loop;
 end;
 $$;
 
@@ -840,14 +922,13 @@ as $$
 $$;
 
 -- What the billing cycle from `_start` to `_end` (UTC days, the last one the
--- first of the next cycle) used past what it includes, as `overage` rows of
--- billing.invoices_items: one for each product `_plan_id` sells past its
--- included amount, at that plan's price. A counter (messages) is charged on
--- the cycle's count past the included amount; a gauge (storage), on its level
--- at the end of each day past the included amount, averaged over the cycle's
--- days. Plans changed during the cycle blend: each day includes what the plan
--- in force at its end includes. `_until` is the day the charge stops: the
--- cycle's end, or the day the organization leaves the plan before it.
+-- first of the next cycle) used past what its plan includes, as `overage` rows
+-- of billing.invoices_items: one for each product `_plan_id` sells past its
+-- included amount. A counter (messages) is charged on the cycle's count past
+-- the included amount; a gauge (storage), on its level at the end of each day
+-- past the included amount, averaged over the cycle's days. `_until` is the
+-- day the charge stops: the cycle's end, or the day the organization leaves
+-- the plan before it, when the plan still includes all it does for a cycle.
 create function billing.overage_lines(
   _organization_id uuid,
   _plan_id text,
@@ -860,14 +941,13 @@ stable
 set search_path to ''
 as $$
 declare
-  _days integer := _end - _start;
   _product record;
   _quantity numeric;
   _amount numeric;
   _lines jsonb := '[]';
 begin
   for _product in
-    select p.id, p.kind, pp.unit_price
+    select p.id, p.kind, pp.unit_price, coalesce(pp.included, 0) as included
     from billing.plans_products pp
     join billing.products p on p.id = pp.product_id
     where pp.plan_id = _plan_id
@@ -875,33 +955,19 @@ begin
       and p.kind in ('counter', 'gauge')
     order by p.id
   loop
-    with days as (
-      select
-        d::date as day,
-        coalesce(pp.included, 0) as included
-      from generate_series(_start, _end - 1, interval '1 day') d
-      left join billing.plans_products pp
-        on pp.product_id = _product.id
-        and pp.plan_id = billing.plan_at(
-          _organization_id,
-          (d::date + 1)::timestamp at time zone 'UTC' - interval '1 microsecond'
-        )
-    )
-    select case _product.kind
-      when 'counter' then round(greatest(
-        0,
-        coalesce((
-          select u.quantity
-          from billing.usage u
-          where u.organization_id = _organization_id
-            and u.product_id = _product.id
-            and u.interval = 'cycle'
-            and u.period = _start
-        ), 0) - sum(days.included) / _days
-      ))
+    if _product.kind = 'counter' then
+      _quantity := greatest(0, coalesce((
+        select u.quantity
+        from billing.usage u
+        where u.organization_id = _organization_id
+          and u.product_id = _product.id
+          and u.interval = 'cycle'
+          and u.period = _start
+      ), 0) - _product.included);
+    else
       -- A gauge's level at the end of a day: its running total less what
       -- changed after that day.
-      else round(coalesce(sum(greatest(
+      select round(coalesce(sum(greatest(
         0,
         coalesce((
           select u.quantity
@@ -916,13 +982,13 @@ begin
           where u.organization_id = _organization_id
             and u.product_id = _product.id
             and u.interval = 'day'
-            and u.period > days.day
+            and u.period > d::date
         ), 0)
-        - days.included
-      )) filter (where days.day < _until), 0) / _days, 3)
-    end
-    into _quantity
-    from days;
+        - _product.included
+      )), 0) / (_end - _start), 3)
+      into _quantity
+      from generate_series(_start, _until - 1, interval '1 day') d;
+    end if;
 
     _amount := round(_quantity * _product.unit_price, 2);
 
@@ -935,7 +1001,8 @@ begin
         'unit_price', _product.unit_price,
         'amount', _amount,
         'period_start', _start,
-        'period_end', _until
+        -- Left the day it started, it was used that day.
+        'period_end', greatest(_until, _start + 1)
       );
     end if;
   end loop;
@@ -947,9 +1014,7 @@ $$;
 -- What the billing cycle that ends on `_cycle_end` (a UTC day, the first of
 -- the next cycle) is charged, as rows of billing.invoices_items. The plan the
 -- next cycle starts on, at its price, in advance; and what the cycle used past
--- what it includes (billing.overage_lines), priced at the plan of its last
--- day. An upgrade between paid plans made during the cycle is charged with it:
--- the price difference for the days that were left (06-15).
+-- what its plan includes (billing.overage_lines).
 --
 -- Of a cycle still running, it is what its invoice would be with nothing more
 -- used: messages as counted so far, storage kept at its level of today until
@@ -1001,25 +1066,6 @@ begin
       'period_end', billing.cycle_start_at(_anchor, _cycle_end, 1)
     );
   end if;
-
-  select _lines || coalesce(jsonb_agg(jsonb_build_object(
-    'type', 'upgrade',
-    'plan_id', c.to_plan_id,
-    'quantity', 1,
-    'unit_price', c.amount,
-    'amount', c.amount,
-    'period_start', (c.effective_at at time zone 'UTC')::date,
-    'period_end', _cycle_end
-  ) order by c.effective_at), '[]')
-  into _lines
-  from billing.subscription_changes c
-  join billing.plans f on f.id = c.from_plan_id
-  where c.organization_id = _organization_id
-    and c.status = 'applied'
-    and c.amount > 0
-    and f.price > 0
-    and c.effective_at >= _start::timestamp at time zone 'UTC'
-    and c.effective_at < _cycle_end::timestamp at time zone 'UTC';
 
   _lines := _lines || billing.overage_lines(
     _organization_id,
@@ -1195,9 +1241,8 @@ $$;
 -- (billing.cycle_lines). Returns it, or null when there is nothing to charge,
 -- the cycle has its invoice already (besides the ones voided), or
 -- `_cycle_end` ends no cycle counted from the organization's anchor. A cycle
--- cut short by a move to a paid plan ends none: the move set a new anchor,
--- and its own invoice (billing.issue_change_invoice) charged the cycle it
--- started.
+-- cut short by an upgrade ends none: the upgrade set a new anchor, and its own
+-- invoice (billing.upgrade_invoice) settled that cycle.
 create function billing.issue_cycle_invoice(
   _organization_id uuid,
   _cycle_end date
@@ -1257,7 +1302,11 @@ $$;
 -- days, pg_cron's hourly job: first the plan changes due, so a downgrade at a
 -- cycle's end is the plan the next one starts on. Three days give the job
 -- room to miss runs; each invoice is issued once. Returns how many it issued.
-create function billing.issue_cycle_invoices() returns integer
+-- An upgrade has it run for its organization first, so that the invoice of a
+-- cycle that just ended is there to take in.
+create function billing.issue_cycle_invoices(
+  _organization_id uuid default null
+) returns integer
 language plpgsql
 security definer
 set search_path to ''
@@ -1265,7 +1314,7 @@ as $$
 declare
   _issued integer;
 begin
-  perform billing.apply_subscription_changes();
+  perform billing.apply_subscription_changes(_organization_id);
 
   select count(billing.issue_cycle_invoice(
     s.organization_id,
@@ -1273,65 +1322,283 @@ begin
   ))
   into _issued
   from billing.subscriptions s
-  where current_date - billing.cycle_start_at(s.cycle_anchor, current_date) < 3;
+  where current_date - billing.cycle_start_at(s.cycle_anchor, current_date) < 3
+    and (_organization_id is null or s.organization_id = _organization_id);
 
   return _issued;
 end;
 $$;
 
--- Issues the invoice of a move from a free plan to a paid one (06-15), which
--- starts a cycle: the plan's line for it, and a discount on the plan under
--- it. Returns it, or null when the change charges nothing or has its invoice
--- already. An upgrade between paid plans has none: the cycle's invoice
--- charges it (billing.cycle_lines).
-create function billing.issue_change_invoice(_change_id uuid) returns uuid
+-- An invoice's lines besides its discounts, as billing.discounted takes them.
+create function billing.undiscounted_lines(_invoice_id uuid) returns jsonb
+language sql
+stable
+set search_path to ''
+as $$
+  select coalesce(jsonb_agg(to_jsonb(t) order by t.type desc, t.id), '[]')
+  from billing.invoices_items t
+  where t.invoice_id = _invoice_id
+    and t.type <> 'discount';
+$$;
+
+-- An unpaid invoice's lines besides its discounts, for an organization that
+-- leaves its plan on `_day` (UTC): the plan is charged only for the days before
+-- it in the cycle in course, and not at all when there are none. The rest stays
+-- whole, as does a plan's line for a cycle already over.
+create function billing.lines_until(_invoice_id uuid, _day date) returns jsonb
+language sql
+stable
+set search_path to ''
+as $$
+  select coalesce(jsonb_agg(
+    case
+      when l.line ->> 'type' = 'plan' and l.share < 1
+      then l.line || jsonb_build_object(
+        'quantity', round(l.share, 4),
+        'amount', round((l.line ->> 'unit_price')::numeric * l.share, 2),
+        'period_end', _day
+      )
+      else l.line
+    end
+  ), '[]')
+  from (
+    select
+      x.line,
+      (_day - (x.line ->> 'period_start')::date)::numeric
+        / ((x.line ->> 'period_end')::date
+          - (x.line ->> 'period_start')::date) as share
+    from jsonb_array_elements(billing.undiscounted_lines(_invoice_id)) x (line)
+  ) l
+  where l.line ->> 'type' <> 'plan' or l.share > 0;
+$$;
+
+-- The invoice of moving an organization to a pricier plan now, calculated when
+-- asked and written nowhere. It settles the plan it leaves and starts a cycle
+-- on the new one: what the unpaid invoices charge, the plan in force only for
+-- the days it was (billing.lines_until); what the cycle used until now past
+-- what that plan includes (billing.overage_lines); the new plan for a whole
+-- cycle; the discounts; and less the days left of the plan in force when it is
+-- paid, at what was paid for it. `items` are rows of billing.invoices_items.
+--
+-- `counted` is what each counter had counted by `quoted_at`, for the new cycle
+-- to count from there (billing.restart_usage).
+--
+-- `blocked` says why it can't be made yet: an unpaid invoice is about to be
+-- charged (`charging`), which would pay it twice, or has a payment already
+-- (`partly_paid`), so the rest of it is paid first.
+--
+-- No row when the plan is not pricier than the one in force. Its members read
+-- it, and so does the system.
+create function billing.upgrade_invoice(_organization_id uuid, _plan_id text)
+returns table (
+  quoted_at timestamp with time zone,
+  period_start date,
+  period_end date,
+  currency text,
+  subtotal numeric,
+  items jsonb,
+  counted jsonb,
+  blocked text
+)
+language plpgsql
+stable
+security definer
+set search_path to ''
+as $$
+declare
+  _current_plan_id text;
+  _anchor date;
+  _plan billing.plans%rowtype;
+  _credit jsonb;
+begin
+  if coalesce((select auth.role()), '') in ('anon', 'authenticated')
+    and not _organization_id = any (array(
+      select private.get_authorized_orgs('member')
+    )) then
+    return;
+  end if;
+
+  select s.plan_id, s.cycle_anchor into _current_plan_id, _anchor
+  from billing.subscriptions s
+  where s.organization_id = _organization_id;
+
+  if not found then
+    return;
+  end if;
+
+  select p.* into _plan
+  from billing.plans p
+  where p.id = _plan_id
+    and p.price > coalesce((
+      select c.price
+      from billing.plans c
+      where c.id = _current_plan_id
+    ), 0);
+
+  if not found then
+    return;
+  end if;
+
+  quoted_at := now();
+  period_start := current_date;
+  period_end := billing.cycle_start_at(period_start, period_start, 1);
+  currency := _plan.currency;
+
+  select case
+    when bool_or(not billing.awaits_payment(i)) then 'charging'
+    when bool_or(not billing.is_replaceable(i)) then 'partly_paid'
+  end
+  into blocked
+  from billing.invoices i
+  where i.organization_id = _organization_id
+    and i.status = 'issued'
+    and i.subtotal > coalesce((
+      select sum(p.amount)
+      from billing.payments p
+      where p.invoice_id = i.id
+        and p.status = 'succeeded'
+    ), 0);
+
+  select coalesce(jsonb_agg(l.line order by i.number, l.n), '[]')
+  into items
+  from billing.invoices i
+  cross join lateral jsonb_array_elements(
+    billing.lines_until(i.id, upgrade_invoice.period_start)
+  ) with ordinality l (line, n)
+  where i.organization_id = _organization_id
+    and billing.is_replaceable(i);
+
+  items := billing.discounted(
+    _organization_id,
+    items
+    || billing.overage_lines(
+      _organization_id,
+      _current_plan_id,
+      billing.cycle_start_at(_anchor, period_start),
+      billing.cycle_start_at(_anchor, period_start, 1),
+      period_start
+    )
+    || jsonb_build_object(
+      'type', 'plan',
+      'plan_id', _plan.id,
+      'quantity', 1,
+      'unit_price', _plan.price,
+      'amount', _plan.price,
+      'period_start', period_start,
+      'period_end', period_end
+    )
+  );
+
+  select sum(l.amount) into subtotal
+  from jsonb_populate_recordset(null::billing.invoices_items, items) l;
+
+  -- Never more than what the rest comes to: nothing is paid back.
+  select jsonb_build_object(
+    'type', 'credit',
+    'plan_id', c.plan_id,
+    'quantity', round(c.share, 4),
+    'unit_price', -c.price,
+    'amount', -least(round(c.price * c.share, 2), subtotal),
+    'period_start', upgrade_invoice.period_start,
+    'period_end', c.period_end
+  )
+  into _credit
+  from (
+    select
+      t.plan_id,
+      t.period_end,
+      (t.period_end - upgrade_invoice.period_start)::numeric
+        / (t.period_end - t.period_start) as share,
+      t.amount + coalesce((
+        select sum(d.amount)
+        from billing.invoices_items d
+        where d.invoice_id = i.id
+          and d.type = 'discount'
+          and d.plan_id = t.plan_id
+          and d.period_start = t.period_start
+      ), 0) as price
+    from billing.invoices i
+    join billing.invoices_items t on t.invoice_id = i.id
+    where i.organization_id = _organization_id
+      and i.status = 'paid'
+      -- One given back leaves its invoice paid.
+      and i.subtotal <= (
+        select sum(p.amount)
+        from billing.payments p
+        where p.invoice_id = i.id
+          and p.status = 'succeeded'
+      )
+      and t.type = 'plan'
+      and t.plan_id = _current_plan_id
+      and t.period_start <= upgrade_invoice.period_start
+      and t.period_end > upgrade_invoice.period_start
+    order by i.number desc
+    limit 1
+  ) c;
+
+  if (_credit ->> 'amount')::numeric < 0 then
+    items := items || _credit;
+    subtotal := subtotal + (_credit ->> 'amount')::numeric;
+  end if;
+
+  select coalesce(jsonb_object_agg(p.id, coalesce(u.quantity, 0)), '{}')
+  into counted
+  from billing.products p
+  left join billing.usage u
+    on u.organization_id = _organization_id
+    and u.product_id = p.id
+    and u.interval = 'lifetime'
+  where p.kind = 'counter';
+
+  return next;
+end;
+$$;
+
+-- Issues an upgrade's invoice (06-15), of the lines billing.upgrade_invoice
+-- gave it, and voids the unpaid ones it takes in, which point to it: those it
+-- was calculated with, and any issued since for a cycle it cut short.
+create function billing.issue_change_invoice(
+  _change_id uuid,
+  _period_start date,
+  _period_end date,
+  _items jsonb
+) returns uuid
 language plpgsql
 security definer
 set search_path to ''
 as $$
 declare
-  _change billing.subscription_changes%rowtype;
-  _day date;
-  _end date;
+  _organization_id uuid;
+  _voided uuid[];
+  _invoice_id uuid;
 begin
-  select c.* into _change
+  select c.organization_id into _organization_id
   from billing.subscription_changes c
-  where c.id = _change_id
-    and c.status = 'applied'
-    and c.amount > 0;
+  where c.id = _change_id;
 
-  if not found or exists (
-    select 1
-    from billing.invoices i
-    where i.subscription_change_id = _change_id
-  ) then
-    return null;
-  end if;
+  with voided as (
+    update billing.invoices i
+    set status = 'void'
+    where i.organization_id = _organization_id
+      and billing.is_replaceable(i)
+    returning i.id
+  )
+  select array_agg(v.id) into _voided
+  from voided v;
 
-  _day := (_change.effective_at at time zone 'UTC')::date;
-
-  select billing.cycle_start_at(s.cycle_anchor, _day, 1) into _end
-  from billing.subscriptions s
-  where s.organization_id = _change.organization_id;
-
-  return billing.issue_invoice(
-    _change.organization_id,
-    _change.id,
-    _day,
-    _end,
-    billing.discounted(
-      _change.organization_id,
-      jsonb_build_array(jsonb_build_object(
-        'type', 'plan',
-        'plan_id', _change.to_plan_id,
-        'quantity', 1,
-        'unit_price', _change.amount,
-        'amount', _change.amount,
-        'period_start', _day,
-        'period_end', _end
-      ))
-    )
+  _invoice_id := billing.issue_invoice(
+    _organization_id,
+    _change_id,
+    _period_start,
+    _period_end,
+    _items
   );
+
+  update billing.invoices
+  set replaced_by = _invoice_id
+  where id = any (_voided);
+
+  return _invoice_id;
 end;
 $$;
 
@@ -1440,18 +1707,6 @@ begin
 end;
 $$;
 
--- An invoice's lines besides its discounts, as billing.discounted takes them.
-create function billing.undiscounted_lines(_invoice_id uuid) returns jsonb
-language sql
-stable
-set search_path to ''
-as $$
-  select coalesce(jsonb_agg(to_jsonb(t) order by t.type desc, t.id), '[]')
-  from billing.invoices_items t
-  where t.invoice_id = _invoice_id
-    and t.type <> 'discount';
-$$;
-
 -- After a discount is given, changed or taken away, its organization's unpaid
 -- invoices follow it: one whose discount lines would change is reissued
 -- (billing.reissue_invoice), voided for one with the next number. A paid
@@ -1535,6 +1790,22 @@ as $$
     )
   from billing.payments p
   where p.invoice_id = _invoice.id;
+$$;
+
+-- Whether an upgrade's invoice takes the lines of this one, which is voided:
+-- it is its owners' to pay (billing.awaits_payment) and nothing was paid of it.
+create function billing.is_replaceable(_invoice billing.invoices)
+returns boolean
+language sql
+stable
+set search_path to ''
+as $$
+  select billing.awaits_payment(_invoice) and not exists (
+    select 1
+    from billing.payments p
+    where p.invoice_id = _invoice.id
+      and p.status = 'succeeded'
+  );
 $$;
 
 -- Moves to the free plan the organizations that left an invoice unpaid past
@@ -1638,27 +1909,7 @@ begin
     limit 1;
 
     if found then
-      -- A plan's line for a cycle already over is charged whole.
-      select coalesce(jsonb_agg(
-        case
-          when l.line ->> 'type' = 'plan' and l.share < 1
-          then l.line || jsonb_build_object(
-            'quantity', round(l.share, 4),
-            'amount', round((l.line ->> 'unit_price')::numeric * l.share, 2),
-            'period_end', current_date
-          )
-          else l.line
-        end
-      ), '[]') || _overage into _lines
-      from (
-        select
-          x.line,
-          (current_date - (x.line ->> 'period_start')::date)::numeric
-            / ((x.line ->> 'period_end')::date
-              - (x.line ->> 'period_start')::date) as share
-        from jsonb_array_elements(billing.undiscounted_lines(_unpaid)) x (line)
-      ) l
-      where l.line ->> 'type' <> 'plan' or l.share > 0;
+      _lines := billing.lines_until(_unpaid, current_date) || _overage;
 
       if jsonb_array_length(_lines) = 0 then
         update billing.invoices
@@ -1739,18 +1990,20 @@ begin
 end;
 $$;
 
--- Makes what a checkout paid for (06-17), once: its unpaid invoices get their
--- payment, and the organization moves to its plan, with that invoice paid.
--- `_account` is what Paddle says of the payer: customer_id, subscription_id,
--- and the email, country, business_name and tax_id given there, which fill
--- the billing account where it is blank.
+-- Makes what a checkout paid for (06-17), once: its invoice gets the payment,
+-- after the upgrade it is for, if any. The upgrade dates from when its invoice
+-- was calculated, however long the payment took. `_account` is what Paddle
+-- says of the payer: customer_id, subscription_id, and the email, country,
+-- business_name and tax_id given there, which fill the billing account where
+-- it is blank.
 --
--- A checkout that starts a subscription, with a plan or with the invoice of
--- the cycle in course, leaves it to pay the invoices that follow.
+-- A checkout that starts a subscription, with an upgrade or with the invoice
+-- of the cycle in course, leaves it to pay the invoices that follow.
 --
--- Returns false when the organization got to a paid plan, or to a
--- subscription, some other way in between: it was paid twice, and this
--- subscription and its share of the payment are to give back.
+-- Returns false when what it paid for was settled some other way in between:
+-- its invoice was paid or voided, another payment or upgrade changed what the
+-- upgrade was to charge, or there is a subscription already. The payment is to
+-- give back, with the subscription it started.
 create function billing.complete_checkout(
   _checkout_id text,
   _method text,
@@ -1762,9 +2015,7 @@ set search_path to ''
 as $$
 declare
   _checkout billing.checkouts%rowtype;
-  _line record;
-  _invoice_id uuid;
-  _next_id uuid;
+  _invoice billing.invoices%rowtype;
   _change_id uuid;
 begin
   select c.* into _checkout
@@ -1798,93 +2049,97 @@ begin
       country = coalesce(a.country, _account ->> 'country')
   where a.organization_id = _checkout.organization_id;
 
-  for _line in
-    select l.invoice_id, l.amount
-    from jsonb_to_recordset(_checkout.invoices) l(invoice_id uuid, amount numeric)
-  loop
-    -- One reissued since is paid through the one that replaced it.
-    _invoice_id := _line.invoice_id;
-
-    loop
-      select i.replaced_by into _next_id
-      from billing.invoices i
-      where i.id = _invoice_id;
-
-      exit when _next_id is null;
-      _invoice_id := _next_id;
-    end loop;
-
-    insert into billing.payments (
-      invoice_id,
-      organization_id,
-      amount,
-      method,
-      status,
-      external_id
-    )
-    values (
-      _invoice_id,
-      _checkout.organization_id,
-      _line.amount,
-      _method,
-      'succeeded',
-      _checkout_id
-    );
-  end loop;
-
-  if _account ->> 'subscription_id' is not null and exists (
+  if exists (
     select 1
     from billing.accounts a
     where a.organization_id = _checkout.organization_id
-      and a.paddle_subscription_id is not null
+      and a.paddle_subscription_id <> _account ->> 'subscription_id'
   ) then
     return false;
   end if;
 
-  if _checkout.plan_id is not null and exists (
-    select 1
+  if _checkout.plan_id is null then
+    select i.* into _invoice
+    from billing.invoices i
+    where i.id = _checkout.invoice_id;
+
+    -- One reissued since is paid through the one that replaced it.
+    while _invoice.replaced_by is not null loop
+      select i.* into _invoice
+      from billing.invoices i
+      where i.id = _invoice.replaced_by;
+    end loop;
+
+    if _invoice.status <> 'issued'
+      or _invoice.subscription_change_id is distinct from (
+        select i.subscription_change_id
+        from billing.invoices i
+        where i.id = _checkout.invoice_id
+      ) then
+      return false;
+    end if;
+  else
+    if exists (
+      select 1
+      from billing.payments p
+      where p.organization_id = _checkout.organization_id
+        and p.status = 'succeeded'
+        and p.updated_at > _checkout.quoted_at
+    ) or exists (
+      select 1
+      from billing.subscription_changes c
+      join billing.plans p on p.id = c.to_plan_id
+      left join billing.plans f on f.id = c.from_plan_id
+      where c.organization_id = _checkout.organization_id
+        and c.applied_at > _checkout.quoted_at
+        and p.price > coalesce(f.price, 0)
+    ) then
+      return false;
+    end if;
+
+    update billing.subscription_changes
+    set status = 'canceled'
+    where organization_id = _checkout.organization_id
+      and status = 'scheduled';
+
+    insert into billing.subscription_changes (
+      organization_id,
+      from_plan_id,
+      to_plan_id,
+      agent_id,
+      effective_at,
+      amount,
+      checkout_id
+    )
+    select
+      s.organization_id,
+      s.plan_id,
+      _checkout.plan_id,
+      _checkout.agent_id,
+      -- After any change made in between: a move to the free plan.
+      greatest(_checkout.quoted_at, (
+        select max(c.effective_at) + interval '1 microsecond'
+        from billing.subscription_changes c
+        where c.organization_id = _checkout.organization_id
+          and c.status = 'applied'
+      )),
+      _checkout.price,
+      _checkout.id
     from billing.subscriptions s
-    join billing.plans p on p.id = s.plan_id
     where s.organization_id = _checkout.organization_id
-      and p.price > 0
-  ) then
-    return false;
+    returning id into _change_id;
+
+    perform billing.apply_subscription_changes(_checkout.organization_id);
+
+    select i.* into _invoice
+    from billing.invoices i
+    where i.subscription_change_id = _change_id;
   end if;
 
   update billing.accounts
   set paddle_subscription_id = _account ->> 'subscription_id'
   where organization_id = _checkout.organization_id
     and _account ->> 'subscription_id' is not null;
-
-  if _checkout.plan_id is null then
-    return true;
-  end if;
-
-  update billing.subscription_changes
-  set status = 'canceled'
-  where organization_id = _checkout.organization_id
-    and status = 'scheduled';
-
-  insert into billing.subscription_changes (
-    organization_id,
-    from_plan_id,
-    to_plan_id,
-    agent_id,
-    effective_at,
-    amount
-  )
-  select
-    s.organization_id,
-    s.plan_id,
-    _checkout.plan_id,
-    _checkout.agent_id,
-    now(),
-    _checkout.price
-  from billing.subscriptions s
-  where s.organization_id = _checkout.organization_id
-  returning id into _change_id;
-
-  perform billing.apply_subscription_changes(_checkout.organization_id);
 
   insert into billing.payments (
     invoice_id,
@@ -1894,15 +2149,14 @@ begin
     status,
     external_id
   )
-  select
-    i.id,
-    i.organization_id,
-    i.subtotal,
+  values (
+    _invoice.id,
+    _invoice.organization_id,
+    _checkout.amount,
     _method,
     'succeeded',
     _checkout_id
-  from billing.invoices i
-  where i.subscription_change_id = _change_id;
+  );
 
   return true;
 end;

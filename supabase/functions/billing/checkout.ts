@@ -9,38 +9,68 @@ import {
 } from "../_shared/paddle.ts";
 import type { Database } from "../_shared/supabase.ts";
 import { endSubscription } from "./collect.ts";
-import { type InvoiceLine, isExtra, lineName, toCents } from "./lines.ts";
-import { PlanChangeError } from "./plans.ts";
+import { datedName, type InvoiceLine, lineName, toCents } from "./lines.ts";
+import {
+  activePlan,
+  currentPlan,
+  PlanChangeError,
+  upgradeInvoice,
+} from "./plans.ts";
+
+type Client = SupabaseClient<Database>;
 
 /** What the browser opens Paddle's checkout with. */
 export type Checkout = { transaction_id: string; client_token: string };
 
 /** An unpaid invoice. */
-export type Outstanding = {
+type Outstanding = {
   id: string;
   number: number;
+  currency: string;
   /** What its succeeded payments have not covered. */
   due: number;
   /** Handed over to the subscription at Paddle, which has yet to charge it. */
   pending: boolean;
   /** A payment of it was refused. */
   failed: boolean;
+  /** Paddle's transactions that were refused. */
+  refused: string[];
   /** Left unpaid past its last day, it cost the organization its plan. */
   ended: boolean;
   /** Its lines, when nothing was paid of it. */
   lines: InvoiceLine[];
 };
 
+/** What a checkout charges: the one invoice it pays. */
+type Charge = {
+  currency: string;
+  amount: number;
+  /** What Paddle shows; the charge is a single item when there are none. */
+  lines: InvoiceLine[];
+  name: string;
+  /**
+   * The line of the plan it goes on with: it starts a subscription at Paddle,
+   * which pays the invoices that follow.
+   */
+  plan?: InvoiceLine;
+};
+
+/** What a checkout is for, as billing.checkouts keeps it. */
+type Purpose = Omit<
+  Database["billing"]["Tables"]["checkouts"]["Insert"],
+  "id" | "organization_id" | "agent_id" | "currency" | "amount"
+>;
+
 /** The organization's unpaid invoices, oldest first. */
-export async function outstandingInvoices(
-  db: SupabaseClient<Database>,
+async function outstandingInvoices(
+  db: Client,
   organization_id: string,
 ): Promise<Outstanding[]> {
   const { data } = await db
     .schema("billing")
     .from("invoices")
     .select(
-      "id, number, subtotal, ended_plan_id, payments(amount, status), invoices_items(type, plan_id, product_id, amount, description, period_start, period_end)",
+      "id, number, currency, subtotal, ended_plan_id, payments(amount, status, external_id), invoices_items(type, plan_id, product_id, amount, description, period_start, period_end)",
     )
     .eq("organization_id", organization_id)
     .eq("status", "issued")
@@ -48,34 +78,37 @@ export async function outstandingInvoices(
     .throwOnError();
 
   return data.map((invoice) => {
-    const { id, number, subtotal, payments, invoices_items } = invoice;
+    const { id, number, currency, subtotal, payments } = invoice;
     const paid = payments
       .filter((p) => p.status === "succeeded")
       .reduce((sum, p) => sum + p.amount, 0);
+    const failed = payments.filter((p) => p.status === "failed");
 
     return {
       id,
       number,
+      currency,
       due: toCents(subtotal - paid),
       pending: payments.some((p) => p.status === "pending"),
-      failed: payments.some((p) => p.status === "failed"),
+      failed: failed.length > 0,
+      refused: failed.flatMap((p) => p.external_id ?? []),
       ended: invoice.ended_plan_id !== null,
-      lines: paid ? [] : invoices_items,
+      lines: paid ? [] : invoice.invoices_items,
     };
   });
 }
 
 /**
- * The checkout of an organization with a subscription at Paddle, which pays
- * its invoices: the payment it failed to make, to make with another card (and
- * the ones after with it), so it is never charged twice. Null when there is
- * none to retry: what is owed takes a payment of its own.
+ * The payment of this invoice that the organization's subscription at Paddle
+ * failed to make, to make with another card (and the ones after with it), so
+ * it is never charged twice. Null when there is none to retry: the invoice
+ * takes a payment of its own.
  */
 async function retryCollection(
   paddle_subscription_id: string,
-  invoices: Outstanding[],
+  invoice: Outstanding,
 ): Promise<PaddleTransaction | null> {
-  if (invoices.some((invoice) => invoice.pending || !invoice.failed)) {
+  if (invoice.pending || !(invoice.failed || invoice.ended)) {
     throw new PlanChangeError(
       "The invoice is about to be charged to the saved payment method",
       409,
@@ -89,10 +122,12 @@ async function retryCollection(
 
   if (status !== "past_due") return null;
 
-  return await paddle<PaddleTransaction>(
+  const transaction = await paddle<PaddleTransaction>(
     "GET",
     `/subscriptions/${paddle_subscription_id}/update-payment-method-transaction`,
   );
+
+  return invoice.refused.includes(transaction.id) ? transaction : null;
 }
 
 /**
@@ -112,19 +147,62 @@ function billingPeriod({ period_start, period_end }: InvoiceLine) {
   };
 }
 
+/** Has Paddle open the payment of a charge. */
+async function createTransaction(
+  { currency, amount, lines, name, plan }: Charge,
+  { organization_id, customer_id }: {
+    organization_id: string;
+    customer_id: string | null;
+  },
+): Promise<PaddleTransaction> {
+  // Paddle takes no negative items: discounts and credits go as a discount.
+  const charged = lines.filter((line) => line !== plan && line.amount > 0);
+  const taken = lines.filter((line) => line.amount < 0);
+
+  return await paddle<PaddleTransaction>("POST", "/transactions", {
+    currency_code: currency,
+    items: lines.length
+      ? [
+        ...(plan
+          ? [paddleItem(lineName(plan), plan.amount, currency, true)]
+          : []),
+        ...charged.map((line) =>
+          paddleItem(datedName(line), line.amount, currency)
+        ),
+      ]
+      : [paddleItem(name, amount, currency)],
+    ...(taken.length && {
+      discount: {
+        type: "flat",
+        amount: toMinor(
+          -taken.reduce((sum, line) => sum + line.amount, 0),
+          currency,
+        ),
+        description: [...new Set(taken.map(lineName))].join(" + "),
+        recur: false,
+      },
+    }),
+    ...(customer_id && { customer_id }),
+    ...(plan && { billing_period: billingPeriod(plan) }),
+    // For whoever reads it in Paddle's dashboard.
+    custom_data: { organization_id },
+  });
+}
+
 /**
- * Opens a checkout at Paddle, in one payment: every unpaid invoice of the
- * organization and, with `plan_id`, its move from a free plan to that one.
- * The plan starts a subscription there, which pays the invoices that follow;
- * so does the invoice of the cycle in course, for an organization that pays
- * for a plan without one. What it is for is kept in billing.checkouts, which
- * the webhook settles from.
+ * Opens a checkout at Paddle for one invoice: an unpaid one (`invoice_id`), or
+ * the one of an upgrade (`plan_id`), which takes in every unpaid one and is
+ * issued when it is paid. An organization without a subscription there starts
+ * one with an upgrade, or with the invoice of the cycle in course; it pays the
+ * invoices that follow. What the checkout is for is kept in billing.checkouts,
+ * which the webhook settles from.
  */
 export async function openCheckout(
-  db: SupabaseClient<Database>,
-  { organization_id, plan_id, agent_id }: {
+  db: Client,
+  { organization_id, plan_id, invoice_id, agent_id }: {
     organization_id: string;
     plan_id: string | null;
+    invoice_id: string | null;
     agent_id: string | null;
   },
 ): Promise<Checkout> {
@@ -136,53 +214,16 @@ export async function openCheckout(
 
   const billing = db.schema("billing");
 
-  const [{ data: subscription }, { data: account }, { data: plan }, invoices] =
-    await Promise.all([
-      billing
-        .from("subscriptions")
-        .select("cycle_end, plans(price)")
-        .eq("organization_id", organization_id)
-        .maybeSingle()
-        .throwOnError(),
-      billing
-        .from("accounts")
-        .select("paddle_customer_id, paddle_subscription_id")
-        .eq("organization_id", organization_id)
-        .maybeSingle()
-        .throwOnError(),
-      billing
-        .from("plans")
-        .select("id, price, currency")
-        .eq("id", plan_id ?? "")
-        .eq("active", true)
-        .maybeSingle()
-        .throwOnError(),
-      outstandingInvoices(db, organization_id),
-    ]);
-
-  if (!subscription) {
-    throw new PlanChangeError(
-      "The organization has no subscription: billing does not apply to it",
-      409,
-    );
-  }
-
-  if (plan_id && !plan) throw new PlanChangeError(`No plan ${plan_id}`, 404);
-
-  if (plan && !(plan.price > 0)) {
-    throw new PlanChangeError(`Plan ${plan.id} costs nothing`, 409);
-  }
-
-  if (plan && (subscription.plans?.price ?? 0) > 0) {
-    throw new PlanChangeError(
-      "The organization pays for a plan already: change it instead",
-      409,
-    );
-  }
-
-  if (!plan && !invoices.length) {
-    throw new PlanChangeError("The organization owes nothing", 409);
-  }
+  const [current, { data: account }, invoices] = await Promise.all([
+    currentPlan(db, organization_id),
+    billing
+      .from("accounts")
+      .select("paddle_customer_id, paddle_subscription_id")
+      .eq("organization_id", organization_id)
+      .maybeSingle()
+      .throwOnError(),
+    outstandingInvoices(db, organization_id),
+  ]);
 
   let paddle_subscription_id = account?.paddle_subscription_id ?? null;
 
@@ -190,7 +231,7 @@ export async function openCheckout(
   // now, as it would within the hour (collect), so what it failed to charge is
   // not tried again next to this payment.
   if (
-    paddle_subscription_id && !((subscription.plans?.price ?? 0) > 0) &&
+    paddle_subscription_id && !(current.price > 0) &&
     invoices.every(({ pending, failed, ended }) =>
       !pending && (failed || ended)
     )
@@ -199,92 +240,76 @@ export async function openCheckout(
     paddle_subscription_id = null;
   }
 
-  if (paddle_subscription_id) {
-    if (plan) {
-      throw new PlanChangeError(
-        "The subscription to the last plan is ending: try again in an hour",
-        409,
-      );
+  let charge: Charge;
+  let purpose: Purpose;
+
+  if (plan_id) {
+    const plan = await activePlan(db, plan_id);
+    const upgrade = await upgradeInvoice(db, { organization_id, plan_id });
+
+    if (paddle_subscription_id) {
+      throw current.price > 0
+        ? new PlanChangeError(
+          "An upgrade can't be charged to the saved payment method yet",
+          501,
+        )
+        : new PlanChangeError(
+          "The subscription to the last plan is ending: try again in an hour",
+          409,
+        );
     }
 
-    const retry = await retryCollection(paddle_subscription_id, invoices);
+    const lines = upgrade.items as InvoiceLine[];
 
-    if (retry) return { transaction_id: retry.id, client_token };
-  }
+    charge = {
+      currency: upgrade.currency,
+      amount: upgrade.subtotal,
+      lines,
+      name: lineName({ type: "plan", plan_id, amount: plan.price }),
+      plan: lines.find((line) =>
+        line.type === "plan" && line.period_end === upgrade.period_end
+      ),
+    };
+    purpose = {
+      plan_id,
+      price: plan.price,
+      quoted_at: upgrade.quoted_at,
+      period_start: upgrade.period_start,
+      period_end: upgrade.period_end,
+      items: upgrade.items,
+      counted: upgrade.counted,
+    };
+  } else {
+    const invoice = invoices.find(({ id }) => id === invoice_id);
 
-  const currency = plan?.currency ?? "USD";
-  let lines: InvoiceLine[] = [];
+    if (!invoice) {
+      throw new PlanChangeError(`No unpaid invoice ${invoice_id}`, 404);
+    }
 
-  if (plan) {
-    const today = new Date().toISOString().slice(0, 10);
-    const { data: end } = await billing
-      .rpc("cycle_start_at", { _anchor: today, _on: today, _cycles: 1 })
-      .throwOnError();
+    if (paddle_subscription_id) {
+      const retry = await retryCollection(paddle_subscription_id, invoice);
 
-    const { data } = await billing
-      .rpc("discounted", {
-        _organization_id: organization_id,
-        _lines: [{
-          type: "plan",
-          plan_id: plan.id,
-          amount: plan.price,
-          period_start: today,
-          period_end: end,
-        }],
-      })
-      .throwOnError();
+      if (retry) return { transaction_id: retry.id, client_token };
+    }
 
-    lines = data as InvoiceLine[];
-  }
-
-  // The invoice that charges the plan for the cycle in course.
-  const current = plan || paddle_subscription_id
-    ? undefined
-    : invoices.find(({ lines }) =>
-      lines.some((line) =>
-        line.type === "plan" && line.period_end === subscription.cycle_end
-      )
-    );
-
-  if (current) lines = current.lines;
-
-  const planLine = lines.find((line) => line.type === "plan");
-  const discount = lines.find((line) => line.type === "discount");
-
-  const amount = lines.reduce((sum, line) => sum + line.amount, 0) +
-    invoices
-      .filter((invoice) => invoice !== current)
-      .reduce((sum, invoice) => sum + invoice.due, 0);
-
-  const transaction = await paddle<PaddleTransaction>("POST", "/transactions", {
-    currency_code: currency,
-    items: [
-      ...(planLine
-        ? [paddleItem(lineName(planLine), planLine.amount, currency, true)]
-        : []),
-      ...lines
-        .filter(isExtra)
-        .map((line) => paddleItem(lineName(line), line.amount, currency)),
-      ...invoices
-        .filter((invoice) => invoice !== current)
-        .map(({ number, due }) =>
-          paddleItem(`Invoice ${number}`, due, currency)
+    charge = {
+      currency: invoice.currency,
+      amount: invoice.due,
+      lines: invoice.lines,
+      name: `Invoice ${invoice.number}`,
+      // The invoice that charges the plan for the cycle in course.
+      plan: paddle_subscription_id
+        ? undefined
+        : invoice.lines.find((line) =>
+          line.type === "plan" && line.period_end === current.cycle_end
         ),
-    ],
-    ...(discount && {
-      discount: {
-        type: "flat",
-        amount: toMinor(-discount.amount, currency),
-        description: discount.description ?? "Discount",
-        recur: false,
-      },
-    }),
-    ...(account?.paddle_customer_id && {
-      customer_id: account.paddle_customer_id,
-    }),
-    ...(planLine && { billing_period: billingPeriod(planLine) }),
-    // For whoever reads it in Paddle's dashboard.
-    custom_data: { organization_id },
+    };
+    purpose = { invoice_id: invoice.id };
+  }
+
+  const transaction = await createTransaction(charge, {
+    organization_id,
+    customer_id: account?.paddle_customer_id ?? null,
   });
 
   await billing
@@ -293,14 +318,9 @@ export async function openCheckout(
       id: transaction.id,
       organization_id,
       agent_id,
-      plan_id: plan?.id ?? null,
-      price: plan?.price ?? null,
-      invoices: invoices.map(({ id, due }) => ({
-        invoice_id: id,
-        amount: due,
-      })),
-      currency,
-      amount: toCents(amount),
+      currency: charge.currency,
+      amount: charge.amount,
+      ...purpose,
     })
     .throwOnError();
 

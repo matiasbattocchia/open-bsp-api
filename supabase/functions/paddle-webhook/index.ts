@@ -84,7 +84,7 @@ async function settleCheckout(
   if (completed) return;
 
   // Paid from two tabs, say. Its subscription would charge every month.
-  log.error(`A plan was paid twice; refund it at Paddle: ${id}`, {
+  log.error(`Paid for something settled already; refund it at Paddle: ${id}`, {
     organization_id,
   });
 
