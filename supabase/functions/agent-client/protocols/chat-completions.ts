@@ -43,6 +43,35 @@ dayjs.extend(utc);
 const multiMessageResponse = (agent: AgentRowWithExtra): boolean =>
   agent.extra.multi_message_response ?? true;
 
+const isGemini = ({ extra: { api_url } }: AgentRowWithExtra): boolean =>
+  api_url === "google" || Boolean(api_url?.includes("googleapis.com"));
+
+// A tool call with what its provider attached to it, which the client's types
+// leave out.
+type SignedToolCall = ChatCompletionMessageToolCall & {
+  extra_content?: ToolInfo["extra_content"];
+};
+
+/**
+ * Google's OpenAI-compatible endpoint sends an error inside a list, which the
+ * client takes for an answer with no body.
+ */
+class ChatClient extends OpenAI {
+  protected override makeStatusError(
+    status: number,
+    error: object,
+    message: string | undefined,
+    headers: Headers,
+  ) {
+    return super.makeStatusError(
+      status,
+      Array.isArray(error) ? error[0] : error,
+      message,
+      headers,
+    );
+  }
+}
+
 const RESPOND_FUNCTION_NAME = "respond";
 
 const RESPOND_TOOL: ChatCompletionTool = {
@@ -286,8 +315,8 @@ export class ChatCompletionsHandler
             ? JSON.stringify(part.data)
             : part.text;
 
-          const toolCall: ChatCompletionMessageToolCall =
-            part.tool.type === "custom"
+          const toolCall: SignedToolCall = {
+            ...(part.tool.type === "custom"
               ? {
                 id: part.tool.use_id,
                 custom: { name, input },
@@ -297,7 +326,9 @@ export class ChatCompletionsHandler
                 id: part.tool.use_id,
                 function: { name, arguments: input },
                 type: "function",
-              };
+              }),
+            ...(part.extra_content && { extra_content: part.extra_content }),
+          };
 
           const message: ChatCompletionAssistantMessageParam = {
             role: "assistant",
@@ -376,7 +407,28 @@ export class ChatCompletionsHandler
     messages = this.removeUnpairedToolMessages(messages);
     messages = this.sortToolMessages(messages);
 
+    // The window can open at the agent's own tool calls, a history Gemini
+    // refuses.
+    const opening = messages.findIndex((message) => !isToolTrace(message));
+
+    if (opening > 0) messages = messages.slice(opening);
+
     const chatCompletionMessages = this.mergeToolUseMessages(messages);
+
+    // Gemini refuses a tool call of the current turn (since the last user
+    // message) without the signature it came with. Earlier turns, which it
+    // doesn't check, and other providers go without.
+    const turn = isGemini(agent)
+      ? chatCompletionMessages.findLastIndex(({ role }) => role === "user")
+      : chatCompletionMessages.length;
+
+    for (const message of chatCompletionMessages.slice(0, Math.max(turn, 0))) {
+      if (message.role !== "assistant") continue;
+
+      for (const toolCall of message.tool_calls ?? []) {
+        delete (toolCall as SignedToolCall).extra_content;
+      }
+    }
 
     const context = {
       now: dayjs.utc().format("dddd, YYYY-MM-DD HH:mm [UTC]"),
@@ -558,7 +610,7 @@ export class ChatCompletionsHandler
         .throwOnError();
     }
 
-    const openai = new OpenAI({
+    const openai = new ChatClient({
       baseURL,
       apiKey,
       timeout: 30000, // 30 seconds
@@ -821,6 +873,8 @@ export class ChatCompletionsHandler
           };
         }
 
+        const { extra_content } = toolCall as SignedToolCall;
+
         return {
           organization_id: conversation.organization_id,
           service: conversation.service,
@@ -836,6 +890,7 @@ export class ChatCompletionsHandler
               id: taskId,
             },
             tool: tool!,
+            ...(extra_content && { extra_content }),
             type: "text" as const,
             kind: "text" as const,
             // Note: Function arguments are parsed during tool handling.

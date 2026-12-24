@@ -1069,6 +1069,9 @@ Deno.serve(async (req) => {
             internal: true,
             task: content.task,
             tool: toolInfo,
+            ...(content.extra_content && {
+              extra_content: content.extra_content,
+            }),
             type: "data",
             kind: "data",
             data: args,

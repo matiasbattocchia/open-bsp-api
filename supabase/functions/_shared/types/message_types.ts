@@ -43,6 +43,11 @@ export type ToolInfo = {
   tool?:
     & ToolEventInfo
     & (LocalToolInfo | GoogleToolInfo | OpenAIToolInfo | AnthropicToolInfo);
+  /**
+   * What the model's provider attached to a tool use, to be sent back with it
+   * (Gemini's thought signature).
+   */
+  extra_content?: Json;
 };
 
 export type ToolEventInfo =
