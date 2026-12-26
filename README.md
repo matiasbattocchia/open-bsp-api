@@ -367,19 +367,6 @@ membership. An API key keeps no place: pass `since`, which each result gives.
 Each tool says whether it only reads (MCP annotations), so a client can let
 reads through and ask before each reply or change. Times are in UTC.
 
-API keys also get the WhatsApp tools keyed by phone number. They are deprecated
-and will be removed: use the tools above, which take every service.
-
-| Deprecated           | Use instead                                                 |
-| -------------------- | ----------------------------------------------------------- |
-| `list_accounts`      | `status`                                                    |
-| `list_conversations` | `inbox`                                                     |
-| `fetch_conversation` | `inbox` with the `conversation_id`                          |
-| `search_contacts`    | `query` on `contacts`                                       |
-| `send_message`       | `reply`; a template, `change` with `POST /rest/v1/messages` |
-| `list_templates`     | `query` on `whatsapp_templates`                             |
-| `fetch_template`     | `query` on `whatsapp_templates`                             |
-
 ## Hosted version
 
 A managed instance is available at

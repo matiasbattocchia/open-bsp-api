@@ -71,3 +71,7 @@
   (`cron.unschedule('delete-inactive-organizations')` keeps them).
 - The remote MCP server refuses `Allowed-Contacts` and `Allowed-Accounts` (400):
   an API key reaches its whole organization.
+- The remote MCP server's WhatsApp tools keyed by phone number are gone:
+  `list_accounts` → `status`; `list_conversations`, `fetch_conversation` →
+  `inbox`; `search_contacts`, `list_templates`, `fetch_template` → `query`;
+  `send_message` → `reply`, or `change` for a template.

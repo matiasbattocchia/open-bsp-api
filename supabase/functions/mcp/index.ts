@@ -5,9 +5,8 @@
 //    protected-resource metadata below. A first sign-in has no organization
 //    yet: the tools say so, and set_organization creates or joins one.
 //  • Servers/chatbots: an org API key, in the `api-key` header or as a
-//    bearer that isn't a JWT (readCredential). Besides the tools a person
-//    gets, a key keeps the WhatsApp tools keyed by phone number (tools.ts),
-//    deprecated: every call of one is logged.
+//    bearer that isn't a JWT (readCredential). A key gets a person's tools
+//    but those choosing an organization: it has its own.
 //
 // The tools are the Claude Code plugin's, reshaped for a server that keeps
 // nothing between requests and can't open a dialog: Claude asks the user in
@@ -31,8 +30,7 @@ import type { PostOptions } from "../_shared/supabase.ts";
 import { authBaseUrl, functionsBaseUrl } from "../_shared/urls.ts";
 import * as log from "../_shared/logger.ts";
 import { apiKeyHash } from "../_shared/crypto.ts";
-import * as tools from "./tools.ts";
-import type { Caller, Key } from "./caller.ts";
+import type { Caller } from "./caller.ts";
 import { callApi } from "./api.ts";
 import { inbox, metrics, publish, reply } from "./inbox.ts";
 import {
@@ -481,207 +479,7 @@ function createMcpServer(caller: Caller) {
     () => text(API_REFERENCE),
   );
 
-  if (caller.kind === "key") registerPhoneTools(server, caller);
-
   return server;
-}
-
-/**
- * The WhatsApp tools keyed by phone number, for API keys: deprecated for the
- * tools above, which take every service. Each call is logged with its key, so
- * who still uses them is known before they go.
- */
-function registerPhoneTools(server: McpServer, key: Key) {
-  const { supabase, orgId } = key;
-  const called = (tool: string) =>
-    log.warn("Deprecated MCP tool called", {
-      tool,
-      organization_id: orgId,
-      key: key.name,
-    });
-
-  server.registerTool(
-    "list_conversations",
-    {
-      ...shown("List conversations", READS),
-      description:
-        "Deprecated: use `inbox`. Get recent active conversations for a specific account.",
-      inputSchema: {
-        limit: z.number().optional().describe(
-          "Max conversations (default: 10)",
-        ),
-        account_phone: z.string().optional().describe(
-          "Account phone (required if >1 account)",
-        ),
-      },
-    },
-    async ({ limit, account_phone }) => {
-      called("list_conversations");
-      const result = await tools.listConversations({
-        supabase,
-        orgId,
-        limit,
-        accountPhone: account_phone,
-      });
-
-      return text(JSON.stringify(result));
-    },
-  );
-
-  server.registerTool(
-    "fetch_conversation",
-    {
-      ...shown("Fetch a conversation", READS),
-      description:
-        "Deprecated: use `inbox` with the conversation_id. Fetch messages and status for a specific contact conversation.",
-      inputSchema: {
-        contact_phone: z.string().describe("Contact's phone number"),
-        account_phone: z.string().optional().describe(
-          "Account phone (required if >1 account)",
-        ),
-        limit: z.number().optional().describe("Max messages (default: 10)"),
-      },
-    },
-    async ({ contact_phone, account_phone, limit }) => {
-      called("fetch_conversation");
-      const result = await tools.fetchConversation({
-        supabase,
-        orgId,
-        contactPhone: contact_phone,
-        limit,
-        accountPhone: account_phone,
-      });
-
-      return text(JSON.stringify(result));
-    },
-  );
-
-  server.registerTool(
-    "search_contacts",
-    {
-      ...shown("Search contacts", READS),
-      description:
-        "Deprecated: use `query` on contacts. Find contacts by name or phone number: the organization's contacts first, by the names members gave them, then the WhatsApp address book. Returns all contacts if no filters provided.",
-      inputSchema: {
-        name: z.string().optional().describe(
-          "Name to search (case-insensitive, partial match)",
-        ),
-        number: z.string().optional().describe(
-          "Phone number to search (partial match)",
-        ),
-        limit: z.number().optional().describe("Max contacts (default: 10)"),
-      },
-    },
-    async ({ name, number, limit }) => {
-      called("search_contacts");
-      const result = await tools.searchContacts({
-        supabase,
-        orgId,
-        name,
-        number,
-        limit,
-      });
-
-      return text(JSON.stringify(result));
-    },
-  );
-
-  server.registerTool(
-    "list_accounts",
-    {
-      ...shown("List accounts", READS),
-      description:
-        "Deprecated: use `status`. List connected WhatsApp accounts.",
-      inputSchema: {},
-    },
-    async () => {
-      called("list_accounts");
-      const result = await tools.listAccounts({
-        supabase,
-        orgId,
-      });
-
-      return text(JSON.stringify(result));
-    },
-  );
-
-  server.registerTool(
-    "list_templates",
-    {
-      ...shown("List templates", READS),
-      description:
-        "Deprecated: use `query` on whatsapp_templates. List available WhatsApp templates.",
-      inputSchema: {
-        account_phone: z.string().optional().describe(
-          "Account phone (required if >1 account)",
-        ),
-      },
-    },
-    async ({ account_phone }) => {
-      called("list_templates");
-      const result = await tools.listTemplates({
-        supabase,
-        orgId,
-        accountPhone: account_phone,
-      });
-
-      return text(JSON.stringify(result));
-    },
-  );
-
-  server.registerTool(
-    "fetch_template",
-    {
-      ...shown("Fetch a template", READS),
-      description:
-        "Deprecated: use `query` on whatsapp_templates. Fetch details of a specific template.",
-      inputSchema: {
-        template_id: z.string().describe("Template ID"),
-        account_phone: z.string().optional().describe(
-          "Account phone (required if >1 account)",
-        ),
-      },
-    },
-    async ({ template_id, account_phone }) => {
-      called("fetch_template");
-      const result = await tools.fetchTemplate({
-        supabase,
-        orgId,
-        templateId: template_id,
-        accountPhone: account_phone,
-      });
-
-      return text(JSON.stringify(result));
-    },
-  );
-
-  server.registerTool(
-    "send_message",
-    {
-      ...shown("Send a message", SENDS),
-      description:
-        "Deprecated: use `reply`, or `change` for a template (POST /rest/v1/messages). Send a text or template message. Enforces 24h service window for text messages. A text message holds at most 4096 characters: send longer text as several messages.",
-      inputSchema: {
-        contact_phone: z.string().describe("Contact's phone number"),
-        content: z.any().describe("Message content (text or template object)"),
-        account_phone: z.string().optional().describe(
-          "Account phone (required if >1 account)",
-        ),
-      },
-    },
-    async ({ contact_phone, content, account_phone }) => {
-      called("send_message");
-      const result = await tools.sendMessage({
-        supabase,
-        orgId,
-        content,
-        contactPhone: contact_phone,
-        accountPhone: account_phone,
-      });
-
-      return text(JSON.stringify(result));
-    },
-  );
 }
 
 // Handle all MCP requests via Streamable HTTP
