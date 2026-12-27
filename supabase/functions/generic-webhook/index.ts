@@ -515,12 +515,30 @@ async function handle(req: Request): Promise<Response> {
   };
 
   await upsertBatch("statuses", statuses);
-  // Live (status-less) rows go in their own statement: PostgREST normalizes
-  // a batch to the union of its columns, so mixing them with stamped rows
-  // would send status: null — violating NOT NULL instead of applying the
-  // column default ({pending: now()}).
-  await upsertBatch("live messages", messages.filter((m) => !m.status));
-  await upsertBatch("stamped messages", messages.filter((m) => m.status));
+
+  // A message named twice (one that did not decrypt, then its content) lands
+  // twice, as an edit lands after its message: ON CONFLICT cannot touch a row
+  // twice in one statement. Merging the two here would not do: what stands of
+  // a message is for its triggers to say, as a stored file does over its
+  // placeholder (keep_stored_media).
+  const turns: MessageInsert[][] = [];
+  const named = new Map<string, number>();
+
+  for (const message of messages) {
+    const turn = named.get(message.external_id!) ?? 0;
+
+    named.set(message.external_id!, turn + 1);
+    (turns[turn] ??= []).push(message);
+  }
+
+  for (const turn of turns) {
+    // Live (status-less) rows go in their own statement: PostgREST normalizes
+    // a batch to the union of its columns, so mixing them with stamped rows
+    // would send status: null — violating NOT NULL instead of applying the
+    // column default ({pending: now()}).
+    await upsertBatch("live messages", turn.filter((m) => !m.status));
+    await upsertBatch("stamped messages", turn.filter((m) => m.status));
+  }
 
   // Per-message conversation facts, applied after the upserts so rows the
   // batch itself minted exist: the denormalized name, and the chat's own

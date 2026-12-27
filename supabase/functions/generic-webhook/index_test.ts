@@ -141,6 +141,34 @@ const text = (words: string) => ({
   text: words,
 });
 
+const picture = {
+  version: "1",
+  type: "file",
+  kind: "image",
+  text: "Our menu",
+  file: { uri: "https://example.test/menu.jpg", mime_type: "image/jpeg" },
+};
+
+/** The same picture, when its file could not be had. */
+const placeholder = {
+  version: "1",
+  type: "data",
+  kind: "media_placeholder",
+  text: "Our menu",
+  file: { mime_type: "image/jpeg" },
+};
+
+const received = (content: Json, status?: Json): Batch => ({
+  messages: [{
+    external_id: "m1",
+    conversation_address: ANA,
+    sender_address: ANA,
+    content,
+    ...(status && { status }),
+    timestamp: AT,
+  }],
+});
+
 /** A message of the account's own, as its echo brings it. */
 const sent = (conversation_address: string): Batch => ({
   messages: [{
@@ -209,4 +237,29 @@ test("a contact's name is followed by lines without it", async () => {
     { address: ANA, extra: { name: "Ana", profile } },
     { address: BRUNO, extra: { name: "Bruno", profile } },
   ]);
+});
+
+test("a message that did not decrypt is followed by its content", async () => {
+  const { messages } = await together([], [
+    received({
+      version: "1",
+      type: "data",
+      kind: "unsupported",
+      data: { type: "undecryptable" },
+    }),
+    received({ ...text("Hi"), data: null }),
+  ]);
+
+  deepStrictEqual(messages[0].content, text("Hi"));
+});
+
+test("a picture and its placeholder come in either order", async () => {
+  const failed = received(placeholder, { errors: ["the download stalled"] });
+  const stored = received(picture, { read: AT });
+
+  for (const lines of [[stored, failed], [failed, stored]]) {
+    const { messages } = await together([], lines);
+
+    deepStrictEqual(messages[0].content, picture);
+  }
 });
