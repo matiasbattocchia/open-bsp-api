@@ -67,6 +67,10 @@
 // Unicode emoji or "" on removal, data {action, name, unicode} — see
 // _shared/types/message_types.ts). Legacy TextPart kind 'reaction' payloads
 // from older bridge builds are still stored as-is; readers accept both.
+//
+// A bot's choices come through the same way: a text's as a DataPart kind
+// 'interactive', a file's or a place's beside it, on its content's
+// `interactive` (open-bsp-whatsmeow v0.5.0; before, they came without the file).
 import * as log from "../_shared/logger.ts";
 import { timingSafeEqual } from "../_shared/crypto.ts";
 import {

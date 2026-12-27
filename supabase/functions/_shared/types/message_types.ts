@@ -251,9 +251,36 @@ type GroupInvitePart = DataPart<"group_invite", {
   expires?: string;
 }>;
 
+/**
+ * The choices a bot offers in its message (whatsapp-web), `form` the shape
+ * WhatsApp sent them in. `options` are what a reply can press: a text that
+ * answers the message and names one, by title or by id, goes out as the press.
+ * `links` leave the chat, or need WhatsApp's own app, which `action` names.
+ */
+export type Choices = {
+  form: "buttons" | "list" | "native_flow" | "template";
+  header?: string;
+  footer?: string;
+  button?: string; // the label that opens a list
+  options?: {
+    id: string;
+    title: string;
+    description?: string;
+    section?: string;
+    flow?: string;
+    index?: number;
+  }[];
+  links?: { title: string; url?: string; phone?: string; action?: string }[];
+};
+
+/**
+ * What a contact tapped (the Cloud API), or a bot's text with its choices
+ * (whatsapp-web). Choices under a file or a place are on that message's
+ * `interactive`.
+ */
 type InteractivePart = DataPart<
   "interactive",
-  InteractiveMessage["interactive"]
+  InteractiveMessage["interactive"] | Choices
 >;
 
 type ButtonPart = DataPart<"button", ButtonMessage["button"]>;
@@ -543,6 +570,8 @@ export type IncomingMessage =
     re_message_id?: string; // replied, reacted or forwarded message id
     forwarded?: boolean;
     mentions?: Mention[];
+    /** The choices under a bot's file or place (whatsapp-web). */
+    interactive?: Choices;
     referred_product?: {
       catalog_id: string;
       product_retailer_id: string;

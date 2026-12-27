@@ -263,3 +263,20 @@ test("a picture and its placeholder come in either order", async () => {
     deepStrictEqual(messages[0].content, picture);
   }
 });
+
+test("a picture with buttons keeps its file and its choices", async () => {
+  const interactive = {
+    form: "buttons",
+    footer: "Until ten",
+    options: [{ id: "book", title: "Book" }, { id: "call", title: "Call me" }],
+  };
+
+  const { messages } = await together([], [
+    received({ ...picture, interactive }),
+    received({ ...placeholder, interactive }, {
+      errors: ["the download stalled"],
+    }),
+  ]);
+
+  deepStrictEqual(messages[0].content, { ...picture, interactive });
+});
