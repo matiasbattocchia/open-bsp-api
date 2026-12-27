@@ -40,6 +40,10 @@
 //     typing?:    [...],                // read nothing of
 //   }
 //
+// All that waited through an outage comes in one batch, so several of its lines
+// can be about one message or one person: they leave the rows they would have
+// left one at a time.
+//
 // Of a room line OpenBSP keeps the conversation's name, and the account's mute
 // and archive of the chat when the line moves them (`view`); everything else a
 // line says — who joined, a call, a pin — is read nothing of. The bridge's
@@ -75,6 +79,7 @@ import {
   type OutgoingStatus,
 } from "../_shared/supabase.ts";
 import { MAX_STORAGE_UPLOAD_SIZE, uploadToStorage } from "../_shared/media.ts";
+import { mergeRepeats } from "../_shared/merge_patch.ts";
 import { isQuotaError } from "../_shared/connections.ts";
 import { addressBook } from "../whatsapp-webhook/addresses.ts";
 import type { Database, Json } from "../_shared/db_types.ts";
@@ -362,38 +367,33 @@ async function handle(req: Request): Promise<Response> {
     batch,
   );
 
-  // Sender names ride the messages themselves; fold them into the same
-  // upsert as the contacts feed, feed entries last so an explicit contact
-  // wins over a per-message name within the batch.
-  const contactRows = new Map<string, ContactAddressInsert>();
+  // Sender names ride the messages themselves; they go in the same upsert as
+  // the contacts feed, feed entries last so an explicit contact wins over a
+  // per-message name within the batch.
+  const contacts: ContactAddressInsert[] = [
+    ...(batch.messages ?? []).flatMap(({ sender_address, sender_name }) =>
+      sender_address && sender_name
+        ? [{ address: sender_address, extra: { name: sender_name } }]
+        : []
+    ),
+    ...(batch.contacts ?? []),
+  ].map(({ address, extra }) => ({
+    organization_id,
+    organization_address,
+    service,
+    address,
+    // A line with none says nothing of it, and {} merges as nothing; left out,
+    // it would be written as null over what the row holds.
+    extra: extra ?? {},
+  }));
 
-  for (const message of batch.messages ?? []) {
-    if (!message.sender_address || !message.sender_name) continue;
-
-    contactRows.set(message.sender_address, {
-      organization_id,
-      organization_address,
-      service,
-      address: message.sender_address,
-      extra: { name: message.sender_name },
-    });
-  }
-
-  for (const contact of batch.contacts ?? []) {
-    contactRows.set(contact.address, {
-      organization_id,
-      organization_address,
-      service,
-      address: contact.address,
-      extra: contact.extra,
-    });
-  }
-
-  if (contactRows.size > 0) {
+  if (contacts.length > 0) {
     // Conflict target defaults to the PK (organization_id,
     // organization_address, service, address); extra is folded in by the
     // merge_update trigger.
-    await client.from("contacts_addresses").upsert([...contactRows.values()])
+    await client
+      .from("contacts_addresses")
+      .upsert(mergeRepeats(contacts, (row) => row.address, ["extra"]))
       .throwOnError();
   }
 
@@ -401,42 +401,21 @@ async function handle(req: Request): Promise<Response> {
   // the Meta webhooks: the row exists (the dispatcher inserted it), so the
   // upsert only merges status. See whatsapp-webhook for the rationale on
   // upserting statuses and messages in two separate statements.
-  // One batch can carry several receipts for the same message — a bridge that
-  // saw `sent` and `read` in the same poll sends both. Postgres refuses to let
-  // one ON CONFLICT statement touch a row twice (SQLSTATE 21000), so they
-  // cannot both be rows here.
-  //
-  // Collapsing to the last one would throw away the other receipt, which is
-  // the opposite of what the status column is for. Instead fold them into a
-  // single patch — {sent} + {read} becomes {sent, read} — which is precisely
-  // what the merge trigger would have produced had they arrived in two
-  // statements. Later keys win on collision, matching last-write-wins per key.
-  const statusPatches = new Map<string, OutgoingStatus>();
-
-  for (const status of batch.statuses ?? []) {
-    const merged = {
-      ...statusPatches.get(status.external_id),
-      ...(status.status as OutgoingStatus),
-    };
-
-    statusPatches.set(status.external_id, merged);
-  }
-
-  const statusAddresses = new Map(
-    (batch.statuses ?? []).map((s) => [s.external_id, s.conversation_address]),
+  // One batch can carry several receipts for the same message: each reader of
+  // a group's, or all that came while the bridge was away.
+  const statuses = mergeRepeats(
+    (batch.statuses ?? []).map((status): MessageInsert => ({
+      organization_id,
+      service,
+      organization_address,
+      external_id: status.external_id,
+      conversation_address: status.conversation_address,
+      content: {} as OutgoingMessage, // this will get merged (it won't overwrite)
+      status: status.status as OutgoingStatus,
+    })),
+    (row) => row.external_id,
+    ["status"],
   );
-
-  const statuses: MessageInsert[] = [...statusPatches].map((
-    [external_id, status],
-  ) => ({
-    organization_id,
-    service,
-    organization_address,
-    external_id,
-    conversation_address: statusAddresses.get(external_id),
-    content: {} as OutgoingMessage, // this will get merged (it won't overwrite)
-    status,
-  }));
 
   const messages: MessageInsert[] = (batch.messages ?? []).map(
     (message) => {

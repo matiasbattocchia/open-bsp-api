@@ -1,0 +1,212 @@
+// One batch against the same lines one at a time: what the bridge sends together
+// after an outage leaves the rows it would have left had each line come alone.
+//
+// It runs the function on a real database, as the database does the merging it is
+// compared with. With the local stack up (`npx supabase start`):
+//
+//   cd supabase/functions
+//   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=<its key> \
+//     deno test --allow-env --allow-net generic-webhook
+//
+// Without them the tests are skipped.
+import { deepStrictEqual } from "node:assert/strict";
+import { createUnsecureClient, type Json } from "../_shared/supabase.ts";
+
+type Line = Record<string, Json>;
+
+const FEEDS = ["messages", "statuses", "contacts"] as const;
+
+type Batch = Partial<Record<(typeof FEEDS)[number], Line[]>>;
+
+const TOKEN = "a-token-of-the-tests";
+
+let handler: (request: Request) => Promise<Response>;
+
+/** The function's handler, which it gives to Deno.serve as it loads. */
+async function webhook() {
+  if (handler) return handler;
+
+  const serve = Deno.serve;
+  Deno.serve = ((given: typeof handler) => {
+    handler = given;
+  }) as unknown as typeof Deno.serve;
+  await import("./index.ts");
+  Deno.serve = serve;
+
+  return handler;
+}
+
+/** Posts the batches in turn to an account made for them, and answers its rows. */
+async function rowsAfter(batches: Batch[]) {
+  const client = createUnsecureClient();
+  const address = `5550${Math.floor(Math.random() * 1e8)}`;
+
+  const { data: { id: organization_id } } = await client
+    .from("organizations")
+    .insert({ name: "Batches" })
+    .select("id")
+    .single()
+    .throwOnError();
+
+  try {
+    await client
+      .from("organizations_addresses")
+      .insert({ organization_id, service: "whatsapp-web", address })
+      .throwOnError();
+
+    const post = await webhook();
+    for (const batch of batches) {
+      const response = await post(
+        new Request("http://localhost/whatsapp-web-webhook", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${TOKEN}` },
+          body: JSON.stringify({ organization_address: address, ...batch }),
+        }),
+      );
+      deepStrictEqual([response.status, await response.text()], [200, ""]);
+    }
+
+    const { data: contacts } = await client
+      .from("contacts_addresses")
+      .select("address, extra")
+      .eq("organization_id", organization_id)
+      .order("address")
+      .throwOnError();
+
+    const { data: messages } = await client
+      .from("messages")
+      .select(
+        "external_id, conversation_address, sender_address, content, status, timestamp",
+      )
+      .eq("organization_id", organization_id)
+      .order("external_id")
+      .throwOnError();
+
+    return {
+      contacts,
+      messages: messages.map(({ status, ...message }) => ({
+        ...message,
+        // when the row came, which is never the same twice
+        status: "pending" in (status as Line)
+          ? { ...(status as Line), pending: "now" }
+          : status,
+      })),
+    };
+  } finally {
+    await client.from("organizations").delete().eq("id", organization_id);
+  }
+}
+
+/** What one batch of the lines leaves, which is what each alone leaves. */
+async function together(before: Batch[], lines: Batch[]) {
+  const whole: Batch = {};
+  for (const feed of FEEDS) {
+    const all = lines.flatMap((line) => line[feed] ?? []);
+    if (all.length) whole[feed] = all;
+  }
+
+  const rows = await rowsAfter([...before, whole]);
+  deepStrictEqual(rows, await rowsAfter([...before, ...lines]));
+
+  return rows;
+}
+
+function test(name: string, run: () => Promise<void>) {
+  Deno.test({
+    name,
+    ignore: Deno.permissions.querySync({ name: "env" }).state !== "granted" ||
+      !Deno.env.get("SUPABASE_URL") ||
+      !Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+    // the client keeps its connections open
+    sanitizeResources: false,
+    sanitizeOps: false,
+    fn: () => {
+      Deno.env.set("WHATSAPP_WEB_TOKEN", TOKEN);
+      return run();
+    },
+  });
+}
+
+const ANA = "5550101";
+const BRUNO = "5550102";
+const GROUP = "123456789@g.us";
+const AT = "2026-01-05T10:00:00+00:00";
+const LATER = "2026-01-05T10:05:00+00:00";
+const LATEST = "2026-01-05T10:10:00+00:00";
+
+const text = (words: string) => ({
+  version: "1",
+  type: "text",
+  kind: "text",
+  text: words,
+});
+
+/** A message of the account's own, as its echo brings it. */
+const sent = (conversation_address: string): Batch => ({
+  messages: [{
+    external_id: "m1",
+    conversation_address,
+    content: text("Hello"),
+    status: { sent: AT },
+    timestamp: AT,
+  }],
+});
+
+const receipt = (
+  conversation_address: string,
+  status: Record<string, Json>,
+): Batch => ({
+  statuses: [{ external_id: "m1", conversation_address, status }],
+});
+
+test("two people of a group read a message", async () => {
+  const { messages } = await together([sent(GROUP)], [
+    receipt(GROUP, { delivered: { [ANA]: AT } }),
+    receipt(GROUP, { read: { [ANA]: LATER } }),
+    receipt(GROUP, { delivered: { [BRUNO]: AT } }),
+    receipt(GROUP, { read: { [BRUNO]: LATER } }),
+  ]);
+
+  deepStrictEqual(messages[0].status, {
+    sent: AT,
+    delivered: { [ANA]: AT, [BRUNO]: AT },
+    read: { [ANA]: LATER, [BRUNO]: LATER },
+  });
+});
+
+test("a message is sent and read, and read again", async () => {
+  const { messages } = await together([sent(ANA)], [
+    receipt(ANA, { sent: LATER }),
+    receipt(ANA, { read: LATER }),
+    receipt(ANA, { read: LATEST }),
+  ]);
+
+  deepStrictEqual(messages[0].status, { sent: LATER, read: LATEST });
+});
+
+test("a contact's name is followed by lines without it", async () => {
+  const profile = { about: "Out for lunch", devices: 2 };
+
+  const { contacts } = await together([], [
+    { contacts: [{ address: ANA, extra: { name: "Ana" } }] },
+    { contacts: [{ address: ANA, extra: { profile } }] },
+    { contacts: [{ address: ANA }] },
+    // named by a message, and only described by the feed
+    {
+      messages: [{
+        external_id: "m2",
+        conversation_address: BRUNO,
+        sender_address: BRUNO,
+        sender_name: "Bruno",
+        content: text("Hi"),
+        timestamp: AT,
+      }],
+    },
+    { contacts: [{ address: BRUNO, extra: { profile } }] },
+  ]);
+
+  deepStrictEqual(contacts, [
+    { address: ANA, extra: { name: "Ana", profile } },
+    { address: BRUNO, extra: { name: "Bruno", profile } },
+  ]);
+});
