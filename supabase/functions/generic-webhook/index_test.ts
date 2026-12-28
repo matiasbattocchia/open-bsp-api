@@ -1,16 +1,20 @@
 // One batch against the same lines one at a time: what the bridge sends together
 // after an outage leaves the rows it would have left had each line come alone,
-// but for a live message, which is new or not by the function's own order.
+// and starts the same jobs. But for a live message, which is new though the same
+// message with a status comes before it.
 //
 // It runs the function on a real database, as the database does the merging it is
-// compared with. With the local stack up (`npx supabase start`):
+// compared with. With the local stack up (`npx supabase start`), and nothing else
+// writing to it:
 //
 //   cd supabase/functions
 //   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=<its key> \
+//     SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
 //     deno test --allow-env --allow-net generic-webhook
 //
 // Without them the tests are skipped.
 import { deepStrictEqual } from "node:assert/strict";
+import postgres from "postgres";
 import { createUnsecureClient, type Json } from "../_shared/supabase.ts";
 
 type Line = Record<string, Json>;
@@ -37,10 +41,16 @@ async function webhook() {
   return handler;
 }
 
-/** Posts the batches in turn to an account made for them, and answers its rows. */
+/** Posts the batches in turn to an account made for them, and answers its rows
+ * and the jobs they started. */
 async function rowsAfter(batches: Batch[]) {
   const client = createUnsecureClient();
   const address = `5550${Math.floor(Math.random() * 1e8)}`;
+
+  // Where the triggers note each function they call: no API has it.
+  const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!);
+  const [{ last }] = await sql`
+    select coalesce(max(id), 0) as last from supabase_functions.hooks`;
 
   const { data: { id: organization_id } } = await client
     .from("organizations")
@@ -83,8 +93,13 @@ async function rowsAfter(batches: Batch[]) {
       .order("external_id")
       .throwOnError();
 
+    const jobs = await sql`
+      select hook_name from supabase_functions.hooks
+      where id > ${last} order by hook_name`;
+
     return {
       contacts,
+      jobs: jobs.map((job) => job.hook_name),
       messages: messages.map(({ status, ...message }) => ({
         ...message,
         // when the row came, which is never the same twice
@@ -94,6 +109,7 @@ async function rowsAfter(batches: Batch[]) {
       })),
     };
   } finally {
+    await sql.end();
     // An organization with a connected account is not deleted.
     await client
       .from("organizations_addresses")
@@ -127,7 +143,8 @@ function test(name: string, run: () => Promise<void>) {
     name,
     ignore: Deno.permissions.querySync({ name: "env" }).state !== "granted" ||
       !Deno.env.get("SUPABASE_URL") ||
-      !Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+      !Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ||
+      !Deno.env.get("SUPABASE_DB_URL"),
     // the client keeps its connections open
     sanitizeResources: false,
     sanitizeOps: false,
@@ -144,6 +161,10 @@ const GROUP = "123456789@g.us";
 const AT = "2026-01-05T10:00:00+00:00";
 const LATER = "2026-01-05T10:05:00+00:00";
 const LATEST = "2026-01-05T10:10:00+00:00";
+
+const AGENT = "handle_incoming_message_to_agent";
+const MARK_READ = "handle_mark_as_read_to_dispatcher";
+const MEDIA = "handle_message_to_media_preprocessor";
 
 const text = (words: string) => ({
   version: "1",
@@ -290,31 +311,79 @@ test("a message that did not decrypt is followed by its content", async () => {
   deepStrictEqual(three.messages[0].content, text("Hi there"));
 });
 
-// `pending` is a new row's alone, and wakes the agent and the media
-// preprocessor: with it, the live message was the first of its row.
 test("a live message is new whatever came with a status before it", async () => {
   const failed = received(placeholder, { errors: ["the download stalled"] });
   const imported = received(picture, { read: AT });
   const [live] = received(picture).messages!;
 
-  for (const { messages: [stamped] = [] } of [failed, imported]) {
-    const { messages } = await rowsAfter([{ messages: [stamped, live] }]);
+  for (
+    const [{ messages: [stamped] = [] }, jobs] of [
+      [failed, [AGENT, MEDIA]],
+      [imported, [AGENT, MARK_READ, MEDIA]],
+    ] as [Batch, string[]][]
+  ) {
+    const after = await rowsAfter([{ messages: [stamped, live] }]);
 
-    deepStrictEqual(messages[0].content, picture);
-    deepStrictEqual(messages[0].status, {
+    deepStrictEqual(after.messages[0].content, picture);
+    deepStrictEqual(after.messages[0].status, {
       pending: "now",
       ...(stamped.status as Line),
     });
+    deepStrictEqual(after.jobs, jobs);
   }
 });
 
-test("a live message is not new after a receipt of its own", async () => {
-  const { messages } = await rowsAfter([
-    { ...received(text("Hi")), ...receipt(ANA, { read: LATER }) },
+test("a message read on another device wakes the agent once", async () => {
+  const read = receipt(ANA, { read: LATER });
+  const lines = [received(picture), read];
+
+  const after = await together([], lines);
+  deepStrictEqual(after.messages[0].content, picture);
+  deepStrictEqual(after.messages[0].status, { pending: "now", read: LATER });
+  deepStrictEqual(after.jobs, [AGENT, MARK_READ, MEDIA]);
+
+  // the bridge posts again a batch whose answer it did not get
+  const batch = { ...received(picture), ...read };
+  deepStrictEqual(await rowsAfter([batch, batch]), after);
+});
+
+test("history and echoes wake nothing, read or not", async () => {
+  const history = received(picture, { read: AT });
+  const read = receipt(ANA, { read: LATER });
+
+  for (const lines of [[history], [history, read], [sent(ANA), read]]) {
+    const { jobs } = await together([], lines);
+
+    deepStrictEqual(jobs, []);
+  }
+});
+
+test("a message of the account's own comes before or after its receipts", async () => {
+  const receipts = [
+    receipt(GROUP, { delivered: { [ANA]: AT } }),
+    receipt(GROUP, { read: { [ANA]: LATER } }),
+  ];
+  const after = await together([], [sent(GROUP), ...receipts]);
+
+  deepStrictEqual(after.messages[0].content, text("Hello"));
+  deepStrictEqual(after.messages[0].status, {
+    sent: AT,
+    delivered: { [ANA]: AT },
+    read: { [ANA]: LATER },
+  });
+  deepStrictEqual(await rowsAfter([...receipts, sent(GROUP)]), after);
+
+  // history says of a group's that it was read, and not by whom
+  const [own] = sent(GROUP).messages!;
+  const { messages } = await together([], [
+    { messages: [{ ...own, status: { read: AT } }] },
+    ...receipts,
   ]);
 
-  deepStrictEqual(messages[0].content, text("Hi"));
-  deepStrictEqual(messages[0].status, { read: LATER });
+  deepStrictEqual(messages[0].status, {
+    delivered: { [ANA]: AT },
+    read: { [ANA]: LATER },
+  });
 });
 
 test("a picture and its placeholder come in either order", async () => {
