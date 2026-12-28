@@ -450,17 +450,75 @@ test("an edit that brings another file replaces it whole", () =>
     deepStrictEqual((uri as string).startsWith("internal://media/"), true);
     deepStrictEqual(uri === (before.m1.content.file as Row).uri, false);
 
-    // one the bridge no longer has says so, and the old one is not shown for it
+    // one the bridge no longer has says so, and the stored one stays
     deepStrictEqual(
       [m2.content, m2.status.errors],
-      [{
-        version: "1",
-        type: "data",
-        kind: "media_placeholder",
-        data: {},
-        text: "Our place",
-        file: { mime_type: "video/mp4", size: 6 },
-      }, ["The bridge no longer has the file"]],
+      [
+        { ...before.m2.content, text: "Our place" },
+        ["The bridge no longer has the file"],
+      ],
+    );
+  }));
+
+test("a stored file outlasts its place in a pairing's history", () =>
+  telegram(async ({ post, messages }) => {
+    files = {
+      menu: () =>
+        new Response("a menu", { headers: { "Content-Type": "image/jpeg" } }),
+    };
+    const photo = (external_id: string, file: Row, more: Row = {}) =>
+      text(external_id, ANA, {
+        content: {
+          version: "1",
+          type: "file",
+          kind: "image",
+          text: "Our menu",
+          file: { mime_type: "image/jpeg", ...file },
+        },
+        ...more,
+      });
+    const past = (external_id: string, caption: string, more: Row = {}) =>
+      text(external_id, ANA, {
+        content: {
+          version: "1",
+          type: "data",
+          kind: "media_placeholder",
+          data: {},
+          text: caption,
+          file: { mime_type: "image/jpeg", size: 6 },
+        },
+        status: { read: at(1), errors: ["media not imported"] },
+        ...more,
+      });
+
+    await post({
+      messages: [
+        photo("same", { uri: "media/menu" }),
+        photo("edited", { uri: "media/menu" }),
+        text("text", ANA),
+      ],
+    });
+    const before = await messages();
+    // the caption of one was edited while the account was disconnected, and a
+    // text was given a photo
+    await post({
+      history: true,
+      messages: [
+        past("same", "Our menu"),
+        past("edited", "Our new menu", { edited_at: at(2) }),
+        past("text", "Hi, see this", { edited_at: at(2) }),
+      ],
+    });
+
+    const { same, edited, text: given } = await messages();
+    deepStrictEqual(same.content, before.same.content);
+    deepStrictEqual(edited.content, {
+      ...before.edited.content,
+      text: "Our new menu",
+    });
+    deepStrictEqual(
+      given.content,
+      past("text", "Hi, see this").content as Row,
     );
   }));
 
