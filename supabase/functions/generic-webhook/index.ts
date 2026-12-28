@@ -566,7 +566,7 @@ async function takeStream(
           client,
           service,
           organization_id,
-          await readBatch(client, service, organization_id, item.body),
+          await readBatch(client, organization_id, item.body),
         );
       } else {
         // Deleted, or refused by the plan's connections as it was paired.

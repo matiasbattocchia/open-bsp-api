@@ -4,7 +4,7 @@
 import * as log from "../_shared/logger.ts";
 import { entitiesToMarkdown, type TextEntity } from "../_shared/markdown.ts";
 import type { createUnsecureClient } from "../_shared/supabase.ts";
-import type { Database, Json } from "../_shared/db_types.ts";
+import type { Json } from "../_shared/db_types.ts";
 import { readIn } from "../_shared/in_list.ts";
 import type { Batch } from "./index.ts";
 
@@ -42,44 +42,31 @@ function readText<T extends Said>({ entities, rich: _rich, ...said }: T) {
   };
 }
 
-/** The messages that revokes with no chat are of. Telegram numbers an account's
- * messages through its direct chats and basic groups, and says a delete there by
- * the number alone: the message's id without its chat, `tgd.<account>..<number>`.
- * A channel or supergroup, `-100` and ten digits or more, numbers its own, and
- * its deletes name it. */
+/** The messages that revokes with no chat are of, by the id each is said by: the
+ * message's without its chat, `tgd.<account>..<number>`. */
 async function messagesOf(
   client: ReturnType<typeof createUnsecureClient>,
-  service: Database["public"]["Enums"]["service"],
   organization_id: string,
   organization_address: string,
   chatless: string[],
 ): Promise<Map<string, string>> {
-  const withoutChat = (external_id: string) =>
-    external_id.replace(/\.[^.]*\.([^.]*)$/, "..$1");
-
-  const rows = await readIn(chatless, (ids) =>
+  const external_ids = await readIn(chatless, (ids) =>
     client
-      .from("messages")
-      .select("external_id")
-      .eq("organization_id", organization_id)
-      .eq("service", service)
-      .eq("organization_address", organization_address)
-      .likeAnyOf(
-        "external_id",
-        ids.map((id) => id.replace(/[\\%_]/g, "\\$&").replace("..", ".%.")),
-      )
-      .not("conversation_address", "like", "-100__________%")
+      .rpc("telegram_messages_numbered", {
+        organization_id,
+        organization_address,
+        numbers: ids.map((id) => id.split(".").at(-1)!),
+      })
       .throwOnError());
 
   return new Map(
-    rows.map(({ external_id }) => [withoutChat(external_id!), external_id!]),
+    external_ids.map((id) => [id.replace(/\.[^.]*\.([^.]*)$/, "..$1"), id]),
   );
 }
 
 /** Reads a batch of the stream. */
 export async function readBatch(
   client: ReturnType<typeof createUnsecureClient>,
-  service: Database["public"]["Enums"]["service"],
   organization_id: string,
   batch: Batch,
 ): Promise<Batch> {
@@ -129,13 +116,7 @@ export async function readBatch(
     .filter((revoke) => !revoke.conversation_address)
     .map((revoke) => revoke.original_message_id);
   const named = chatless.length
-    ? await messagesOf(
-      client,
-      service,
-      organization_id,
-      organization_address,
-      chatless,
-    )
+    ? await messagesOf(client, organization_id, organization_address, chatless)
     : new Map<string, string>();
 
   const revokes = (batch.revokes ?? []).map((revoke) => {

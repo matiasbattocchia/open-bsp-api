@@ -2132,6 +2132,14 @@ export type Database = {
         }
         Returns: boolean
       }
+      telegram_messages_numbered: {
+        Args: {
+          numbers: string[]
+          organization_address: string
+          organization_id: string
+        }
+        Returns: string[]
+      }
       template_text_problem: {
         Args: { _part: string; _template: string; _text: string; _values: Json }
         Returns: string[]

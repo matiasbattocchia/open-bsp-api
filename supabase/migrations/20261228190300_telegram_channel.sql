@@ -59,6 +59,25 @@ end;
 $function$
 ;
 
+CREATE OR REPLACE FUNCTION public.telegram_messages_numbered(organization_id uuid, organization_address text, numbers text[])
+ RETURNS SETOF text
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  select m.external_id
+  from public.messages m
+  where m.organization_id = telegram_messages_numbered.organization_id
+    and m.organization_address = telegram_messages_numbered.organization_address
+    and m.service = 'telegram'
+    and m.conversation_address !~ '^-100\d{10}'
+    and split_part(m.external_id, '.', 4) = any(numbers)
+$function$
+;
+
+-- Hand-written: db diff leaves out what a function is born granting.
+revoke execute on function public.telegram_messages_numbered(uuid, text, text[]) from public, anon, authenticated;
+
 CREATE OR REPLACE FUNCTION public.text_limit(service public.service, type text)
  RETURNS integer
  LANGUAGE sql

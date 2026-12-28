@@ -168,6 +168,19 @@ on public.messages
 using btree (organization_id, sender_address, timestamp desc)
 where content->>'kind' = 'comment';
 
+-- An account's Telegram messages by the number Telegram gives each, which is all
+-- that some deletes name (telegram_messages_numbered). Partial, so it holds the
+-- chats that share a numbering alone: a channel or supergroup, -100 and ten
+-- digits or more, has its own.
+create index messages_telegram_number_idx
+on public.messages
+using btree (
+  organization_id,
+  organization_address,
+  split_part(external_id, '.', 4)
+)
+where service = 'telegram' and conversation_address !~ '^-100\d{10}';
+
 -- An organization's rows by the link they carry: a shared post is matched to
 -- the account's own post by its permalink (instagram-webhook linkShares).
 -- Partial, so it holds the shares and posts alone.
