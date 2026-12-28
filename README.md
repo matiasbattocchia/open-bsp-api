@@ -1232,39 +1232,103 @@ replica by design (a WhatsApp session is one WebSocket).
 
 ## Telegram integration
 
-OpenBSP connects Telegram user accounts, not bots, through a companion bridge
-service: [open-bsp-gotd](https://github.com/matiasbattocchia/open-bsp-gotd). It
-speaks the WhatsApp Web bridge's contract, and is set up the same way.
+OpenBSP connects Telegram **user accounts**, not bots, through a companion
+bridge service:
+[open-bsp-gotd](https://github.com/matiasbattocchia/open-bsp-gotd), the twin of
+the WhatsApp Web one. The account's direct chats and groups arrive in the inbox,
+and answers go out as the account.
 
 > [!WARNING]
 > The bridge signs in as the person, as Telegram's own apps do, under an
 > application of yours. Telegram's terms for third-party clients apply, and an
-> account that writes to many strangers gets restricted.
+> account that writes to many strangers gets restricted, or banned for good.
 
-1. Register an application at [my.telegram.org](https://my.telegram.org), and
-   run the bridge, v0.2.0 or later, with its `TELEGRAM_APP_ID` and
-   `TELEGRAM_APP_HASH`, a `DATABASE_URL` and a `BRIDGE_TOKEN`
-   ([its README](https://github.com/matiasbattocchia/open-bsp-gotd) has them
-   all). It posts what it receives to OpenBSP's `SUPABASE_URL`, so it has to
+### Self-hosting the bridge
+
+1. Register an application at [my.telegram.org](https://my.telegram.org), under
+   **API development tools**. Its `api_id` and `api_hash` are for the bridge
+   alone: OpenBSP doesn't take them.
+
+2. Run the bridge next to your OpenBSP stack:
+
+   ```yaml
+   # docker-compose excerpt
+   services:
+     gotd-bridge:
+       image: ghcr.io/matiasbattocchia/open-bsp-gotd:v0.2.1
+       environment:
+         PORT: 8082
+         DATABASE_URL: postgres://postgres:postgres@db:5432/postgres
+         BRIDGE_TOKEN: <generate a long random secret>
+         TELEGRAM_APP_ID: <the api_id>
+         TELEGRAM_APP_HASH: <the api_hash>
+       ports: ["8082:8082"]
+       restart: unless-stopped
+       stop_grace_period: 30s
+   ```
+
+   `PORT` is what makes it listen outside its container.
+
+   `DATABASE_URL` can point at the same Postgres as OpenBSP (the bridge keeps to
+   its own `gotd` schema) or a separate one. On hosted Supabase use the session
+   pooler (port 5432): the bridge does not start behind the transaction one
+   (port 6543).
+
+   The bridge posts what it receives to OpenBSP's `SUPABASE_URL`, so it has to
    reach that address.
 
-2. Tell the edge functions where it is:
+   The bridge has to be v0.2.1 or later: earlier ones deliver the login codes
+   Telegram sends the account, and whoever reads its messages could sign in as
+   it.
+
+   A session's keys are the account itself. To keep them encrypted in the
+   database, set `SEALER`, as
+   [its README](https://github.com/matiasbattocchia/open-bsp-gotd#sealing) says.
+
+3. Tell the edge functions where the bridge is (`supabase/functions/.env`
+   locally, or `supabase secrets set` on hosted):
 
    ```bash
    TELEGRAM_URL=http://gotd-bridge:8082
    TELEGRAM_TOKEN=<the BRIDGE_TOKEN>
    ```
 
-3. Pair an account: `POST /telegram-management/sessions` with
-   `{organization_id}` returns a QR code string; with a `phone_number`, Telegram
-   sends that number a code. Poll
-   `GET /telegram-management/sessions/pending/:session_id`, and give it what its
-   `status` asks for with a `POST` to the same path: `{code}` on `needs_code`
-   (`{resend: true}` asks for another), `{password}` on `needs_password`, the
-   account's two-step one. Both take `?organization_id=`.
+One bridge instance serves many organizations/accounts, but runs as a single
+replica: Telegram ends a session that two processes use at once.
 
-Once paired, the account appears as a `telegram` address, its user id, with its
-number in `extra.phone_number`. Its messages from before are not brought.
+### Connecting an account
+
+In the web app, add a Telegram account under Integrations, by QR code (in
+Telegram, Settings → Devices → Link Desktop Device) or by phone number, with the
+code Telegram sends. An account with two-step verification is asked for its
+password too, which is used that once and not kept.
+
+Through the API, signed in as a member (an API key can't):
+
+1. `POST /telegram-management/sessions` with `{organization_id}` returns a
+   `session_id` and a QR code string; add `phone_number` to have Telegram send a
+   code instead.
+2. Poll
+   `GET /telegram-management/sessions/pending/:session_id?organization_id=…`
+   until its `status` is `paired`. The QR code changes, so show the latest.
+3. `POST` to that same path what the `status` asks for: `{code}` on
+   `needs_code`, or `{resend: true}` for another one; `{password}` on
+   `needs_password`.
+
+Once paired, the account appears as a `telegram` address and conversations flow
+like any other service. What is particular to it:
+
+- **Addresses are Telegram's ids,** not phone numbers, for the account and its
+  contacts. The account's number is in `extra.phone_number`; a contact's too,
+  when Telegram shows it. A group's or a channel's starts with `-`.
+- **To write to somebody first,** use their number, `+5491155551234`, or their
+  `@handle`. What they answer lands in the same conversation, unless the account
+  had one with them already, which goes on there.
+- **Of the channels, only those the account runs arrive,** not the ones it
+  follows.
+- **Messages from before the pairing are not brought.**
+- **The chats where Telegram hands out login codes never arrive.**
+- **A text takes up to 4096 characters,** a file's caption 1024.
 
 ## Slack integration
 
