@@ -4,6 +4,7 @@
 // here.
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import { isQuotaError, recordRefusedConnection } from "./connections.ts";
+import { isDatabaseUnavailable } from "./db_errors.ts";
 import type { Json } from "./db_types.ts";
 import * as log from "./logger.ts";
 import type { createUnsecureClient } from "./supabase.ts";
@@ -136,9 +137,8 @@ export async function takeSessionWord(
         .throwOnError();
     }
   } else if (event === "connected") {
-    const { error } = await client
-      .from("organizations_addresses")
-      .upsert({
+    const connect = () =>
+      client.from("organizations_addresses").upsert({
         organization_id,
         service: "whatsapp-web",
         address,
@@ -150,6 +150,11 @@ export async function takeSessionWord(
         // both services.
         extra: { ...extra, phone_number: address },
       });
+
+    let { error } = await connect();
+    // A pairing is said only once. The database can end it in a deadlock, as
+    // when another organization connects the number at once.
+    if (isDatabaseUnavailable(error)) ({ error } = await connect());
 
     if (error) {
       if (!isQuotaError(error)) throw error;

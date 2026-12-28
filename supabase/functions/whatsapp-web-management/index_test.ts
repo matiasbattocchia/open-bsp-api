@@ -6,13 +6,20 @@
 //
 //   cd supabase/functions
 //   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=<its key> \
+//     SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
 //     deno test --allow-env --allow-net whatsapp-web-management
 //
 // Without them the tests are skipped.
 import { deepStrictEqual } from "node:assert/strict";
+import postgres from "postgres";
 import { createUnsecureClient, type Json } from "../_shared/supabase.ts";
 
-type Word = { event: string; extra?: Record<string, Json> };
+type Word = {
+  event: string;
+  extra?: Record<string, Json>;
+  /** Said by the other organization's session too, each its own at once. */
+  by?: "both";
+};
 
 /** An account as the test puts it, before the words. */
 type Account = {
@@ -58,9 +65,12 @@ async function management() {
  * function answered and what it asked the bridge. */
 async function after(words: Word[], before: {
   account?: Account;
-  elsewhere?: Account;
+  /** The number in another organization, or that one with no account of it. */
+  elsewhere?: Account | "no account";
   /** How many other accounts the organization has connected. */
   others?: number;
+  /** What is done just before the words. */
+  first?: (address: string, organization_id: string) => Promise<void>;
 } = {}) {
   const client = createUnsecureClient();
   const address = `5550${Math.floor(Math.random() * 1e8)}`;
@@ -101,8 +111,9 @@ async function after(words: Word[], before: {
   };
 
   try {
-    const elsewhere = before.elsewhere &&
-      await organization(before.elsewhere);
+    const elsewhere = before.elsewhere && await organization(
+      before.elsewhere === "no account" ? undefined : before.elsewhere,
+    );
     const organization_id = await organization(before.account);
 
     for (let n = 0; n < (before.others ?? 0); n++) {
@@ -116,11 +127,9 @@ async function after(words: Word[], before: {
         .throwOnError();
     }
 
-    const say = await management();
-    asked = [];
-    const answers: number[] = [];
-    for (const word of words) {
-      const response = await say(
+    const take = await management();
+    const say = async (organization_id: string, word: Word) => {
+      const response = await take(
         new Request(
           "http://localhost/whatsapp-web-management/sessions/events",
           {
@@ -131,7 +140,20 @@ async function after(words: Word[], before: {
         ),
       );
       await response.body?.cancel();
-      answers.push(response.status);
+      return response.status;
+    };
+
+    await before.first?.(address, organization_id);
+
+    asked = [];
+    const answers: number[] = [];
+    for (const word of words) {
+      const speakers = word.by === "both"
+        ? [organization_id, elsewhere!]
+        : [organization_id];
+      answers.push(
+        ...await Promise.all(speakers.map((speaker) => say(speaker, word))),
+      );
     }
 
     const { data: logs } = await client
@@ -168,7 +190,8 @@ function test(name: string, run: () => Promise<void>) {
     name,
     ignore: Deno.permissions.querySync({ name: "env" }).state !== "granted" ||
       !Deno.env.get("SUPABASE_URL") ||
-      !Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+      !Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ||
+      !Deno.env.get("SUPABASE_DB_URL"),
     // the client and the bridge keep their connections open
     sanitizeResources: false,
     sanitizeOps: false,
@@ -196,6 +219,46 @@ test("a pairing connects the number, and takes it from another organization", as
     "disconnected",
     { reason: "moved" },
   ]);
+});
+
+test("a number two organizations pair at once is connected in one", async () => {
+  for (let n = 0; n < 15; n++) {
+    const { answers, account, elsewhere } = await after(
+      [{ ...PAIRED, by: "both" }],
+      { elsewhere: "no account" },
+    );
+
+    deepStrictEqual(answers, [200, 200]);
+    deepStrictEqual([account?.status, elsewhere?.status].sort(), [
+      "connected",
+      "disconnected",
+    ]);
+  }
+});
+
+test("a pairing that Postgres ends in a deadlock is taken", async () => {
+  const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 1 });
+  let other: Promise<void> | undefined;
+
+  const { answers, account } = await after([PAIRED], {
+    account: { status: "disconnected" },
+    // another holds the number's lock, and then wants the account's row
+    first: async (address, organization_id) => {
+      await sql`begin`;
+      await sql`select pg_advisory_xact_lock(
+        hashtextextended(${`whatsapp-web:${address}`}, 0))`;
+      other = (async () => {
+        await new Promise((done) => setTimeout(done, 300));
+        await sql`select from organizations_addresses
+          where organization_id = ${organization_id} for update`;
+        await sql`commit`;
+      })();
+    },
+  });
+  await other;
+  await sql.end();
+
+  deepStrictEqual([answers, account?.status], [[200], "connected"]);
 });
 
 test("a pairing over the plan's connections is refused and logged out", async () => {

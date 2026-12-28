@@ -266,6 +266,11 @@ begin
     return null;
   end if;
 
+  -- Two organizations connecting it at once would each miss the other below.
+  perform pg_advisory_xact_lock(
+    hashtextextended(new.service || ':' || new.address, 0)
+  );
+
   update public.organizations_addresses
   set status = 'disconnected', issue = '{"reason": "moved"}', vault = null
   where service = new.service
