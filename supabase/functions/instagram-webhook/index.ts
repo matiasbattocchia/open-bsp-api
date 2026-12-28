@@ -93,6 +93,29 @@ async function buildOrgAddressMap(
 }
 
 /**
+ * Whether we sent the message with this id: the dispatcher keeps every id
+ * Instagram gives it, on a row it marks `accepted`. An echo doesn't say which
+ * app sent it. One that comes before its id is kept is stored, and folded in
+ * then (commit_dispatched_message).
+ */
+async function sentByUs(
+  client: SupabaseClient<Database>,
+  organization_id: string,
+  external_id: string,
+): Promise<boolean> {
+  const { data } = await client
+    .from("messages")
+    .select("id")
+    .eq("organization_id", organization_id)
+    .eq("external_id", external_id)
+    .not("status->>accepted", "is", null)
+    .maybeSingle()
+    .throwOnError();
+
+  return data !== null;
+}
+
+/**
  * Flattens an entry's events. Instagram delivers events through both
  * `entry.messaging[]` (legacy Messenger shape) and `entry.changes[].value`
  * (newer fanout shape). We flatten both into one stream.
@@ -1182,9 +1205,9 @@ async function processMessage(request: Request): Promise<Response> {
     });
   }
 
-  // Now iterate events synchronously to build messages/statuses. Username
-  // resolution has already been persisted (or is being persisted) upstream
-  // of the messages upsert below, so nothing here awaits it.
+  // Now iterate events to build messages/statuses. Username resolution has
+  // already been persisted (or is being persisted) upstream of the messages
+  // upsert below, so nothing here awaits it.
   const messages: MessageInsert[] = [];
   const statuses: MessageInsert[] = [];
   // DMs answering one of the account's stories.
@@ -1369,6 +1392,20 @@ async function processMessage(request: Request): Promise<Response> {
 
         const content = instagramMessageToContent(msg);
         if (!content) continue;
+
+        // What we sent is a row already: its echo only confirms it.
+        if (isEcho && await sentByUs(client, organization_id, msg.mid)) {
+          statuses.push({
+            organization_id,
+            external_id: msg.mid,
+            service: "instagram",
+            organization_address,
+            conversation_address: contact_address,
+            content: {} as OutgoingMessage,
+            status: { sent: timestamp },
+          });
+          continue;
+        }
 
         if (isEcho && !isSelf) {
           messages.push({

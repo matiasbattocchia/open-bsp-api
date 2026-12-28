@@ -315,6 +315,53 @@ async function postPayloadToInstagramEndpoint({
   return await response.json();
 }
 
+/**
+ * Keeps the ids of what went out that its message's row doesn't hold, each on
+ * a row with nothing in it: a message holds one, and a captioned file goes out
+ * as two. Instagram gives back all we send, and the webhook knows it for ours
+ * by its id (sentByUs).
+ */
+async function keepIds(
+  client: Client,
+  message: MessageRow,
+  ids: string[],
+): Promise<void> {
+  const status = { accepted: new Date().toISOString() };
+
+  try {
+    for (const externalId of ids) {
+      const { data: row } = await client
+        .from("messages")
+        .insert({
+          organization_id: message.organization_id,
+          conversation_id: message.conversation_id,
+          service: message.service,
+          organization_address: message.organization_address,
+          conversation_address: message.conversation_address,
+          agent_id: message.agent_id,
+          content: {} as OutgoingMessage,
+          status,
+        })
+        .select("id")
+        .single()
+        .throwOnError();
+
+      await commitDispatchedMessage({
+        client,
+        messageId: row.id,
+        externalId,
+        status,
+      });
+    }
+  } catch (error) {
+    // Whether the message went out is for Instagram to say, not for this.
+    log.error("Could not keep what Instagram called a send", {
+      message_id: message.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 async function dispatch(
   client: Client,
   message: MessageRow,
@@ -391,22 +438,28 @@ async function dispatch(
         client,
       });
 
-      const responses: IgEndpointMessageResponse[] = [];
-      for (const payload of payloads) {
-        responses.push(
-          await postPayloadToInstagramEndpoint({
+      const ids: string[] = [];
+
+      try {
+        for (const payload of payloads) {
+          const { message_id } = await postPayloadToInstagramEndpoint({
             payload,
             ig_user_id: message.organization_address,
             access_token,
-          }),
-        );
+          });
+
+          // Reactions and sender actions do not return a message id to track;
+          // only genuine message sends do.
+          if (content.kind !== "reaction" && message_id) ids.push(message_id);
+        }
+      } catch (error) {
+        // The file went out, though its caption didn't.
+        await keepIds(client, message, ids);
+
+        throw error;
       }
 
-      // Reactions and sender actions do not return a message id to track; only
-      // genuine message sends do (the first payload, when not a reaction).
-      const external_id = content.kind === "reaction"
-        ? undefined
-        : responses[0]?.message_id;
+      const [external_id, ...others] = ids;
 
       await commitDispatchedMessage({
         client,
@@ -414,6 +467,8 @@ async function dispatch(
         externalId: external_id,
         status: { accepted: new Date().toISOString() },
       });
+
+      await keepIds(client, message, others);
     } catch (error) {
       const isInstagramError = error instanceof InstagramError;
       const errorMessage = error instanceof Error
