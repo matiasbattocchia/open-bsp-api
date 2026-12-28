@@ -90,7 +90,9 @@ export async function readBatch(
     // wrote. Taken for the account's, it would be sent.
     if (!message.sender_address && !status) {
       log.info("Stream message of nobody passed", {
+        session: batch.session,
         external_id: message.external_id,
+        kind: (message.content as { kind?: string } | null)?.kind,
       });
       return [];
     }
