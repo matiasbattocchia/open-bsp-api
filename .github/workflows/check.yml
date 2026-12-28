@@ -14,7 +14,8 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno fmt --check
-      - run: cd supabase/functions && deno lint && deno check .
+      # Tests of _shared alone: the webhook's need a database.
+      - run: cd supabase/functions && deno lint && deno check . && deno test _shared
       # Not plugin/hooks: the hooks module types against Claude Code (claude plugin validate/test).
       - run: cd plugin && deno lint && deno check *.ts
       # The plugin runs on Node from plugin/dist, committed with the sources.
