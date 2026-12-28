@@ -17,18 +17,19 @@ import type {
 const BRIDGE_URL = Deno.env.get("WHATSAPP_WEB_URL") ?? "";
 const BRIDGE_TOKEN = Deno.env.get("WHATSAPP_WEB_TOKEN") ?? "";
 
-export async function callBridge(
+/** Asks the bridge, and answers whatever it does. */
+export async function askBridge(
   method: string,
   path: string,
   body?: Json,
-): Promise<Json> {
+): Promise<Response> {
   if (!BRIDGE_URL) {
     throw new HTTPException(503, {
       message: "WHATSAPP_WEB_URL is not configured",
     });
   }
 
-  const response = await fetch(`${BRIDGE_URL}${path}`, {
+  return await fetch(`${BRIDGE_URL}${path}`, {
     method,
     headers: {
       Authorization: `Bearer ${BRIDGE_TOKEN}`,
@@ -36,6 +37,14 @@ export async function callBridge(
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+export async function callBridge(
+  method: string,
+  path: string,
+  body?: Json,
+): Promise<Json> {
+  const response = await askBridge(method, path, body);
 
   const payload = await response.json().catch(() => ({}));
 
@@ -171,6 +180,10 @@ export type SessionWord = {
    * may add are taken and left.
    */
   event: string;
+  /** The word's own id, and when it was said, to the second. Contract 1 tells
+   * neither. */
+  id?: string;
+  timestamp?: string;
   organization_id: string;
   /** The session's own number (canonical bare digits) */
   address: string;
@@ -181,8 +194,9 @@ export type SessionWord = {
    */
   agent_id?: string;
   /**
-   * connected: { device_jid } on a pairing, nothing on a reconnect;
-   * logged_out: { reason }; temporary_ban: { code, expire } — expire in
+   * connected: { device } on a pairing (contract 1 calls it device_jid),
+   * nothing on a reconnect;
+   * logged_out: { reason, cause }; temporary_ban: { code, expire } — expire in
    * seconds, when WhatsApp says; profile: { profile }, every field of it.
    */
   extra?: Record<string, Json>;
@@ -212,33 +226,61 @@ const SESSION_LOGS: Record<
  * the account would be over the plan's connections. */
 export async function takeSessionWord(
   client: ReturnType<typeof createUnsecureClient>,
-  { event, organization_id, address, agent_id, extra }: SessionWord,
+  { event, id, timestamp, organization_id, address, agent_id, extra }:
+    SessionWord,
 ): Promise<{ refused?: string }> {
-  if (event === "connected" && !extra?.device_jid) {
+  // The organization paired the number again, to deliver by the other contract.
+  // The new pairing speaks for itself, and this can come after it.
+  if (event === "logged_out" && extra?.cause === "replaced") return {};
+
+  // A word can come again, with each try of its post, or hours late. An account
+  // keeps the last word that changed it and when it was paired. That same word
+  // is passed, and so is an older one, or one older than the number's latest
+  // pairing, in whichever organization. Not contract 1's: they come once, and
+  // their time is this clock's, not the bridge's.
+  const at = Date.parse(timestamp ?? "") || Date.now();
+  const said = new Date(at).toISOString();
+  const last = id ? { last_word_at: said, last_word_id: id } : {};
+
+  const { data: accounts } = await client
+    .from("organizations_addresses")
+    .select(
+      "organization_id, status, last_word_id:extra->>last_word_id, last_word_at:extra->>last_word_at, paired_at:extra->>paired_at",
+    )
+    .eq("service", "whatsapp-web")
+    .eq("address", address)
+    .throwOnError();
+  const own = accounts.find((row) => row.organization_id === organization_id);
+  const since = [own?.last_word_at, ...accounts.map((row) => row.paired_at)]
+    .map((time) => Date.parse(time ?? "") || 0);
+
+  if (id && (id === own?.last_word_id || at < Math.max(...since))) {
+    log.info("Session word passed, it is old", { event, address });
+    return {};
+  }
+
+  if (event === "connected" && !(extra?.device ?? extra?.device_jid)) {
     // A paired session's socket back after a drop. It lifts what only a
     // reconnect mends — the session taken over, the client outdated — and
     // nothing else: a row a member disconnected, or one moved to another
     // organization, stays as it is. While another organization has the number
     // connected so does this one, and its session ends: the number is not its
     // own. Not when the other has no session, which would leave the number
-    // without any.
-    const { data: [elsewhere] } = await client
-      .from("organizations_addresses")
-      .select("organization_id")
-      .eq("service", "whatsapp-web")
-      .eq("address", address)
-      .eq("status", "connected")
-      .neq("organization_id", organization_id)
-      .throwOnError();
+    // without any. Nor when the word comes late: this one can have paired the
+    // number again since, and the session that would end is the new one.
+    const elsewhere = accounts.find((row) =>
+      row !== own && row.status === "connected"
+    );
 
     if (elsewhere) {
-      if (await hasSession(address, elsewhere.organization_id)) {
+      const isLate = Date.now() - at > 10_000;
+      if (!isLate && await hasSession(address, elsewhere.organization_id)) {
         await endStraySessions(client, address, [organization_id]);
       }
     } else {
       await client
         .from("organizations_addresses")
-        .update({ status: "connected" })
+        .update({ status: "connected", extra: last })
         .eq("organization_id", organization_id)
         .eq("service", "whatsapp-web")
         .eq("address", address)
@@ -258,7 +300,7 @@ export async function takeSessionWord(
         // Cloud API, where address is an opaque phone_number_id). Mirror it into
         // extra.phone_number so consumers that key off that field work across
         // both services.
-        extra: { ...extra, phone_number: address },
+        extra: { ...extra, phone_number: address, ...last, paired_at: said },
       });
 
     let { error } = await connect();
@@ -282,6 +324,15 @@ export async function takeSessionWord(
         "whatsapp-web",
         address,
       );
+      // Refused once, and not again each time the word comes: with a place free
+      // by then, it would connect an account whose session is no more.
+      await client
+        .from("organizations_addresses")
+        .update({ extra: last })
+        .eq("organization_id", organization_id)
+        .eq("service", "whatsapp-web")
+        .eq("address", address)
+        .throwOnError();
       await endStraySessions(
         client,
         address,
@@ -323,13 +374,13 @@ export async function takeSessionWord(
     const issue: OrganizationAddressIssue = {
       reason,
       ...(reason === "banned" && expire
-        ? { until: new Date(Date.now() + expire * 1000).toISOString() }
+        ? { until: new Date(at + expire * 1000).toISOString() }
         : {}),
     };
 
     const { data: rows } = await client
       .from("organizations_addresses")
-      .update({ status: "disconnected", issue })
+      .update({ status: "disconnected", issue, extra: last })
       .eq("organization_id", organization_id)
       .eq("service", "whatsapp-web")
       .eq("address", address)

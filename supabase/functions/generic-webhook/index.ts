@@ -12,7 +12,11 @@
 //
 // Contract (bearer-authenticated with the shared connector token):
 //
-//   POST /<slug>          JSON event batch (shape below)
+//   POST /<slug>/<organization_id>
+//                         a session's stream, contract 2 of the bridge's
+//                         API.md: { session, items: [{ type, body }] }, each
+//                         item a batch (shape below) or a word of the session
+//   POST /<slug>          JSON event batch (shape below), contract 1
 //   POST /<slug>/media    multipart form: file=<blob> [, name=<filename>]
 //                         [, folder=attachments|pictures], plus
 //                         organization_address; responds
@@ -91,10 +95,89 @@ import { MAX_STORAGE_UPLOAD_SIZE, uploadToStorage } from "../_shared/media.ts";
 import { mergeRepeats } from "../_shared/merge_patch.ts";
 import { isQuotaError } from "../_shared/connections.ts";
 import { isDatabaseUnavailable, isRefusal } from "../_shared/db_errors.ts";
+import { type SessionWord, takeSessionWord } from "../_shared/whatsapp_web.ts";
 import { addressBook } from "../whatsapp-webhook/addresses.ts";
 import type { Database, Json } from "../_shared/db_types.ts";
+import type { WhatsAppWebProfile } from "../_shared/types/extra_types.ts";
+import { storePictures, withStoredFiles, withStoredPicture } from "./files.ts";
 
 type Service = Database["public"]["Enums"]["service"];
+
+type Batch = {
+  /** The session, as the bridge names it (contract 2). */
+  session?: string;
+  organization_address: string;
+  messages?: Array<{
+    external_id: string;
+    /** The chat: group JID, or the peer address for direct chats */
+    conversation_address: string;
+    /** The contact who authored the message (the group participant, or the
+     * DM peer); omitted when the account itself spoke (echoes, history). */
+    sender_address?: string;
+    /** What this account calls the author (address book first, pushname
+     * otherwise); absent for the account's own messages. */
+    sender_name?: string;
+    /** The group's subject, or the peer's name for a direct chat. */
+    conversation_name?: string;
+    content: Json;
+    status?: Record<string, Json>;
+    timestamp: string;
+    /** The chat's own mute/archive state when the message arrived; omitted
+     * when false, live traffic only. */
+    muted?: boolean;
+    archived?: boolean;
+  }>;
+  statuses?: Array<{
+    external_id: string;
+    // The chat the receipt belongs to. Required by the BEFORE INSERT
+    // trigger, which runs ahead of conflict detection and resolves a
+    // conversation even though the upsert only ever merges status.
+    conversation_address: string;
+    status: Record<string, Json>;
+  }>;
+  contacts?: Array<{
+    address: string;
+    extra?: Record<string, Json>;
+  }>;
+  /** What a chat says about itself: `name` the room's name now, `view`
+   * how the account's own app shows it when the line moves that. */
+  rooms?: Array<{
+    address: string;
+    name?: string;
+    view?: { archived?: boolean; muted?: boolean };
+  }>;
+  edits?: Array<{
+    original_message_id: string;
+    /** The chat and author, so an edit that comes before its message, or
+     * whose message never arrives, is the row (keep_edits). Without them it
+     * only lands on a message already stored. */
+    conversation_address?: string;
+    sender_address?: string;
+    text: string;
+    /** Who the new text names; absent when it names nobody. */
+    mentions?: Json[];
+    timestamp: string;
+  }>;
+  revokes?: Array<{
+    original_message_id: string;
+    /** The chat and author, as an edit's. */
+    conversation_address?: string;
+    sender_address?: string;
+    timestamp: string;
+  }>;
+};
+
+/** What the bridge posts to a session's own path (contract 2). */
+type StreamPost = {
+  /** The session, `<its number>@<its organization>`. */
+  session: string;
+  items: Array<
+    | { type: "batch"; body: Batch }
+    | { type: "event"; body: SessionWord & { session: string } }
+  >;
+};
+
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 /** Derives the service from the function slug (e.g. /whatsapp-web-webhook)
  * or, when invoked under the generic slug, from the subpath
@@ -183,6 +266,7 @@ function connectorToken(service: string): string | null {
 //   on is lost.
 // - 500, anything else, a batch it cannot read among them: it tries again for
 //   a few minutes alone, as the same batch may never go through.
+// A stream (contract 2) is posted again on any of them.
 // A line the database refuses for what it says is none of them: it is passed,
 // and the rest of its batch stands (writeLines).
 Deno.serve(async (req) => {
@@ -273,7 +357,21 @@ async function handle(req: Request): Promise<Response> {
   }
 
   const client = createUnsecureClient();
-  const isMedia = new URL(req.url).pathname.endsWith("/media");
+  const last = new URL(req.url).pathname.split("/").at(-1)!;
+
+  if (UUID.test(last)) {
+    const { session, items } = (await req.json()) as StreamPost;
+    if (!session?.endsWith(`@${last}`)) {
+      return new Response("The session is not of the path's organization", {
+        status: 400,
+      });
+    }
+
+    await takeStream(client, service, last, items);
+    return new Response();
+  }
+
+  const isMedia = last === "media";
 
   const resolveOrganization = async (
     organization_address: string | null,
@@ -337,67 +435,7 @@ async function handle(req: Request): Promise<Response> {
     return Response.json({ uri });
   }
 
-  const batch = (await req.json()) as {
-    organization_address?: string;
-    messages?: Array<{
-      external_id: string;
-      /** The chat: group JID, or the peer address for direct chats */
-      conversation_address: string;
-      /** The contact who authored the message (the group participant, or the
-       * DM peer); omitted when the account itself spoke (echoes, history). */
-      sender_address?: string;
-      /** What this account calls the author (address book first, pushname
-       * otherwise); absent for the account's own messages. */
-      sender_name?: string;
-      /** The group's subject, or the peer's name for a direct chat. */
-      conversation_name?: string;
-      content: Json;
-      status?: Record<string, Json>;
-      timestamp: string;
-      /** The chat's own mute/archive state when the message arrived; omitted
-       * when false, live traffic only. */
-      muted?: boolean;
-      archived?: boolean;
-    }>;
-    statuses?: Array<{
-      external_id: string;
-      // The chat the receipt belongs to. Required by the BEFORE INSERT
-      // trigger, which runs ahead of conflict detection and resolves a
-      // conversation even though the upsert only ever merges status.
-      conversation_address: string;
-      status: Record<string, Json>;
-    }>;
-    contacts?: Array<{
-      address: string;
-      extra?: Record<string, Json>;
-    }>;
-    /** What a chat says about itself: `name` the room's name now, `view`
-     * how the account's own app shows it when the line moves that. */
-    rooms?: Array<{
-      address: string;
-      name?: string;
-      view?: { archived?: boolean; muted?: boolean };
-    }>;
-    edits?: Array<{
-      original_message_id: string;
-      /** The chat and author, so an edit that comes before its message, or
-       * whose message never arrives, is the row (keep_edits). Without them it
-       * only lands on a message already stored. */
-      conversation_address?: string;
-      sender_address?: string;
-      text: string;
-      /** Who the new text names; absent when it names nobody. */
-      mentions?: Json[];
-      timestamp: string;
-    }>;
-    revokes?: Array<{
-      original_message_id: string;
-      /** The chat and author, as an edit's. */
-      conversation_address?: string;
-      sender_address?: string;
-      timestamp: string;
-    }>;
-  };
+  const batch = (await req.json()) as Batch;
 
   const organization_id = await resolveOrganization(
     batch.organization_address ?? null,
@@ -410,7 +448,114 @@ async function handle(req: Request): Promise<Response> {
     return new Response("Unknown organization address", { status: 404 });
   }
 
-  const organization_address = batch.organization_address!;
+  await storeBatch(client, service, organization_id, batch);
+  return new Response();
+}
+
+/**
+ * Takes a session's items in their order. All of them, or the post fails and
+ * they come again: what the database refuses, and what OpenBSP reads nothing
+ * of, is logged and passed, as the bridge would post it for ever.
+ */
+async function takeStream(
+  client: ReturnType<typeof createUnsecureClient>,
+  service: Service,
+  organization_id: string,
+  items: StreamPost["items"],
+): Promise<void> {
+  for (const item of items) {
+    if (item.type === "event") {
+      await writeLines(
+        "word",
+        [item.body],
+        ([word]) =>
+          hearWord(client, { ...word, organization_id }).then(
+            () => ({ error: null }),
+            (error) => ({ error }),
+          ),
+      );
+    } else if (item.type === "batch") {
+      const { organization_address } = item.body;
+      const account = await readAccount(
+        client,
+        service,
+        organization_id,
+        organization_address,
+      );
+
+      if (account) {
+        await storeBatch(client, service, organization_id, item.body);
+      } else {
+        // Deleted, or refused by the plan's connections as it was paired.
+        log.warn("Batch of an account that is gone", {
+          service,
+          organization_id,
+          organization_address,
+        });
+      }
+    } else {
+      const { type } = item as { type: string }; // one a newer bridge added
+      log.warn("Stream item not read", { service, type });
+    }
+  }
+}
+
+async function readAccount(
+  client: ReturnType<typeof createUnsecureClient>,
+  service: Service,
+  organization_id: string,
+  address: string,
+) {
+  const { data } = await client
+    .from("organizations_addresses")
+    .select("extra")
+    .eq("organization_id", organization_id)
+    .eq("service", service)
+    .eq("address", address)
+    .is("deleted_at", null)
+    .maybeSingle()
+    .throwOnError();
+  return data;
+}
+
+/** A word of the stream: the account's own picture is stored before it is said. */
+async function hearWord(
+  client: ReturnType<typeof createUnsecureClient>,
+  word: SessionWord & { session: string },
+): Promise<void> {
+  const { organization_id, address, session, extra } = word;
+  const profile = extra?.profile as WhatsAppWebProfile | undefined;
+
+  if (profile) {
+    const account = await readAccount(
+      client,
+      "whatsapp-web",
+      organization_id,
+      address,
+    );
+    word.extra = {
+      ...extra,
+      profile: await withStoredPicture(
+        client,
+        { organization_id, session },
+        profile,
+        (account?.extra as { profile?: WhatsAppWebProfile } | null)?.profile,
+      ),
+    };
+  }
+
+  await takeSessionWord(client, word);
+}
+
+/** Writes a batch to the organization's account. */
+async function storeBatch(
+  client: ReturnType<typeof createUnsecureClient>,
+  service: Service,
+  organization_id: string,
+  batch: Batch,
+): Promise<void> {
+  const { organization_address } = batch;
+  const holder = { organization_id, session: batch.session ?? "" };
 
   // A number the service files its user under, where the account wrote
   // another (a Brazilian mobile with the 9 an older WhatsApp user goes
@@ -445,6 +590,8 @@ async function handle(req: Request): Promise<Response> {
     // it would be written as null over what the row holds.
     extra: extra ?? {},
   }));
+
+  await storePictures(client, holder, contacts);
 
   // Conflict target defaults to the PK (organization_id,
   // organization_address, service, address); extra is folded in by the
@@ -584,8 +731,18 @@ async function handle(req: Request): Promise<Response> {
   // default ({pending: now()}). They go first: only a new row wakes the agent
   // and the media preprocessor, so whatever else the batch has of a message,
   // the same message with a status or a receipt of it, lands on the live one.
-  await upsertBatch("live message", messages.filter((m) => !m.status));
-  await upsertBatch("stamped message", messages.filter((m) => m.status));
+  // A message comes with its file stored, or with why it could not be, which is
+  // a status.
+  const isLive = (message: MessageInsert) => !message.status;
+  const liveFirst = [
+    ...messages.filter(isLive),
+    ...messages.filter((message) => !isLive(message)),
+  ];
+
+  for await (const rows of withStoredFiles(client, holder, liveFirst)) {
+    await upsertBatch("live message", rows.filter(isLive));
+    await upsertBatch("stamped message", rows.filter((row) => !isLive(row)));
+  }
   await upsertBatch("status", statuses);
 
   // Per-message conversation facts, applied after the upserts so rows the
@@ -716,6 +873,4 @@ async function handle(req: Request): Promise<Response> {
       status: { deleted: revoke.timestamp } as IncomingStatus,
     });
   }
-
-  return new Response();
 }

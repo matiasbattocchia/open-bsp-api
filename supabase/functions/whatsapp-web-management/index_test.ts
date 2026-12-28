@@ -327,11 +327,14 @@ test("a pairing connects the number, and takes it from another organization", as
     elsewhere: { status: "connected" },
   });
 
-  deepStrictEqual(account, {
-    status: "connected",
-    issue: null,
-    extra: { ...PAIRED.extra, phone_number: address },
-  });
+  const { paired_at, ...extra } = account!.extra as Record<string, Json>;
+  deepStrictEqual([account?.status, account?.issue, extra], [
+    "connected",
+    null,
+    { ...PAIRED.extra, phone_number: address },
+  ]);
+  // contract 1 does not tell when a word was said: it is as it comes
+  deepStrictEqual(Date.now() - Date.parse(paired_at as string) < 5000, true);
   deepStrictEqual([elsewhere?.status, elsewhere?.issue], [
     "disconnected",
     { reason: "moved" },
@@ -575,6 +578,14 @@ test("a reconnect lifts what it mends alone", async () => {
   }
 });
 
+test("the words of a number moved to contract 2 leave it connected", async () => {
+  const { account, logs } = await after([
+    { event: "logged_out", extra: { cause: "replaced" } },
+  ], { account: { status: "connected" } });
+
+  deepStrictEqual([account?.status, logs], ["connected", []]);
+});
+
 test("a session gone down says why, once", async () => {
   for (
     const [event, reason, message] of [
@@ -600,10 +611,12 @@ test("a session gone down says why, once", async () => {
       account: { status: "connected" },
     });
 
-    deepStrictEqual([account?.status, account?.issue], [
-      "disconnected",
-      { reason },
-    ]);
+    // with no time of the word, which the stream's could not be compared with
+    deepStrictEqual(account, {
+      status: "disconnected",
+      issue: { reason },
+      extra: {},
+    });
     deepStrictEqual(logs, [`session: ${message}`]);
   }
 });
