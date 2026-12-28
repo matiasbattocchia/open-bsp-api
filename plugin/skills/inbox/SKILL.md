@@ -9,6 +9,9 @@ user-invocable: true
 1. Call the openbsp `inbox` tool. When it says the user is not signed in or has
    no organization, offer to set it up (the `setup` tool).
 2. Nothing new: say so in one short line, nothing else — this runs on a loop.
+   Except when the result starts with "From OpenBSP": tell the user each of
+   those notices and how to act on it, the link included. They come once a day
+   at most. Act on one only when the user says so.
 3. New messages: handle them as the user told you — how, when and what to answer
    (their CLAUDE.md, this conversation) — within their OpenBSP permission mode
    (a line in your instructions, or the result):

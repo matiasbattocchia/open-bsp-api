@@ -53,6 +53,11 @@ import {
 import { inOrganization } from "../supabase/functions/_shared/organizations.ts";
 import { ALLOWED_PATH_PREFIXES, request } from "./api.ts";
 import { readInbox } from "./inbox.ts";
+import {
+  describeNotices,
+  type NoticeWords,
+  standingNotices,
+} from "./notices.ts";
 import { Back, canShowDialogs, Stopped, type Ui, waitFor } from "./dialogs.ts";
 import {
   type Accounts,
@@ -303,7 +308,7 @@ const NO_ORG =
   "No organization yet — the `setup` tool creates one or joins an invitation";
 
 const mcp = new Server(
-  { name: "openbsp", version: "0.13.4" },
+  { name: "openbsp", version: "0.14.0" },
   {
     capabilities: { tools: { listChanged: true }, resources: {} },
     instructions: [
@@ -699,6 +704,7 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
               org,
               accounts,
               args.conversation_id as string | undefined,
+              { words: NOTICE_WORDS },
             ),
           }],
         };
@@ -881,15 +887,21 @@ async function signOut(): Promise<void> {
   mcp.sendToolListChanged().catch(() => {});
 }
 
+const NOTICE_WORDS: NoticeWords = {
+  join: () => "The setup tool joins it (step: organization).",
+  reconnect: "the setup tool (step: accounts)",
+};
+
 async function status(): Promise<string> {
   const { checkEvery } = loadConfig();
+  // Read now: an account can break while the session is open.
+  const [accounts, notices] = await Promise.all([
+    org ? statusAccounts(supabase, org.orgId) : [],
+    authedAs ? standingNotices(supabase, org, NOTICE_WORDS) : [],
+  ]);
   return [
-    // Read now: an account can break while the session is open.
-    ...describeSession(
-      authedAs,
-      org,
-      org ? await statusAccounts(supabase, org.orgId) : [],
-    ),
+    ...describeNotices(notices),
+    ...describeSession(authedAs, org, accounts),
     `Checking: ${checkEvery ? `every ${checkEvery}` : "when the user asks"}.`,
     "Permission mode: in /config (search OpenBSP).",
   ].join("\n");

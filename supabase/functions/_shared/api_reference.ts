@@ -388,7 +388,14 @@ Template routes take a JSON body \`{"organization_id": "<uuid>", "organization_a
 | /functions/v1/whatsapp-management/templates | PATCH | Edit a template |
 | /functions/v1/whatsapp-management/templates | DELETE | Delete a template |
 
-Connecting accounts runs through the MCP server's own tools (WhatsApp Business, Instagram and TikTok through an onboarding link, WhatsApp Web through a pairing code) or in the OpenBSP app (Slack too).
+### WhatsApp Web
+
+| Path | Method | Description |
+|------|--------|-------------|
+| /functions/v1/whatsapp-web-management/sessions | POST | Link a number (signed in, not with an API key): \`{"organization_id": "<uuid>", "phone_number": "5491155551234", "history_days"?: 30}\` answers a \`session_id\` and, at once or shortly after, the \`pairing_code\` to type on the phone. \`history_days\` is how many days of its past messages to bring, 0 (none) to 180; 30 when omitted |
+| /functions/v1/whatsapp-web-management/sessions/pending/<session_id> | GET | How the pairing goes: \`status\` (pending, paired, error) and \`pairing_code\` |
+
+Connecting accounts runs through the MCP server's own tools (WhatsApp Business, Instagram and TikTok through an onboarding link, whose page asks how much history a WhatsApp number brings; WhatsApp Web through a pairing code) or in the OpenBSP app (Slack too).
 
 ---
 

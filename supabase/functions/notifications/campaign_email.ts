@@ -1,6 +1,6 @@
 import type { Database } from "../_shared/supabase.ts";
 import type { Email } from "../_shared/email.ts";
-import { type AddressRow, date, named } from "./connection_email.ts";
+import { date, type IssueRow, named } from "../_shared/account_issue.ts";
 
 export type CampaignRow = Database["public"]["Tables"]["campaigns"]["Row"];
 
@@ -14,7 +14,7 @@ type Log = { at: string; event: string; reason?: string };
 export function campaignEmail(
   org: string,
   campaign: CampaignRow,
-  account: AddressRow | null,
+  account: IssueRow | null,
 ): Omit<Email, "to"> {
   const logs = (campaign.logs ?? []) as Log[];
   const last = logs.at(-1);

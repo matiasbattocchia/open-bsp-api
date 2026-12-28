@@ -364,6 +364,11 @@ opens when you want it. With OAuth it picks up where your last check left off,
 and the organization you chose stays chosen across chats: both are kept on your
 membership. An API key keeps no place: pass `since`, which each result gives.
 
+`status` starts with what needs the user, as the app's chat list does: an
+invitation waiting, an account its service broke, a plan's limit near or
+reached, each with what to do. With OAuth the inbox tells them too: a limit
+once, the rest once a day while they last.
+
 Each tool says whether it only reads (MCP annotations), so a client can let
 reads through and ask before each reply or change. Times are in UTC.
 

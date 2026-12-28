@@ -247,8 +247,8 @@ function createMcpServer(caller: Caller) {
     {
       ...shown("Status", READS),
       description: person
-        ? "What is set up: who is signed in, the organization they work in (and their others), invitations waiting, and its accounts on every service with their state. Call it when unsure, and after connect."
-        : "What this API key reaches: its organization, role and accounts, on every service with their state.",
+        ? "What is set up: who is signed in, the organization they work in (and their others), and its accounts on every service with their state. Starts with what needs the user: invitations waiting, accounts the service broke, limits near or reached. Call it when unsure, and after connect."
+        : "What this API key reaches: its organization, role and accounts, on every service with their state. Starts with what needs the organization's people: accounts the service broke, limits near or reached.",
       inputSchema: {},
     },
     async () => text(await status(caller)),
@@ -314,6 +314,9 @@ function createMcpServer(caller: Caller) {
         phone_number: z.string().optional().describe(
           "whatsapp-web: the number to link, with its country code",
         ),
+        history_days: z.number().int().min(0).max(180).optional().describe(
+          "whatsapp-web: how many days of the number's past messages to bring, 0 for none; the last 30 when omitted. Ask the user. For whatsapp, the page behind the link asks them",
+        ),
       },
     },
     async (args) => text(await connect(caller, args)),
@@ -326,7 +329,7 @@ function createMcpServer(caller: Caller) {
       description: [
         "New messages since the last check, on every connected account: every one-to-one conversation (strangers included), and each group or channel where people wrote, as one line. Comes with how to handle them.",
         person
-          ? "Each call moves past what it returns."
+          ? "Each call moves past what it returns. It may start with a notice from OpenBSP (an account disconnected, a limit near, an invitation): tell the user, and what to do about it."
           : "An API key keeps no place: pass `since` (the last result gives it); without it, the last 24 hours.",
         "`conversation_id` opens one conversation instead (its latest messages; a group's too).",
       ].join(" "),

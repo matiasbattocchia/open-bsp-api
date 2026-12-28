@@ -42,6 +42,12 @@ next plain `openbsp inbox` still has everything new. `--reply-to <message>`
 answers a given message: a thread on Slack, a quote elsewhere, a public answer
 to an Instagram or TikTok comment.
 
+The inbox starts with what needs you: an invitation waiting or an account its
+service disconnected, once a day while it lasts, and a plan's limit near or
+reached, once. `status` always shows them all (`notices` with `--json`). With an
+API key only `status` does, so a script that answers customers never picks them
+up from the inbox.
+
 `publish` posts an image (JPEG) as a feed post or a video as a reel on
 Instagram, where `--story` makes either a story, and a video or a JPEG or WebP
 photo on TikTok; and `--at 2026-12-01T15:00:00Z` schedules it. It prints the

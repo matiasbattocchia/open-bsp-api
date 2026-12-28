@@ -1,10 +1,29 @@
-import type { Database } from "../_shared/supabase.ts";
-import type { Email } from "../_shared/email.ts";
-import { APP_URL } from "../_shared/urls.ts";
-import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
+/**
+ * An account the service broke, in words: what happened, what it stopped and
+ * what to do. The email about it says this, and so do the notices of the
+ * plugin, the CLI and the remote MCP server (notices.ts); neither Node nor
+ * Deno.
+ */
 
-export type AddressRow =
-  Database["public"]["Tables"]["organizations_addresses"]["Row"];
+/**
+ * An OrganizationAddressIssue as a reader takes it. Its own file imports what
+ * the plugin's import map lacks.
+ */
+export type Issue = {
+  reason: string;
+  until?: string;
+  detail?: string;
+  url?: string;
+};
+
+/** The columns of an organizations_addresses row that this reads. */
+export type IssueRow = {
+  service: string;
+  address: string;
+  agent_id: string | null;
+  extra: unknown;
+  issue: unknown;
+};
 
 const SERVICE: Record<string, string> = {
   whatsapp: "WhatsApp",
@@ -22,7 +41,7 @@ const APPEAL =
   "If you think it's a mistake, request a review from Meta in Business Support Home (business.facebook.com/business-support-home), also linked from WhatsApp Manager.";
 
 /** How the account reads in the app: its number, or its @username. */
-function label(row: AddressRow) {
+function label(row: IssueRow) {
   const extra = (row.extra ?? {}) as {
     phone_number?: string;
     username?: string;
@@ -35,10 +54,10 @@ function label(row: AddressRow) {
 }
 
 /**
- * The account as the email names it: the service and its number or
+ * The account as a sentence names it: the service and its number or
  * @username, a Slack workspace, or a member's own Slack account.
  */
-export function named(row: AddressRow) {
+export function named(row: IssueRow) {
   const service = SERVICE[row.service] ?? row.service;
   if (row.service === "slack") {
     if (row.agent_id) return `your ${service} account`;
@@ -80,7 +99,7 @@ export function date(iso: string) {
 }
 
 /** What happened and what it stopped, by the issue's reason. */
-function cause(row: AddressRow, issue: OrganizationAddressIssue) {
+function cause(row: IssueRow, issue: Issue): string[] {
   const reinstated = "It reconnects by itself if Meta reinstates the account.";
 
   switch (issue.reason) {
@@ -181,21 +200,29 @@ function cause(row: AddressRow, issue: OrganizationAddressIssue) {
         "It was connected to another organization on OpenBSP. An account works in one organization at a time: the last one to connect it.",
         "Its conversations so far stay here. If it belongs here, connect it again.",
       ];
+    default:
+      return [issue.detail ?? issue.reason];
   }
 }
 
 /**
- * The email for an account the service broke, the same for everyone who gets
- * it. A dead token, a restriction, a lock and a refused payment leave the
- * account connected, the rest disconnect it.
+ * An account the service broke, the same for everyone who hears of it. A dead
+ * token, a restriction, a lock and a refused payment leave the account
+ * connected, the rest disconnect it.
  */
-export function connectionEmail(
-  org: string,
-  row: AddressRow,
-): Omit<Email, "to"> {
-  const issue = row.issue as OrganizationAddressIssue;
+export function describeIssue(org: string, row: IssueRow, appUrl: string): {
+  /** What is wrong with it, in a line. */
+  subject: string;
+  /** What OpenBSP did about it, when it disconnected the account. */
+  lead: string[];
+  /** What happened, what it stopped, and who to ask. */
+  lines: string[];
+  action: { label: string; url: string };
+  /** Connecting it again is what fixes it, and is the reader's move. */
+  reconnect: boolean;
+} {
+  const issue = row.issue as Issue;
   const account = named(row);
-  // Only where reconnecting is the member's move.
   const reconnect = ["logged_out", "expired", "removed"].includes(
     issue.reason,
   ) || (issue.reason === "banned" && row.service !== "whatsapp");
@@ -210,15 +237,15 @@ export function connectionEmail(
 
   return {
     subject,
+    lead: ["expired", "restricted", "locked", "payment"].includes(issue.reason)
+      ? []
+      // A violation is reported by Meta, and the disconnect is ours.
+      : issue.reason === "violation"
+      ? [
+        `To protect the platform, OpenBSP disconnected ${account} from ${org}.`,
+      ]
+      : [`${capitalized(account)} was disconnected from ${org} on OpenBSP.`],
     lines: [
-      ...(["expired", "restricted", "locked", "payment"].includes(issue.reason)
-        ? []
-        // A violation is reported by Meta, and the disconnect is ours.
-        : issue.reason === "violation"
-        ? [
-          `To protect the platform, OpenBSP disconnected ${account} from ${org}.`,
-        ]
-        : [`${capitalized(account)} was disconnected from ${org} on OpenBSP.`]),
       ...cause(row, issue),
       // Meta's decisions, which OpenBSP acts on.
       ...(row.service === "whatsapp" &&
@@ -234,10 +261,11 @@ export function connectionEmail(
         label: reconnect ? "Reconnect" : "See account",
         // Slack accounts have no page of their own.
         url: row.service === "slack"
-          ? `${APP_URL}/integrations`
-          : `${APP_URL}/integrations/${row.service}/${
+          ? `${appUrl}/integrations`
+          : `${appUrl}/integrations/${row.service}/${
             encodeURIComponent(row.address)
           }`,
       },
+    reconnect,
   };
 }

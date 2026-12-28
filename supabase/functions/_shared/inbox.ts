@@ -14,6 +14,7 @@
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Issue } from "./account_issue.ts";
 import { type ChatConversation, chatOfComment, readChat } from "./chat.ts";
 import {
   foreignPostOptions,
@@ -92,12 +93,6 @@ const CONVERSATION_COLUMNS =
 // organization_address → how a person names the account
 export type Accounts = Map<string, Account>;
 
-/**
- * An OrganizationAddressIssue as a reader takes it. Its own file imports what
- * the plugin's import map lacks.
- */
-type Issue = { reason: string; until?: string; detail?: string; url?: string };
-
 /** An account as a person names it, and how it stands. */
 export type Account = {
   address: string;
@@ -134,7 +129,7 @@ export function accountLabel(
 type AccountState = { status: string; issue: unknown; extra: unknown };
 
 /** The account's problem, or null: one with an end is over once it passes. */
-function activeIssue(account: AccountState): Issue | null {
+export function activeIssue(account: { issue: unknown }): Issue | null {
   const issue = account.issue as Issue | null;
   return issue?.until && new Date(issue.until) < new Date() ? null : issue;
 }

@@ -24,6 +24,11 @@ import {
 import { loadConfig, STATE_DIR, updateConfig } from "./config.ts";
 import { ALLOWED_PATH_PREFIXES, request } from "./api.ts";
 import { readInbox } from "./inbox.ts";
+import {
+  describeNotices,
+  type NoticeWords,
+  standingNotices,
+} from "./notices.ts";
 import type { PostOptions } from "../supabase/functions/_shared/inbox.ts";
 import {
   acceptInvitation,
@@ -242,13 +247,21 @@ async function logout(): Promise<void> {
 
 // ── Organizations ───────────────────────────────────────────────────────
 
+const NOTICE_WORDS: NoticeWords = {
+  join: ({ id }) => `Join it: openbsp orgs join ${id}`,
+};
+
 async function status(json: boolean): Promise<void> {
   const session = await signedIn();
   const org = await workingOrg(session).catch(() => null);
-  const accounts = org ? await statusAccounts(session.supabase, org.orgId) : [];
+  const [accounts, notices] = await Promise.all([
+    org ? statusAccounts(session.supabase, org.orgId) : [],
+    standingNotices(session.supabase, org, NOTICE_WORDS),
+  ]);
 
   if (json) {
     return print({
+      notices: notices.map(({ id, text }) => ({ id, text })),
       user: session.user,
       organization: org && { id: org.orgId, name: org.orgName, role: org.role },
       accounts: accounts.map((a) => ({
@@ -261,7 +274,12 @@ async function status(json: boolean): Promise<void> {
       })),
     });
   }
-  console.log(describeSession(session.user, org, accounts).join("\n"));
+  console.log(
+    [
+      ...describeNotices(notices),
+      ...describeSession(session.user, org, accounts),
+    ].join("\n"),
+  );
 }
 
 async function orgs(args: string[], json: boolean): Promise<void> {
@@ -378,6 +396,7 @@ async function inbox(args: string[], from?: string): Promise<void> {
     await readInbox(session.supabase, org, accounts, args[0], {
       since: from && since(from),
       notes: [],
+      words: NOTICE_WORDS,
     }),
   );
 }

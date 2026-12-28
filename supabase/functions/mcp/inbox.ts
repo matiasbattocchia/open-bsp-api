@@ -14,8 +14,10 @@ import {
   resolveAccounts,
 } from "../_shared/inbox.ts";
 import { type MetricsAsked, readMetrics } from "../_shared/metrics.ts";
+import { describeNotices } from "../_shared/notices.ts";
 import type { MessageInsert, PostOptions } from "../_shared/supabase.ts";
 import { type Caller, remember, workspace } from "./caller.ts";
+import { standingNotices, tellNotices } from "./notices.ts";
 
 /** The conversation, if the caller may see it. */
 async function conversation(caller: Caller, orgId: string, id: string) {
@@ -63,19 +65,33 @@ export async function inbox(
   // As given: a cursor carries microseconds, which a Date would drop.
   const since = args.since?.trim();
 
-  const { text, cursor } = await readInbox(caller.supabase, reader, {
+  const reading = readInbox(caller.supabase, reader, {
     since: since ?? membership?.inboxCursor ??
       new Date(Date.now() - FIRST_LOOK_BACK_MS).toISOString(),
   });
 
-  // A person's inbox moves on, unless they asked for a time of their own.
-  if (caller.kind === "person" && !since && cursor) {
-    await remember(caller, membership!, { inbox_cursor: cursor });
+  // Whoever answers with an API key may write to customers: the notices are
+  // for the people of the organization, so only its status says them.
+  if (caller.kind === "key") {
+    const { text, cursor } = await reading;
+    return cursor
+      ? `${text}\n\nNext check: pass since ${cursor} to get only what came after.`
+      : text;
   }
-  if (caller.kind === "key" && cursor) {
-    return `${text}\n\nNext check: pass since ${cursor} to get only what came after.`;
+
+  const { agentId, orgName } = membership!;
+  const [{ text, cursor }, standing] = await Promise.all([
+    reading,
+    standingNotices(caller, { id: orgId, name: orgName }, agentId),
+  ]);
+  const { due, remembered } = tellNotices(membership!, standing);
+
+  // The place moves on, unless they asked for a time of their own.
+  const place = !since && cursor ? { inbox_cursor: cursor } : undefined;
+  if (place || remembered) {
+    await remember(caller, membership!, { ...place, ...remembered });
   }
-  return text;
+  return [...describeNotices(due), text].join("\n");
 }
 
 export async function reply(

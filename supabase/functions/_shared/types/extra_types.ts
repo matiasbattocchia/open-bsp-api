@@ -503,6 +503,11 @@ export type HumanAgentExtra = {
     picked_at?: string;
     /** created_at of the last message their inbox read here. */
     inbox_cursor?: string;
+    /**
+     * When their inbox last told each notice (_shared/notices.ts), by its id;
+     * null forgets one.
+     */
+    notices?: Record<string, string | null>;
   };
 };
 

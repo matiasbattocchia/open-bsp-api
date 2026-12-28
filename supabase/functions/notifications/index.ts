@@ -9,8 +9,8 @@ import {
 import * as log from "../_shared/logger.ts";
 import { type Email, sendEmails } from "../_shared/email.ts";
 import { APP_URL } from "../_shared/urls.ts";
-import { type AlertRow, quotaEmail } from "./quota_email.ts";
-import { type AddressRow, connectionEmail } from "./connection_email.ts";
+import { describeIssue } from "../_shared/account_issue.ts";
+import { describeQuota } from "../_shared/quota.ts";
 import { campaignEmail, type CampaignRow } from "./campaign_email.ts";
 
 /**
@@ -29,6 +29,9 @@ import { campaignEmail, type CampaignRow } from "./campaign_email.ts";
  */
 
 type InvitationRow = Database["public"]["Tables"]["invitations"]["Row"];
+type AlertRow = Database["billing"]["Tables"]["alerts"]["Row"];
+type AddressRow =
+  Database["public"]["Tables"]["organizations_addresses"]["Row"];
 
 Deno.serve(async (req) => {
   if (!isServiceRole(req.headers.get("Authorization"))) {
@@ -150,11 +153,12 @@ async function quotaAlert(client: SupabaseClient<Database>, alert: AlertRow) {
     if (data.user?.email) emails.add(data.user.email);
   }
 
-  const content = quotaEmail(
+  const content = describeQuota(
     organization.name,
     product,
     alert,
     subscription?.cycle_end ?? null,
+    APP_URL,
   );
 
   await sendEmails(
@@ -196,7 +200,12 @@ async function addressIssue(
     if (data.user?.email) emails.add(data.user.email);
   }
 
-  const content = connectionEmail(organization.name, row);
+  const { subject, lead, lines, action } = describeIssue(
+    organization.name,
+    row,
+    APP_URL,
+  );
+  const content = { subject, lines: [...lead, ...lines], action };
 
   await sendEmails(
     [...emails].map((to): Email => ({ to, ...content })),

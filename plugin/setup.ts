@@ -266,6 +266,14 @@ const SERVICE_NAMES: Record<Connectable, string> = {
   tiktok: "TikTok",
 };
 
+/** How far back a WhatsApp Web number's messages go; Enter takes the first. */
+const HISTORY = [
+  { label: "The last month", days: 30 },
+  { label: "Nothing", days: 0 },
+  { label: "The last 3 months", days: 90 },
+  { label: "The last 6 months", days: 180 },
+];
+
 /**
  * WhatsApp Business, Instagram and TikTok connect through an onboarding link:
  * the provider's own sign-in, on an OpenBSP page that needs no session.
@@ -348,6 +356,7 @@ type Pairing = {
 async function linkWhatsAppWeb(
   ctx: SetupContext,
   org: Org,
+  historyDays: number,
 ): Promise<string> {
   const phone = await ask(
     ctx.ui,
@@ -371,6 +380,7 @@ async function linkWhatsAppWeb(
     {
       organization_id: org.orgId,
       phone_number: phone.replace(/\D/g, ""),
+      history_days: historyDays,
       ...(org.role === "member" ? { agent_id: org.agentId } : {}),
     },
   );
@@ -433,24 +443,37 @@ async function accountsStep(
     .map((a) => `${a.service} ${a.label}`)
     .join(", ");
 
-  const connect = (service: Connectable) => async (): Promise<Outcome> => {
-    let note: string;
-    try {
-      note = `Connected ${
-        service === "whatsapp-web"
-          ? await linkWhatsAppWeb(ctx, org)
-          : await connectWithLink(ctx, org, service)
-      }.`;
-    } catch (err) {
-      note = err instanceof Back || err instanceof Stopped
-        ? `${SERVICE_NAMES[service]}: not connected.`
-        : `${SERVICE_NAMES[service]} not connected: ${message(err)}.`;
-    }
-    return await accountsStep(ctx, note);
-  };
+  const connected =
+    (service: Connectable, connect: () => Promise<string>) =>
+    async (): Promise<Outcome> => {
+      let note: string;
+      try {
+        note = `Connected ${await connect()}.`;
+      } catch (err) {
+        note = err instanceof Back || err instanceof Stopped
+          ? `${SERVICE_NAMES[service]}: not connected.`
+          : `${SERVICE_NAMES[service]} not connected: ${message(err)}.`;
+      }
+      return await accountsStep(ctx, note);
+    };
+  // For WhatsApp Business, the page behind the link asks it.
+  const historyQuestion = (): Promise<Question> =>
+    Promise.resolve({
+      header: "History",
+      question: "How much of the number's past messages to bring?",
+      options: HISTORY.map(({ label, days }) => ({
+        label,
+        then: connected(
+          "whatsapp-web",
+          () => linkWhatsAppWeb(ctx, org, days),
+        ),
+      })),
+    });
   const option = (service: Connectable) => ({
     label: add(SERVICES[service]),
-    then: connect(service),
+    then: service === "whatsapp-web"
+      ? historyQuestion
+      : connected(service, () => connectWithLink(ctx, org, service)),
   });
 
   const done = {

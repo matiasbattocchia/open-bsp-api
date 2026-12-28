@@ -5,6 +5,7 @@
 // and calls these one at a time. An account connects in the browser (a link)
 // or on the phone (a pairing code), and `status` shows it once it has.
 import { describeAccount, listAccounts } from "../_shared/inbox.ts";
+import { describeNotices } from "../_shared/notices.ts";
 import {
   acceptInvitation,
   createOrg,
@@ -22,6 +23,7 @@ import {
   remember,
   workspace,
 } from "./caller.ts";
+import { standingNotices } from "./notices.ts";
 
 // For finding a name by part of it: no case, no accents (Médico, medico).
 const plain = (text: string) =>
@@ -54,8 +56,15 @@ export async function status(caller: Caller): Promise<string> {
       .select("name")
       .eq("id", caller.orgId)
       .maybeSingle();
-    const accounts = await accountLines(caller, caller.orgId);
+    const [accounts, notices] = await Promise.all([
+      accountLines(caller, caller.orgId),
+      standingNotices(caller, {
+        id: caller.orgId,
+        name: org?.name ?? caller.orgId,
+      }),
+    ]);
     return [
+      ...describeNotices(notices),
       `API key "${caller.name}" (${caller.role}) of ${
         org?.name ?? caller.orgId
       }.`,
@@ -64,27 +73,22 @@ export async function status(caller: Caller): Promise<string> {
     ].join("\n");
   }
 
-  const [list, invitations] = await Promise.all([
-    memberships(caller),
-    listInvitations(caller.supabase, caller.email),
-  ]);
+  const list = await memberships(caller);
   const org = current(list);
   const signedIn = `Signed in as ${caller.email ?? caller.userId}.`;
-  const invited = invitations.length
-    ? `Invitations waiting: ${
-      invitations.map((i) => i.organization_name ?? i.organization_id).join(
-        ", ",
-      )
-    } (set_organization joins one).`
-    : undefined;
 
   if (!org) {
-    return [signedIn, NO_ORG, invited].filter(Boolean).join("\n");
+    const notices = await standingNotices(caller);
+    return [...describeNotices(notices), signedIn, NO_ORG].join("\n");
   }
 
   const others = list.filter((m) => m !== org);
-  const accounts = await accountLines(caller, org.orgId);
+  const [accounts, notices] = await Promise.all([
+    accountLines(caller, org.orgId),
+    standingNotices(caller, { id: org.orgId, name: org.orgName }, org.agentId),
+  ]);
   return [
+    ...describeNotices(notices),
     signedIn,
     `Organization: ${org.orgName} (${org.role}).${
       others.length
@@ -95,7 +99,6 @@ export async function status(caller: Caller): Promise<string> {
         }; set_organization switches.`
         : ""
     }`,
-    ...(invited ? [invited] : []),
     accounts.length
       ? "Accounts:"
       : "No accounts connected: connect connects one.",
@@ -220,7 +223,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function connect(
   caller: Caller,
-  args: { service: Connectable; phone_number?: string },
+  args: {
+    service: Connectable;
+    phone_number?: string;
+    history_days?: number;
+  },
 ): Promise<string> {
   const { orgId, role, membership } = await workspace(caller);
   const service = args.service;
@@ -234,7 +241,7 @@ export async function connect(
         "an API key can't link WhatsApp Web: a person links it, signed in (the OpenBSP app, or Claude with their own sign-in)",
       );
     }
-    return await pairWhatsAppWeb(caller, orgId, membership!, args.phone_number);
+    return await pairWhatsAppWeb(caller, orgId, membership!, args);
   }
 
   // Onboarding links are admin+; a member links their own WhatsApp only.
@@ -268,9 +275,12 @@ async function pairWhatsAppWeb(
   person: Person,
   orgId: string,
   membership: Membership,
-  phone?: string,
+  { phone_number, history_days }: {
+    phone_number?: string;
+    history_days?: number;
+  },
 ): Promise<string> {
-  const digits = phone?.replace(/\D/g, "");
+  const digits = phone_number?.replace(/\D/g, "");
   if (!digits) {
     throw new Error(
       "phone_number is required: the number to link, with its country code",
@@ -284,6 +294,8 @@ async function pairWhatsAppWeb(
     {
       organization_id: orgId,
       phone_number: digits,
+      // The backend's own default when they didn't say.
+      history_days,
       // A member links their own number; an admin, the organization's.
       ...(membership.role === "member" ? { agent_id: membership.agentId } : {}),
     },

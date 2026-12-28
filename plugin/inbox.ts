@@ -8,6 +8,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { INBOX_FILE, STATE_DIR } from "./config.ts";
+import {
+  describeNotices,
+  type NoticeWords,
+  standingNotices,
+  tellNotices,
+} from "./notices.ts";
 import { modeNote } from "./permission.ts";
 import {
   type Accounts,
@@ -40,6 +46,8 @@ export type InboxOptions = {
   since?: string;
   /** Lines it ends with; absent, the permission mode's. */
   notes?: string[];
+  /** How the notices it starts with say to act on them. */
+  words?: NoticeWords;
 };
 
 /** What arrived since the last check; or one conversation, opened. */
@@ -57,11 +65,16 @@ export async function readInbox(
 
   const cursor = readCursor();
   const note = modeNote();
-  const { text, cursor: next } = await read(supabase, reader, {
-    since: options.since ?? cursor[org.orgId] ??
-      new Date(Date.now() - FIRST_LOOK_BACK_MS).toISOString(),
-    notes: options.notes ?? (note ? [note] : []),
-  });
+  const [{ text, cursor: next }, standing] = await Promise.all([
+    read(supabase, reader, {
+      since: options.since ?? cursor[org.orgId] ??
+        new Date(Date.now() - FIRST_LOOK_BACK_MS).toISOString(),
+      notes: options.notes ?? (note ? [note] : []),
+    }),
+    // Whoever answers with an API key may write to customers: the notices are
+    // for the people of the organization, so only its status says them.
+    org.agentId ? standingNotices(supabase, org, options.words) : [],
+  ]);
   if (next && !options.since) saveCursor({ ...cursor, [org.orgId]: next });
-  return text;
+  return [...describeNotices(tellNotices(org, standing)), text].join("\n");
 }

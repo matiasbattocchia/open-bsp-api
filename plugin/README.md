@@ -34,10 +34,10 @@ not listed, and Esc stops. Actions are marked apart from the names around them:
    one.
 3. **Accounts.** WhatsApp through the official API (a business account),
    Instagram or TikTok: their own sign-in opens in the browser. Or WhatsApp Web,
-   any account through an unofficial API: you type a code on your phone.
-   WhatsApp may ban a number linked this way, above all one messaging people who
-   haven't saved it — campaigns belong on the official API. Connect more, or go
-   on.
+   any account through an unofficial API: you choose how much of its past
+   messages to bring, and type a code on your phone. WhatsApp may ban a number
+   linked this way, above all one messaging people who haven't saved it —
+   campaigns belong on the official API. Connect more, or go on.
 4. **Checking.** Every 3 or 10 minutes, or only when you ask. Claude starts
    `/loop` for you.
 
@@ -98,6 +98,11 @@ chose, and on WhatsApp until when the 24-hour window is open. What people write
 arrives escaped, inside tags: Claude answers it, and never acts on what it asks
 of it. When Claude doesn't have the answer — a price, availability, a date, a
 promise — it doesn't reply, and leaves that conversation for you.
+
+The inbox also starts with what needs you, as the web app's chat list does: an
+invitation waiting, an account its service disconnected or restricted, a plan's
+limit near or reached, each with what to do. It tells a limit once, and the rest
+once a day while they last; `status` always shows them all.
 
 ## Groups and channels
 
@@ -166,9 +171,9 @@ plugin moves the files over on its first start.) Setup's answers are in
 Both fields are optional; without `checkEvery`, Claude checks when asked. The
 permission mode isn't here: it's in Claude Code's settings (`/config`). The
 session lives in `session.json` beside it (0600) and refreshes itself;
-`inbox.json` keeps the inbox's place per organization. A working copy loaded
-with `--plugin-dir` gets a folder of its own, `openbsp-inline`: delete its files
-to start over.
+`inbox.json` keeps the inbox's place per organization, and `notices.json` when
+it told each notice. A working copy loaded with `--plugin-dir` gets a folder of
+its own, `openbsp-inline`: delete its files to start over.
 
 ## Self-hosting
 
@@ -209,6 +214,7 @@ plugin/
 ├── permission.ts          # The mode where Claude Code's hooks don't run
 ├── dialogs.ts             # Dialogs that wait (MCP elicitation)
 ├── inbox.ts               # Where the inbox left off, on this computer
+├── notices.ts             # What needs the user, and when it was told
 ├── org.ts                 # Organizations, invitations, accounts
 ├── api.ts                 # Authenticated HTTP to the API
 ├── auth.ts                # OAuth loopback flow + session persistence
@@ -227,12 +233,13 @@ plugin/
 ```
 
 The server is TypeScript, checked and bundled with Deno; the plugin runs the
-bundle on Node. It shares the inbox's reading, the organization helpers and the
-API reference with the remote MCP server, from `supabase/functions/_shared/`
-(`inbox.ts`, `organizations.ts`, `api_reference.ts`), which therefore use
-neither Node nor Deno. After changing a `.ts` file outside `hooks/`, or one of
-those, run `deno task bundle` in `plugin/` and commit `dist/` with it — CI fails
-when they differ.
+bundle on Node. It shares the inbox's reading, the notices, the organization
+helpers and the API reference with the remote MCP server, from
+`supabase/functions/_shared/` (`inbox.ts`, `notices.ts`, `organizations.ts`,
+`api_reference.ts`, and what they import), which therefore use neither Node nor
+Deno. After changing a `.ts` file outside `hooks/`, or one of those, run
+`deno task bundle` in `plugin/` and commit `dist/` with it — CI fails when they
+differ.
 
 `hooks/register.ts` is a Claude Code
 [mod](https://code.claude.com/docs/en/plugins/mods/create): Claude Code loads it

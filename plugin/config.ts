@@ -30,6 +30,7 @@ export const STATE_DIR = process.env.CLAUDE_PLUGIN_DATA ??
 export const CONFIG_FILE = join(STATE_DIR, "config.json");
 export const SESSION_FILE = join(STATE_DIR, "session.json");
 export const INBOX_FILE = join(STATE_DIR, "inbox.json");
+export const NOTICES_FILE = join(STATE_DIR, "notices.json");
 
 // Where versions up to 0.7 kept the same files.
 const OLD_STATE_DIR = join(homedir(), ".claude", "channels", "openbsp");

@@ -1,10 +1,47 @@
-import type { Database } from "../_shared/supabase.ts";
-import type { Email } from "../_shared/email.ts";
-import { APP_URL } from "../_shared/urls.ts";
+/**
+ * A quota about to meet its cap or capped already, in words: the figures, what
+ * stops and when it renews. The email about it says this, and so do the
+ * notices of the plugin, the CLI and the remote MCP server (notices.ts);
+ * neither Node nor Deno.
+ */
 
-export type AlertRow = Database["billing"]["Tables"]["alerts"]["Row"];
+export type Product = { name: string; kind: string; unit: string };
 
-type Product = { name: string; kind: string; unit: string };
+export type QuotaLevel = "near" | "capped";
+
+/** A billing.alerts row, or the same worked out from the usage. */
+export type Quota = {
+  product_id: string;
+  interval: string;
+  level: string;
+  quantity: number;
+  cap: number;
+};
+
+/**
+ * How close a quantity is to its cap, as billing.quota_level (what emails) and
+ * the app's quotaStatus read it. Undefined with room to spare, or no cap.
+ */
+export function quotaLevel(
+  kind: string,
+  quantity: number,
+  cap: number | null,
+  grant: number | null,
+): QuotaLevel | undefined {
+  if (cap === null) return undefined;
+
+  // A balance runs down: its cap is a floor.
+  if (kind === "balance") {
+    if (quantity <= cap) return "capped";
+    const spendable = (grant ?? 0) - cap;
+    return spendable > 0 && quantity - cap <= spendable * 0.2
+      ? "near"
+      : undefined;
+  }
+
+  if (quantity >= cap) return "capped";
+  return quantity >= cap * 0.8 ? "near" : undefined;
+}
 
 /** What stops working at the cap, by the trigger that enforces it. */
 const CONSEQUENCE: Record<string, string> = {
@@ -28,16 +65,21 @@ function amount(quantity: number, unit: string) {
 }
 
 /**
- * The quota email for one alert, the same for every member who gets it.
+ * A quota near its cap or at it, the same for every member who hears of it.
  * `cycleEnd` is the day the organization's billing cycle ends (YYYY-MM-DD),
  * when a cycle's quota renews.
  */
-export function quotaEmail(
+export function describeQuota(
   org: string,
   product: Product,
-  alert: AlertRow,
+  alert: Quota,
   cycleEnd: string | null,
-): Omit<Email, "to"> {
+  appUrl: string,
+): {
+  subject: string;
+  lines: string[];
+  action: { label: string; url: string };
+} {
   const name = product.name;
   const capped = alert.level === "capped";
   const perCycle = alert.interval === "cycle";
@@ -90,6 +132,6 @@ export function quotaEmail(
   return {
     subject,
     lines,
-    action: { label: "See plans", url: `${APP_URL}/settings/plans` },
+    action: { label: "See plans", url: `${appUrl}/settings/plans` },
   };
 }

@@ -2,11 +2,12 @@
 // (OAuth) works in one of their organizations: the one they chose last. An
 // API key works in its own. The server keeps nothing between requests: what
 // it remembers for a person (the organization they chose, where their inbox
-// left off) lives on their membership, agents.extra.mcp, which RLS lets them
-// update.
+// left off, the notices it told) lives on their membership, agents.extra.mcp,
+// which RLS lets them update.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "../_shared/supabase.ts";
 import type { HumanAgentExtra } from "../_shared/types/extra_types.ts";
+import type { Told } from "../_shared/notices.ts";
 import type { Role } from "../_shared/organizations.ts";
 
 type Client = SupabaseClient<Database>;
@@ -37,6 +38,7 @@ export type Membership = {
   role: Role;
   pickedAt?: string;
   inboxCursor?: string;
+  noticesTold: Told;
 };
 
 /** Where a tool works: the organization, and who in it. */
@@ -70,6 +72,8 @@ export async function memberships(person: Person): Promise<Membership[]> {
       role: agent.role,
       pickedAt: mcp?.picked_at,
       inboxCursor: mcp?.inbox_cursor,
+      // As stored: a null removed its key.
+      noticesTold: (mcp?.notices ?? {}) as Told,
     };
   });
 }
