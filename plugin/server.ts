@@ -50,6 +50,7 @@ import {
   type MetricsAsked,
   readMetrics,
 } from "../supabase/functions/_shared/metrics.ts";
+import { inOrganization } from "../supabase/functions/_shared/organizations.ts";
 import { ALLOWED_PATH_PREFIXES, request } from "./api.ts";
 import { readInbox } from "./inbox.ts";
 import { Back, canShowDialogs, Stopped, type Ui, waitFor } from "./dialogs.ts";
@@ -95,21 +96,24 @@ process.on("unhandledRejection", (reason) => {
 async function handleQuery(
   supabase: SupabaseClient,
   ui: Ui,
+  org: Org | null,
   args: Record<string, unknown>,
 ): Promise<{ content: { type: "text"; text: string }[]; isError?: boolean }> {
-  const path = args.path as string;
-  const method = ((args.method as string) ?? "GET").toUpperCase();
-  const headers = (args.headers as Record<string, string>) ?? {};
-  const body = args.body as Record<string, unknown> | undefined;
+  const asked = {
+    path: args.path as string,
+    method: ((args.method as string) ?? "GET").toUpperCase(),
+    headers: (args.headers as Record<string, string>) ?? {},
+    body: args.body,
+  };
 
-  if (!path) {
+  if (!asked.path) {
     return {
       content: [{ type: "text", text: "path is required" }],
       isError: true,
     };
   }
 
-  if (!ALLOWED_PATH_PREFIXES.some((p) => path.startsWith(p))) {
+  if (!ALLOWED_PATH_PREFIXES.some((p) => asked.path.startsWith(p))) {
     return {
       content: [
         {
@@ -122,6 +126,10 @@ async function handleQuery(
       isError: true,
     };
   }
+
+  const { method, path, body, headers } = org
+    ? await inOrganization(asked, () => Promise.resolve(org.orgId))
+    : asked;
 
   await approveChange(ui, method, path, body);
 
@@ -295,7 +303,7 @@ const NO_ORG =
   "No organization yet — the `setup` tool creates one or joins an invitation";
 
 const mcp = new Server(
-  { name: "openbsp", version: "0.13.3" },
+  { name: "openbsp", version: "0.13.4" },
   {
     capabilities: { tools: { listChanged: true }, resources: {} },
     instructions: [
@@ -359,7 +367,7 @@ mcp.setRequestHandler(ListToolsRequestSchema, async () => {
     {
       name: "query",
       description:
-        "Authenticated HTTP request to the OpenBSP API (PostgREST + Edge Functions). Read the openbsp://api-reference resource first.",
+        "Authenticated HTTP request to the OpenBSP API (PostgREST + Edge Functions), in the current organization unless the path or the body gives another's organization_id. Read the openbsp://api-reference resource first.",
       inputSchema: {
         type: "object" as const,
         properties: {
@@ -628,7 +636,12 @@ mcp.setRequestHandler(CallToolRequestSchema, async (req, extra) => {
 
       case "query":
         if (!authedAs) throw new Error(NOT_SIGNED_IN);
-        return await handleQuery(supabase, { mcp, signal: extra.signal }, args);
+        return await handleQuery(
+          supabase,
+          { mcp, signal: extra.signal },
+          org,
+          args,
+        );
 
       case "reply":
         if (!authedAs) throw new Error(NOT_SIGNED_IN);

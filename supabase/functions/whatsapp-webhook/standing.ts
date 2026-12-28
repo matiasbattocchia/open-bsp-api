@@ -464,6 +464,12 @@ export async function recordSecurity(
             level: "warning",
             message: "Two-step verification was turned off by the reset email",
           };
+        case "PIN_RESET_SUCCESS":
+          return {
+            level: "info",
+            message:
+              "Meta cleared the number's two-step verification PIN, as it does when a number is registered",
+          };
         default:
           return { level: "warning", message: `Security: ${said.event}` };
       }

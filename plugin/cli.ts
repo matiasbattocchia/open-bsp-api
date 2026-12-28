@@ -43,6 +43,7 @@ import {
 import { campaignColumns, describeCampaign, runCampaign } from "./campaign.ts";
 import { API_REFERENCE } from "../supabase/functions/_shared/api_reference.ts";
 import { apiKeyHash } from "../supabase/functions/_shared/crypto.ts";
+import { inOrganization } from "../supabase/functions/_shared/organizations.ts";
 import {
   METRICS_DAYS,
   readMetrics,
@@ -89,7 +90,9 @@ Usage:
 
   openbsp api [method] <path> [--data <json|@file|->] [-H "Name: value"]
                                     Call the API: GET (default), POST, PATCH,
-                                    PUT, DELETE on /rest/v1/ or /functions/v1/
+                                    PUT, DELETE on /rest/v1/ or /functions/v1/,
+                                    in the organization you work in unless you
+                                    give another's organization_id
   openbsp docs                      The API reference
 
 Options:
@@ -623,7 +626,17 @@ async function api(
       headers["Authorization"] = `Bearer ${session.apiKey}`;
     } else headers["api-key"] = session.apiKey;
   }
-  const res = await request(session.supabase, method, path, body, headers);
+  const call = await inOrganization(
+    { method, path, body, headers },
+    async () => (await workingOrg(session)).orgId,
+  );
+  const res = await request(
+    session.supabase,
+    method,
+    call.path,
+    call.body,
+    headers,
+  );
 
   if (!res.ok) {
     console.error(JSON.stringify({ status: res.status, error: res.data }));

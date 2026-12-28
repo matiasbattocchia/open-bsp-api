@@ -479,7 +479,10 @@ Deno.serve(async (req) => {
   if (firstMessageIndex > -1) {
     const firstMessage = messages[firstMessageIndex].content as TextPart;
 
-    firstMessage.text = firstMessage.text.replace("/new", "");
+    // Alone, it stays as it came: Anthropic refuses a request holding an empty
+    // message, and this one opens the history from here on.
+    firstMessage.text = firstMessage.text.replace("/new", "").trim() ||
+      firstMessage.text;
 
     messages.splice(0, firstMessageIndex);
 

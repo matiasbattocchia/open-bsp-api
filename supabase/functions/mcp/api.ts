@@ -2,7 +2,8 @@
 // own credentials (a person's token, or the API key), so RLS bounds what each
 // one reaches. `query` reads, by GET; `change` writes, so that a client can let
 // reads through and ask before each change.
-import type { Caller } from "./caller.ts";
+import { type Caller, workspace } from "./caller.ts";
+import { type ApiCall, inOrganization } from "../_shared/organizations.ts";
 
 const PREFIXES = ["/rest/v1/", "/functions/v1/"];
 
@@ -85,22 +86,24 @@ export async function callFunction<T>(
   return res.data as T;
 }
 
-/** The query and change tools: the API's answer, as text. */
+/**
+ * The query and change tools: the API's answer, as text. In the organization
+ * worked in, when the call names none.
+ */
 export async function callApi(
   caller: Caller,
-  args: {
-    method: string;
-    path: string;
-    headers?: Record<string, string>;
-    body?: unknown;
-  },
+  args: ApiCall,
 ): Promise<{ text: string; isError: boolean }> {
+  const { method, path, body, headers } = await inOrganization(
+    args,
+    async () => (await workspace(caller)).orgId,
+  );
   const { ok, status, data } = await request(
     caller,
-    args.method,
-    args.path,
-    args.body,
-    args.headers,
+    method,
+    path,
+    body,
+    headers,
   );
 
   let text = JSON.stringify(ok ? data : { status, error: data }, null, 2);
