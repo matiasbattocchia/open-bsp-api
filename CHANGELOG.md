@@ -78,3 +78,5 @@
 - The MCP servers' `query` and `change`, and `openbsp api`, work in the current
   organization unless the call gives another's `organization_id`: someone in
   several no longer reads them all at once.
+- A WhatsApp number brings its last 30 days of messages when it connects, unless
+  the signup or the pairing gives other `history_days` (0 to 180).

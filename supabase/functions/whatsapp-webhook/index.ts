@@ -27,6 +27,7 @@ import {
 } from "../_shared/media.ts";
 import { whatsappToMarkdown } from "../_shared/markdown.ts";
 import { mergeRepeats } from "../_shared/merge_patch.ts";
+import { historySince, keepSince } from "../_shared/history.ts";
 import { handleAccountUpdate } from "./account_update.ts";
 import { rescheduleHeldBack } from "./reschedule.ts";
 import { addressBook, identitiesOf } from "./addresses.ts";
@@ -802,6 +803,13 @@ async function processMessage(request: Request): Promise<Response> {
 
       const organization_id = orgAddressRow.organization_id;
       const organization_address = orgAddressRow.address;
+
+      const { history_days } =
+        (orgAddressRow.extra ?? {}) as WhatsAppOrganizationAddressExtra;
+
+      if (field === "history" && history_days !== undefined) {
+        keepSince(value, historySince(history_days));
+      }
 
       // The address each contact the change names is filed under.
       const addressOf = await addressBook(

@@ -353,6 +353,9 @@ app.get("/whatsapp-management/onboard", async (c) => {
     organization_name: data.organizations?.name,
     can_connect,
     callback_ready: !callback_problem,
+    // The messages go to the provider's own callback, history included: how
+    // much of it to keep is not asked for here.
+    own_callback: !!data.callback_url,
   });
 });
 
@@ -365,6 +368,7 @@ app.post("/whatsapp-management/onboard", async (c) => {
     waba_id?: string;
     business_id?: string;
     flow_type?: "only_waba" | "new_phone_number" | "existing_phone_number";
+    history_days?: number;
   }>();
 
   if (!body.token) {
@@ -426,6 +430,7 @@ app.post("/whatsapp-management/onboard", async (c) => {
     flow_type: body.flow_type,
     callback_url: tokenData.callback_url ?? undefined,
     verify_token: tokenData.verify_token ?? undefined,
+    history_days: body.history_days,
     onboarding_token_id: body.token,
   };
 

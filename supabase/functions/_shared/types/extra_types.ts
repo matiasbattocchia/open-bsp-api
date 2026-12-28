@@ -43,6 +43,10 @@ export type WhatsAppOrganizationAddressExtra = {
   // it. The link may be deleted since, and the account still says it came by
   // one.
   onboarding_token_id?: string | null;
+  // How many days of its past messages a number of the WhatsApp Business app
+  // brought when it connected (see _shared/history.ts), 0 being none. Absent
+  // on one connected before it was asked, which brought all Meta had.
+  history_days?: number;
   // What WhatsApp shows of the account, read when it connects and daily
   // since: the Business Profile API's on the Cloud API, the bridge's read on
   // whatsapp-web (also when WhatsApp says the account's picture or about

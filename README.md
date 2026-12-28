@@ -1138,7 +1138,8 @@ Web multidevice protocol** via a companion bridge service:
 
 3. Pair a number: `POST /whatsapp-web-management/sessions` with
    `{organization_id}` returns a QR code string (add `phone_number` to get a
-   pairing code instead); poll
+   pairing code instead, and `history_days`, 0 to 180, to bring other than the
+   last 30 days of messages); poll
    `GET /whatsapp-web-management/sessions/pending/:session_id` while the user
    scans/types it. Once paired, the number appears as a `whatsapp-web` address
    and conversations flow like any other service.

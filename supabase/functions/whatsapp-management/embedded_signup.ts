@@ -14,6 +14,7 @@ import {
   isQuotaError,
   recordRefusedConnection,
 } from "../_shared/connections.ts";
+import { historyDays } from "../_shared/history.ts";
 
 const API_VERSION = "v24.0";
 const APP_ID = Deno.env.get("META_APP_ID");
@@ -347,6 +348,11 @@ export type SignupPayload = {
   flow_type?: "only_waba" | "new_phone_number" | "existing_phone_number";
   callback_url?: string;
   verify_token?: string;
+  /**
+   * How many days of past messages to bring, of a number that uses the
+   * WhatsApp Business app: 0 (none) to 180, 30 by default.
+   */
+  history_days?: number;
   /** The onboarding link this signup came through; absent in the app. */
   onboarding_token_id?: string;
 };
@@ -378,6 +384,8 @@ export async function performEmbeddedSignup(
       message: "Missing 'phone_number_id' body param!",
     });
   }
+
+  const history_days = historyDays(payload.history_days);
 
   if (!APP_ID || !APP_SECRET) {
     throw new HTTPException(401, {
@@ -527,6 +535,8 @@ export async function performEmbeddedSignup(
         callback_url: payload.callback_url || null,
         verify_token: payload.verify_token || null,
         onboarding_token_id: payload.onboarding_token_id ?? null,
+        // The webhook reads it as the history comes in.
+        ...(payload.flow_type === "existing_phone_number" && { history_days }),
       },
       vault: { access_token: business_access_token },
     })
@@ -632,6 +642,8 @@ export async function performEmbeddedSignup(
   // other.
   if (payload.flow_type === "existing_phone_number") {
     for (const what of ["contacts", "messages"] as const) {
+      if (what === "messages" && history_days === 0) continue;
+
       try {
         log.info(`Step 4: Initiating ${what} sync`, ctx);
         await postInitDataSync(

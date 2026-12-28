@@ -19,6 +19,7 @@ import {
   isQuotaError,
   recordRefusedConnection,
 } from "../_shared/connections.ts";
+import { historyDays, historySince } from "../_shared/history.ts";
 import {
   type ManagementEnv,
   requireRoles,
@@ -128,15 +129,21 @@ async function callBridge(
 // admin+); set pairs a personal one — the address row will carry it, making
 // its conversations visible to that member alone — and any member may pair
 // their own (see requireScope).
+//
+// history_days is how much of the past to bring, 0 (none) to 180, 30 by
+// default. The phone hears the ask when it pairs, and not again.
 app.post(
   "/whatsapp-web-management/sessions",
   requireRoles(["member", "admin", "owner"]),
   async (c) => {
-    const { organization_id, phone_number, agent_id } = await c.req.json<{
-      organization_id: string;
-      phone_number?: string;
-      agent_id?: string;
-    }>();
+    const { organization_id, phone_number, agent_id, ...body } = await c.req
+      .json<{
+        organization_id: string;
+        phone_number?: string;
+        agent_id?: string;
+        history_days?: number;
+      }>();
+    const history_days = historyDays(body.history_days);
 
     await requireScope(
       c,
@@ -168,6 +175,9 @@ app.post(
       organization_id,
       phone_number,
       agent_id,
+      ...(history_days > 0
+        ? { history_since: historySince(history_days).toISOString() }
+        : { no_history: true }),
     });
 
     return Response.json(result);
