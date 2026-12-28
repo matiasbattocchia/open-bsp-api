@@ -344,7 +344,7 @@ execute function public.capture_webhook_deliveries();
 create trigger capture_webhook_updates
 after update
 on public.messages
-referencing new table as changed_rows
+referencing old table as old_rows new table as changed_rows
 for each statement
 execute function public.capture_webhook_deliveries();
 

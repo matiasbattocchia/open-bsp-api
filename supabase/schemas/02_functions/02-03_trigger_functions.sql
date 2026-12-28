@@ -1003,8 +1003,13 @@ $$;
 -- waiting replaces its data, so the endpoint gets the row's latest state
 -- once. No HTTP here: a write never waits on an endpoint, or fails with one.
 --
+-- A message is new to an endpoint when it has content. A receipt or a delete
+-- that comes before its message creates the row without any: nothing is queued
+-- until the update that brings the content, which goes out as the insert.
+--
 -- Statement-level, on each table a webhook can name, with insert and update
--- apart (a trigger with a transition table has one event). Security
+-- apart (a trigger with a transition table has one event). The messages'
+-- update trigger names the rows as they were too (old_rows). Security
 -- definer: whoever writes the row can neither read webhooks nor write
 -- deliveries.
 create function public.capture_webhook_deliveries() returns trigger
@@ -1012,7 +1017,16 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  -- The messages that had no content before this update.
+  _empty text[] := '{}';
 begin
+  if tg_table_name = 'messages' and tg_op = 'UPDATE' then
+    select coalesce(array_agg(o.id::text), '{}') into _empty
+    from old_rows o
+    where o.content = '{}'::jsonb;
+  end if;
+
   insert into public.webhook_deliveries as d (
     webhook_id, organization_id, entity, row_key, action, data
   )
@@ -1032,17 +1046,24 @@ begin
       )
       else jsonb_build_object('id', r.data->'id')
     end,
-    lower(tg_op)::public.webhook_operation,
+    a.action,
     r.data
   from changed_rows n
   join public.webhooks w
     on w.organization_id = n.organization_id
     and w.tables @> array[tg_table_name::public.webhook_table]
-    and lower(tg_op)::public.webhook_operation = any (w.operations)
     and w.paused_at is null
   -- A row's vault_id is the database's own; deliveries add an account's
   -- credentials when they go out (webhook-deliverer).
   cross join lateral (select to_jsonb(n) - 'vault_id' as data) r
+  cross join lateral (
+    select case
+      when r.data->>'id' = any (_empty) then 'insert'
+      else lower(tg_op)
+    end::public.webhook_operation as action
+  ) a
+  where a.action = any (w.operations)
+    and not (tg_table_name = 'messages' and r.data->'content' = '{}'::jsonb)
   on conflict (webhook_id, entity, row_key) where given_up_at is null
   do update set
     data = excluded.data,
