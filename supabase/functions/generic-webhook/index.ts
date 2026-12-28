@@ -43,10 +43,11 @@
 // All that waited through an outage comes in one batch, so several of its lines
 // can be about one message or one person. Lines of one kind leave the row they
 // would have left one at a time. Between kinds the order is this function's,
-// not the batch's: contacts, receipts, live messages, those with a status,
-// then edits and revokes. So a live message in one batch with a receipt of its
-// own is no longer new when it lands: it has no `pending`, and wakes neither
-// the agent nor the media preprocessor, as it would have had it come first.
+// not the batch's: contacts, live messages, those with a status, then what is
+// said of a message, its receipts, edits and revokes. So a live message is new
+// when it lands, and wakes the agent and the media preprocessor, though its
+// batch also says that the account read it on another device. A batch posted
+// again finds its rows, and wakes nothing.
 //
 // Of a room line OpenBSP keeps the conversation's name, and the account's mute
 // and archive of the chat when the line moves them (`view`); everything else a
@@ -538,16 +539,15 @@ async function handle(req: Request): Promise<Response> {
     }
   };
 
-  await upsertBatch("statuses", statuses);
-
   // Live (status-less) rows go in their own statement: PostgREST normalizes a
   // batch to the union of its columns, so mixing them with stamped rows would
   // send status: null — violating NOT NULL instead of applying the column
-  // default ({pending: now()}). All of them before any stamped one: only a new
-  // row wakes the agent and the media preprocessor, so a message that comes
-  // both ways has to be new as the live one.
+  // default ({pending: now()}). They go first: only a new row wakes the agent
+  // and the media preprocessor, so whatever else the batch has of a message,
+  // the same message with a status or a receipt of it, lands on the live one.
   await upsertBatch("live messages", messages.filter((m) => !m.status));
   await upsertBatch("stamped messages", messages.filter((m) => m.status));
+  await upsertBatch("statuses", statuses);
 
   // Per-message conversation facts, applied after the upserts so rows the
   // batch itself minted exist: the denormalized name, and the chat's own
