@@ -61,8 +61,14 @@ export async function readChat<T extends Row>(
   const newest = (q: Query) =>
     scope(q).order("timestamp", { ascending: false }).limit(limit);
 
+  // The organization is named for the index by chat and time, which starts with
+  // it: without it a chat of tens of thousands of messages is read whole.
   const { data: own } = await newest(
-    supabase.from("messages").select(columns).eq("conversation_id", conv.id),
+    supabase
+      .from("messages")
+      .select(columns)
+      .eq("organization_id", conv.organization_id)
+      .eq("conversation_id", conv.id),
   ).throwOnError();
 
   if (!holdsComments(conv)) return own as T[];
@@ -99,6 +105,7 @@ export async function readChat<T extends Row>(
       supabase
         .from("messages")
         .select(columns)
+        .eq("organization_id", conv.organization_id)
         .in("conversation_id", [
           ...new Set(under.map((c) => c.conversation_id)),
         ])

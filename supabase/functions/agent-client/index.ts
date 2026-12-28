@@ -766,9 +766,12 @@ Deno.serve(async (req) => {
       }))[0] ?? null;
     }
 
+    // The organization is named for the index by arrival, which starts with it:
+    // without it a chat of tens of thousands of messages is read whole.
     const newerQuery = client
       .from("messages")
       .select()
+      .eq("organization_id", organization_id)
       .eq("conversation_id", conv.id)
       .gt("created_at", incoming.created_at);
 
