@@ -18,11 +18,20 @@ import { createUnsecureClient, type Json } from "../_shared/supabase.ts";
 
 type Line = Record<string, Json>;
 
-const FEEDS = ["messages", "statuses", "contacts"] as const;
+const FEEDS = [
+  "messages",
+  "statuses",
+  "contacts",
+  "edits",
+  "revokes",
+] as const;
 
 type Batch = Partial<Record<(typeof FEEDS)[number], Line[]>>;
 
 const TOKEN = "a-token-of-the-tests";
+
+/** Where a line names the account itself: each run makes one of its own. */
+const ACCOUNT = "the-account";
 
 let handler: (request: Request) => Promise<Response>;
 
@@ -70,7 +79,8 @@ async function rowsAfter(batches: Batch[]) {
         new Request("http://localhost/whatsapp-web-webhook", {
           method: "POST",
           headers: { Authorization: `Bearer ${TOKEN}` },
-          body: JSON.stringify({ organization_address: address, ...batch }),
+          body: JSON.stringify({ organization_address: ACCOUNT, ...batch })
+            .replaceAll(ACCOUNT, address),
         }),
       );
       deepStrictEqual([response.status, await response.text()], [200, ""]);
@@ -398,6 +408,112 @@ test("a message of the account's own comes before or after its receipts", async 
     delivered: { [ANA]: AT },
     read: { [ANA]: LATER },
   });
+});
+
+test("a line that names the account as its author has no sender", async () => {
+  const [own] = sent(ANA).messages!;
+  const named = { ...own, sender_address: ACCOUNT, sender_name: "The shop" };
+  const change = {
+    original_message_id: "m1",
+    conversation_address: ANA,
+    sender_address: ACCOUNT,
+    timestamp: LATER,
+  };
+  const edit = { ...change, text: "Hello, Ana" };
+
+  const cases: [Batch[], Json, Json][] = [
+    [[{ messages: [named] }], text("Hello"), { sent: AT }],
+    [
+      [{ messages: [named] }, { edits: [edit] }],
+      text("Hello, Ana"),
+      { sent: AT, edited: LATER },
+    ],
+    // a change that comes before its message, or alone, is the row
+    [[{ edits: [edit] }], text("Hello, Ana"), { edited: LATER }],
+    [[{ revokes: [change] }], {}, { deleted: LATER }],
+    [
+      [{ messages: [named] }, { revokes: [change] }],
+      text("Hello"),
+      { sent: AT, deleted: LATER },
+    ],
+  ];
+
+  for (const [lines, content, status] of cases) {
+    const after = await together([], lines);
+
+    deepStrictEqual(after.messages.map((row) => row.sender_address), [null]);
+    deepStrictEqual(after.messages[0].content, content);
+    deepStrictEqual(after.messages[0].status, status);
+    deepStrictEqual(after.jobs, []);
+    // the account is no contact of its own
+    deepStrictEqual(after.contacts, []);
+  }
+});
+
+test("whoever deletes a message is not its author", async () => {
+  const deleted: Batch = {
+    revokes: [{
+      original_message_id: "m1",
+      conversation_address: GROUP,
+      sender_address: BRUNO, // an admin of the group
+      timestamp: LATER,
+    }],
+  };
+  const [own] = sent(GROUP).messages!;
+  const { status: _, ...live } = own;
+
+  const cases: [Line, string | null, Json, string[]][] = [
+    [own, null, { sent: AT, deleted: LATER }, []],
+    // on its phone, where the bridge names the account
+    [
+      { ...own, sender_address: ACCOUNT },
+      null,
+      { sent: AT, deleted: LATER },
+      [],
+    ],
+    [{ ...live, sender_address: ANA }, ANA, {
+      pending: "now",
+      deleted: LATER,
+    }, [AGENT]],
+  ];
+
+  for (const [message, author, status, jobs] of cases) {
+    const lines = [{ messages: [message] }, deleted] as Batch[];
+    const after = await together([], lines);
+
+    deepStrictEqual(after.messages[0].sender_address, author);
+    deepStrictEqual(after.messages[0].status, status);
+    deepStrictEqual(after.jobs, jobs);
+
+    // the other way round, a contact's comes already deleted, and wakes nothing
+    const { pending: __, ...still } = status as Record<string, Json>;
+    const reversed = await rowsAfter(lines.toReversed());
+
+    deepStrictEqual(reversed.messages[0].sender_address, author);
+    deepStrictEqual(reversed.messages[0].content, text("Hello"));
+    deepStrictEqual(reversed.messages[0].status, still);
+    deepStrictEqual(reversed.jobs, []);
+  }
+});
+
+test("a message of the account's own is never armed", async () => {
+  const [{ status: _, ...own }] = sent(ANA).messages!;
+
+  for (const line of [own, { ...own, sender_address: ACCOUNT }]) {
+    // alone, and beside a contact's live one, which is
+    const alone = await rowsAfter([{ messages: [line] }]);
+    deepStrictEqual(alone.messages[0].status, { sent: AT });
+    deepStrictEqual(alone.jobs, []);
+
+    const [live] = received(text("Hi")).messages!;
+    const { messages } = await rowsAfter([{
+      messages: [{ ...live, external_id: "m0" }, line],
+    }]);
+    deepStrictEqual(
+      messages.map((row) => [row.sender_address, row.status]),
+      [[ANA, { pending: "now" }], [null, { sent: AT }]],
+    );
+  }
 });
 
 test("a picture and its placeholder come in either order", async () => {

@@ -71,6 +71,13 @@
 // explicit final status (e.g. {"read": ...}) and are therefore inert. Do not
 // add a separate history flag.
 //
+// A message or an edit names its author, the account itself among them:
+// sender_address equal to organization_address is the account's own, and is
+// stored without a sender, as a message's names a contact (dropOwnSender). One
+// of its own that states no status was sent all the same: it is stored as such,
+// never armed, which would send it again. A revoke names who deleted the
+// message, a group's admin among them, which says nothing of who wrote it.
+//
 // Reactions: content passes through verbatim, so connectors should emit the
 // cross-service ReactionPart shape (type 'data', kind 'reaction', text =
 // Unicode emoji or "" on removal, data {action, name, unicode} — see
@@ -112,11 +119,11 @@ type Batch = {
     external_id: string;
     /** The chat: group JID, or the peer address for direct chats */
     conversation_address: string;
-    /** The contact who authored the message (the group participant, or the
-     * DM peer); omitted when the account itself spoke (echoes, history). */
+    /** Who authored the message: the group participant, the DM peer, or the
+     * account itself, named as organization_address (see dropOwnSender). */
     sender_address?: string;
     /** What this account calls the author (address book first, pushname
-     * otherwise); absent for the account's own messages. */
+     * otherwise); on its own messages, what it calls itself. */
     sender_name?: string;
     /** The group's subject, or the peer's name for a direct chat. */
     conversation_name?: string;
@@ -161,8 +168,9 @@ type Batch = {
   }>;
   revokes?: Array<{
     original_message_id: string;
-    /** The chat and author, as an edit's. */
+    /** The chat, as an edit's. */
     conversation_address?: string;
+    /** Who deleted it. */
     sender_address?: string;
     timestamp: string;
   }>;
@@ -188,6 +196,18 @@ function serviceFromRequest(req: Request): string {
   const slug = segments[0] ?? "";
   if (slug === "generic-webhook") return segments[1] ?? "";
   return slug.replace(/-webhook$/, "");
+}
+
+/**
+ * Takes the account's own address off the lines it authored: a sender is a
+ * contact (messages.sender_address), and none means the account itself.
+ */
+function dropOwnSender(batch: Batch): void {
+  for (const line of [...(batch.messages ?? []), ...(batch.edits ?? [])]) {
+    if (line.sender_address === batch.organization_address) {
+      delete line.sender_address;
+    }
+  }
 }
 
 /** A phone number, as a connector writes one: digits alone. Groups and LIDs
@@ -558,6 +578,10 @@ async function storeBatch(
   const { organization_address } = batch;
   const holder = { organization_id, session: batch.session ?? "" };
 
+  // Before the address book, which can file the account's own number under
+  // another.
+  dropOwnSender(batch);
+
   // A number the service files its user under, where the account wrote
   // another (a Brazilian mobile with the 9 an older WhatsApp user goes
   // without): the connector names it in a send's answer, the dispatcher
@@ -635,8 +659,10 @@ async function storeBatch(
         timestamp: message.timestamp,
       };
 
-      // Live messages state no status here, and are armed as they are stored
-      // (arm); history and echoes state theirs, and stay inert.
+      // A contact's live messages state no status here, and are armed as they
+      // are stored (arm); history and echoes state theirs, and stay inert. The
+      // account's own always states one: without it, the column's default would
+      // send it again.
       return message.sender_address
         ? {
           ...base,
@@ -649,9 +675,8 @@ async function storeBatch(
         : {
           ...base,
           content: message.content as unknown as OutgoingMessage,
-          ...(message.status && {
-            status: message.status as OutgoingStatus,
-          }),
+          status: (message.status ??
+            { sent: message.timestamp }) as OutgoingStatus,
         };
     },
   );
@@ -855,7 +880,9 @@ async function storeBatch(
   }
 
   for (const revoke of batch.revokes ?? []) {
-    await land(revoke, {
+    // Whoever deleted a message need not have written it, and a row without a
+    // sender would take theirs (preserve_message_addressing).
+    await land({ ...revoke, sender_address: undefined }, {
       content: {} as IncomingMessage,
       status: { deleted: revoke.timestamp } as IncomingStatus,
     });
