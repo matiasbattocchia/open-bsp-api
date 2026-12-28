@@ -90,6 +90,7 @@ import {
 import { MAX_STORAGE_UPLOAD_SIZE, uploadToStorage } from "../_shared/media.ts";
 import { mergeRepeats } from "../_shared/merge_patch.ts";
 import { isQuotaError } from "../_shared/connections.ts";
+import { isDatabaseUnavailable } from "../_shared/db_errors.ts";
 import { addressBook } from "../whatsapp-webhook/addresses.ts";
 import type { Database, Json } from "../_shared/db_types.ts";
 
@@ -173,17 +174,20 @@ function connectorToken(service: string): string | null {
   return null;
 }
 
-// Anything the handler throws — a malformed batch body, a .throwOnError()
-// on the contacts/conversations upserts, an edit/revoke update — used to
-// bubble to the runtime, which answers 500 with nothing on stdout. Catch it
-// here so every 500 says why. Quota rejections are not faults: they answer
-// 402 so the connector knows not to retry and can degrade instead (e.g. send
-// the message as a media_placeholder, stamping status.errors).
+// What the handler throws is logged, and its answer tells the connector what to
+// do with the batch:
+// - 402, a quota's refusal: it doesn't retry, and can degrade instead (e.g.
+//   send the message as a media_placeholder, stamping status.errors).
+// - 503, the database could not take it now: it posts it again for as long as
+//   it owes it. WhatsApp sends a message once, so a batch the bridge gives up
+//   on is lost.
+// - 500, anything else, a batch it cannot read among them: it tries again for
+//   a few minutes alone, as the same batch may never go through.
 Deno.serve(async (req) => {
   try {
     return await handle(req);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = (error as Error | null)?.message ?? String(error);
     const path = new URL(req.url).pathname;
 
     if (isQuotaError(error)) {
@@ -197,6 +201,10 @@ Deno.serve(async (req) => {
     }
 
     log.error("Connector webhook failed", { error: message, path });
+
+    if (isDatabaseUnavailable(error)) {
+      return new Response("Try again later", { status: 503 });
+    }
     return new Response("Internal error", { status: 500 });
   }
 });
