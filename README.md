@@ -871,6 +871,7 @@ yet.
 - **INSTAGRAM_APP_ID**
 - **INSTAGRAM_APP_SECRET**
 - **INSTAGRAM_VERIFY_TOKEN**
+- **INSTAGRAM_TEST_SCOPES** — Optional. See [Test accounts](#test-accounts).
 
 <details>
 <summary>
@@ -930,7 +931,31 @@ Configure the Instagram app
      - `instagram_business_manage_messages`
      - `instagram_business_manage_comments`
      - `instagram_business_content_publish`
+     - `instagram_business_manage_insights`
 3. App review > Requests > Click **Next**
+
+### Test accounts
+
+Meta grants a permission it hasn't approved for your app only to accounts with a
+role on the app. If you connect other people's accounts, tell OpenBSP which
+permissions those are, and it asks only test accounts for them:
+
+- **Instagram**: list them, comma separated, in the **INSTAGRAM_TEST_SCOPES**
+  secret. For example,
+  `instagram_business_content_publish,instagram_business_manage_insights`. Left
+  empty, every account is asked for all of them.
+- **WhatsApp**: Meta sets the permissions in a Facebook Login for Business
+  configuration, not in the login. Create a second configuration with the ones
+  you are testing, and set its ID in the UI's **VITE_FB_LOGIN_TEST_CONFIG_ID**.
+
+Then connect the test account with **Advanced options** > **Test account** on:
+to try the permission, to make the API call the review asks for, or to record
+the screencast.
+
+Once Meta approves a permission, take it off the list. The accounts already
+connected are told there are new permissions, and connecting them again grants
+them. When a new version of OpenBSP asks for a new permission, list it before
+updating.
 
 ### Allowed usage
 
@@ -1033,6 +1058,8 @@ or scheduled.
 
 - **TIKTOK_APP_ID**
 - **TIKTOK_APP_SECRET**
+- **TIKTOK_TEST_SCOPES** — Optional. The scopes your app wasn't granted (step
+  5).
 
 <details>
 <summary>
@@ -1056,8 +1083,10 @@ its own.
 4. Apply for the **Business Messaging API** product and, once approved, enable
    the **TikTok Accounts** scope, Business Comment included (comments come
    through it)
-5. Copy the scopes in the portal's **TikTok account holder authorization URL**
-   into `SCOPES` in `supabase/functions/_shared/tiktok.ts`
+5. Compare the scopes in the portal's **TikTok account holder authorization
+   URL** with `SCOPES` in `supabase/functions/_shared/tiktok.ts`, and list the
+   ones the URL lacks, comma separated, in **TIKTOK_TEST_SCOPES**: only the
+   accounts connected as test accounts are asked for them
 
 ### Through TikTok's API: the domain posts come from
 

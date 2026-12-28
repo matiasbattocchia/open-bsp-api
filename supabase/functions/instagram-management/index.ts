@@ -19,6 +19,7 @@ import {
   performInstagramLogin,
   readProfiles,
   refreshTokens,
+  TEST_SCOPES,
 } from "./login.ts";
 import {
   authenticate,
@@ -78,10 +79,12 @@ app.use("*", async (c, next) => {
 });
 
 // Authorize URL helper — centralizes client_id + scopes for the frontend.
+// `test=true` composes a test account's; `test_scopes` is what it adds.
 app.get("/instagram-management/authorize-url", (c) => {
   const redirect_uri = c.req.query("redirect_uri");
   const state = c.req.query("state");
   const application_id = c.req.query("application_id");
+  const test = c.req.query("test") === "true";
 
   if (!redirect_uri) {
     throw new HTTPException(400, {
@@ -90,7 +93,8 @@ app.get("/instagram-management/authorize-url", (c) => {
   }
 
   return c.json({
-    url: buildAuthorizeUrl(redirect_uri, state, application_id),
+    url: buildAuthorizeUrl(redirect_uri, state, application_id, test),
+    test_scopes: TEST_SCOPES,
   });
 });
 

@@ -10,6 +10,7 @@ import {
   buildAuthorizeUrl,
   ensureWebhooks,
   getWebhook,
+  TEST_SCOPES,
   TikTokError,
   updateWebhook,
   WEBHOOK_EVENT_TYPES,
@@ -84,9 +85,11 @@ app.use("*", async (c, next) => {
 });
 
 // Authorize URL helper — centralizes client_key + scopes for the frontend.
+// `test=true` composes a test account's; `test_scopes` is what it adds.
 app.get("/tiktok-management/authorize-url", (c) => {
   const redirect_uri = c.req.query("redirect_uri");
   const state = c.req.query("state");
+  const test = c.req.query("test") === "true";
 
   if (!redirect_uri) {
     throw new HTTPException(400, {
@@ -95,7 +98,8 @@ app.get("/tiktok-management/authorize-url", (c) => {
   }
 
   return c.json({
-    url: buildAuthorizeUrl(redirect_uri, state),
+    url: buildAuthorizeUrl(redirect_uri, state, test),
+    test_scopes: TEST_SCOPES,
   });
 });
 

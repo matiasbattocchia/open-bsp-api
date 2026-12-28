@@ -14,6 +14,7 @@ import {
   recordRefusedConnection,
   sameExcept,
 } from "../_shared/connections.ts";
+import { askedScopes, splitScopes } from "../_shared/scopes.ts";
 import type {
   createClient,
   InstagramOrganizationAddressExtra,
@@ -41,18 +42,22 @@ const MESSAGING_FIELDS = [
 ];
 const COMMENTS_SCOPE = "instagram_business_manage_comments";
 
-// OAuth scopes requested during Instagram Business Login: only those Meta has
-// approved for the app, as one it has not is granted to accounts with a role
-// on the app alone. COMMENTS_SCOPE hears of comments and answers them in
-// public or in private. Each feature's scope joins the list once approved:
-// publishing posts, reels and stories needs
-// instagram_business_content_publish; their metrics and the account's,
-// instagram_business_manage_insights.
-export const SCOPES = [
-  "instagram_business_basic",
-  "instagram_business_manage_messages",
-  COMMENTS_SCOPE,
-];
+// OAuth scopes requested during Instagram Business Login. COMMENTS_SCOPE hears
+// of comments and answers them in public or in private; content_publish
+// publishes posts, reels and stories; manage_insights reads their metrics and
+// the account's. INSTAGRAM_TEST_SCOPES leaves some to test accounts: Meta
+// grants one the app isn't approved for only to accounts with a role on it.
+const { scopes: SCOPES, test_scopes: TEST_SCOPES } = splitScopes(
+  [
+    "instagram_business_basic",
+    "instagram_business_manage_messages",
+    COMMENTS_SCOPE,
+    "instagram_business_content_publish",
+    "instagram_business_manage_insights",
+  ],
+  Deno.env.get("INSTAGRAM_TEST_SCOPES"),
+);
+export { TEST_SCOPES };
 
 // Refresh long-lived tokens once they are within this window of expiring.
 const REFRESH_WINDOW_MS = 10 * 24 * 60 * 60 * 1000; // 10 days
@@ -319,20 +324,23 @@ function normalizePermissions(
 /**
  * Builds the Instagram Business Login authorize URL. The frontend redirects the
  * user here; Instagram redirects back to `redirect_uri` with a `code`. `state`
- * should carry the onboarding token for CSRF protection.
+ * should carry the onboarding token for CSRF protection. `test` is a test
+ * account's login, asked for TEST_SCOPES too.
  */
 export function buildAuthorizeUrl(
   redirect_uri: string,
   state?: string,
   application_id?: string,
+  test = false,
 ): string {
   const { app_id } = resolveAppCredentials(application_id);
+  const scopes = test ? [...SCOPES, ...TEST_SCOPES] : SCOPES;
 
   const url = new URL("https://www.instagram.com/oauth/authorize");
   url.searchParams.set("client_id", app_id);
   url.searchParams.set("redirect_uri", redirect_uri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", SCOPES.join(","));
+  url.searchParams.set("scope", scopes.join(","));
   if (state) url.searchParams.set("state", state);
 
   return url.toString();
@@ -515,11 +523,10 @@ export async function performInstagramLogin(
  * markNewScopes).
  */
 export function markNewInstagramScopes(client: Client) {
-  return markNewScopes(client, "instagram", (extra) => {
-    const { requested_scopes, scopes } =
-      extra as InstagramOrganizationAddressExtra;
-    return { asking: SCOPES, asked: requested_scopes ?? scopes };
-  });
+  return markNewScopes(client, "instagram", (extra) => ({
+    asking: SCOPES,
+    asked: askedScopes(extra as InstagramOrganizationAddressExtra),
+  }));
 }
 
 /**

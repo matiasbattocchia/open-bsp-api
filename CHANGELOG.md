@@ -80,3 +80,6 @@
   several no longer reads them all at once.
 - A WhatsApp number brings its last 30 days of messages when it connects, unless
   the signup or the pairing gives other `history_days` (0 to 180).
+- The Instagram login asks every account for publishing and insights too: before
+  updating, list in the `INSTAGRAM_TEST_SCOPES` secret the permissions Meta
+  hasn't approved for your app.

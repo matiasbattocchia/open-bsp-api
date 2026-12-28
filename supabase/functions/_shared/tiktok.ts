@@ -8,6 +8,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "./logger.ts";
 import { retrying } from "./media.ts";
 import { clearDeadToken } from "./connections.ts";
+import { splitScopes } from "./scopes.ts";
 import type { Json } from "./db_types.ts";
 import type {
   OrganizationAddressIssue,
@@ -22,26 +23,30 @@ const APP_ID = Deno.env.get("TIKTOK_APP_ID") ?? "";
 const APP_SECRET = Deno.env.get("TIKTOK_APP_SECRET") ?? "";
 
 /**
- * Scopes requested on authorize: the list in the developer portal's "TikTok
- * account holder authorization URL", which shows what the app was granted.
- * Business Messaging has no scope of its own; the approved product grants it.
+ * Scopes requested on authorize. The developer portal's "TikTok account holder
+ * authorization URL" shows which ones the app was granted; one it lacks goes in
+ * TIKTOK_TEST_SCOPES, which leaves it to test accounts. Business Messaging has
+ * no scope of its own; the approved product grants it.
  */
-export const SCOPES: string[] = [
-  "user.info.basic",
-  "user.info.username",
-  "user.info.stats",
-  "user.info.profile",
-  "user.account.type",
-  "user.insights",
-  "video.list",
-  "video.insights",
-  "comment.list",
-  "comment.list.manage",
-  "video.publish",
-  "video.upload",
-  "biz.spark.auth",
-  "discovery.search.words",
-];
+export const { scopes: SCOPES, test_scopes: TEST_SCOPES } = splitScopes(
+  [
+    "user.info.basic",
+    "user.info.username",
+    "user.info.stats",
+    "user.info.profile",
+    "user.account.type",
+    "user.insights",
+    "video.list",
+    "video.insights",
+    "comment.list",
+    "comment.list.manage",
+    "video.publish",
+    "video.upload",
+    "biz.spark.auth",
+    "discovery.search.words",
+  ],
+  Deno.env.get("TIKTOK_TEST_SCOPES"),
+);
 
 export class TikTokError extends Error {
   /** The envelope's code when TikTok answered; absent on a transport error. */
@@ -209,14 +214,20 @@ function credentials() {
 
 /**
  * Composes the TikTok account holder authorize URL. TikTok redirects back to
- * `redirect_uri` with a `code`; `state` guards it against CSRF.
+ * `redirect_uri` with a `code`; `state` guards it against CSRF. `test` is a
+ * test account's login, asked for TEST_SCOPES too.
  */
-export function buildAuthorizeUrl(redirect_uri: string, state?: string) {
+export function buildAuthorizeUrl(
+  redirect_uri: string,
+  state?: string,
+  test = false,
+) {
   const { client_id } = credentials();
+  const scopes = test ? [...SCOPES, ...TEST_SCOPES] : SCOPES;
 
   const url = new URL(AUTHORIZE_URL);
   url.searchParams.set("client_key", client_id);
-  url.searchParams.set("scope", SCOPES.join(","));
+  url.searchParams.set("scope", scopes.join(","));
   url.searchParams.set("response_type", "code");
   url.searchParams.set("redirect_uri", redirect_uri);
   if (state) url.searchParams.set("state", state);
