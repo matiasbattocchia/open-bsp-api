@@ -104,6 +104,17 @@ for each row
 when (new.interval <> 'day')
 execute function billing.track_quota_alerts();
 
+-- New caps: the alerts about the old ones go.
+create trigger clear_billing_quota_alerts
+after update of tier_id, plan_id
+on billing.subscriptions
+for each row
+when (
+  old.tier_id is distinct from new.tier_id
+  or old.plan_id is distinct from new.plan_id
+)
+execute function billing.clear_quota_alerts();
+
 -- A new alert is an email to the organization's members.
 create trigger notify_billing_alert
 after insert

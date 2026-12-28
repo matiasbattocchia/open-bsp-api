@@ -465,6 +465,39 @@ begin
 end;
 $$;
 
+-- Trigger: a subscription changed tier or plan, and its caps with it. Removes
+-- the alerts that no longer hold under the new ones, so the organization is
+-- told again when it reaches them.
+create function billing.clear_quota_alerts() returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+begin
+  delete from billing.alerts a
+  using billing.usage u
+  join billing.products p on p.id = u.product_id
+  left join billing.tiers_products tp
+    on tp.tier_id = new.tier_id
+    and tp.product_id = u.product_id
+    and tp.interval = u.interval
+  left join billing.plans_products pp
+    on pp.plan_id = new.plan_id and pp.product_id = u.product_id
+  where a.organization_id = new.organization_id
+    and u.organization_id = a.organization_id
+    and u.product_id = a.product_id
+    and u.interval = a.interval
+    and u.period = a.period
+    and case billing.quota_level(p.kind, u.quantity, tp.cap, pp.included)
+      when 'capped' then false
+      when 'near' then a.level = 'capped'
+      else true
+    end;
+
+  return null;
+end;
+$$;
+
 -- Trigger: skip ledger insert if the product doesn't exist (no billing)
 create function billing.guard_ledger_insert() returns trigger
 language plpgsql

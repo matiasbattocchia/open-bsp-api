@@ -2,7 +2,8 @@
 -- reads it) or at it. One row per level per usage period, so a level is
 -- announced once — billing.track_quota_alerts writes these from usage and
 -- removes the ones that no longer hold when usage recovers (a freed file, a
--- disconnected account, a top-up), which lets the same crossing alert again.
+-- disconnected account, a top-up), as billing.clear_quota_alerts does when the
+-- caps change with the tier, which lets the same crossing alert again.
 -- The insert is what sends the email: a trigger hands the row to the
 -- notifications edge function.
 create table billing.alerts (
