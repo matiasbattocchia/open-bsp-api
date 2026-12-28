@@ -1,5 +1,6 @@
 // One batch against the same lines one at a time: what the bridge sends together
-// after an outage leaves the rows it would have left had each line come alone.
+// after an outage leaves the rows it would have left had each line come alone,
+// but for a live message, which is new or not by the function's own order.
 //
 // It runs the function on a real database, as the database does the merging it is
 // compared with. With the local stack up (`npx supabase start`):
@@ -93,7 +94,17 @@ async function rowsAfter(batches: Batch[]) {
       })),
     };
   } finally {
-    await client.from("organizations").delete().eq("id", organization_id);
+    // An organization with a connected account is not deleted.
+    await client
+      .from("organizations_addresses")
+      .update({ status: "disconnected" })
+      .eq("organization_id", organization_id)
+      .throwOnError();
+    await client
+      .from("organizations")
+      .delete()
+      .eq("id", organization_id)
+      .throwOnError();
   }
 }
 
@@ -202,6 +213,16 @@ test("two people of a group read a message", async () => {
   });
 });
 
+test("a receipt that says nothing is followed by one that does", async () => {
+  const { messages } = await together([sent(ANA)], [
+    { statuses: [{ external_id: "m1", conversation_address: ANA }] },
+    receipt(ANA, { delivered: AT }),
+    { statuses: [{ external_id: "m1", conversation_address: ANA }] },
+  ]);
+
+  deepStrictEqual(messages[0].status, { sent: AT, delivered: AT });
+});
+
 test("a message is sent and read, and read again", async () => {
   const { messages } = await together([sent(ANA)], [
     receipt(ANA, { sent: LATER }),
@@ -239,8 +260,19 @@ test("a contact's name is followed by lines without it", async () => {
   ]);
 });
 
+test("the contacts feed stands over the name a message gives", async () => {
+  const [named] = received(text("Hi")).messages!;
+
+  const { contacts } = await together([], [
+    { messages: [{ ...named, sender_name: "ana ✨" }] },
+    { contacts: [{ address: ANA, extra: { name: "Ana" } }] },
+  ]);
+
+  deepStrictEqual(contacts, [{ address: ANA, extra: { name: "Ana" } }]);
+});
+
 test("a message that did not decrypt is followed by its content", async () => {
-  const { messages } = await together([], [
+  const lines = [
     received({
       version: "1",
       type: "data",
@@ -248,9 +280,41 @@ test("a message that did not decrypt is followed by its content", async () => {
       data: { type: "undecryptable" },
     }),
     received({ ...text("Hi"), data: null }),
+    received(text("Hi there")),
+  ];
+
+  const two = await together([], lines.slice(0, 2));
+  deepStrictEqual(two.messages[0].content, text("Hi"));
+
+  const three = await together([], lines);
+  deepStrictEqual(three.messages[0].content, text("Hi there"));
+});
+
+// `pending` is a new row's alone, and wakes the agent and the media
+// preprocessor: with it, the live message was the first of its row.
+test("a live message is new whatever came with a status before it", async () => {
+  const failed = received(placeholder, { errors: ["the download stalled"] });
+  const imported = received(picture, { read: AT });
+  const [live] = received(picture).messages!;
+
+  for (const { messages: [stamped] = [] } of [failed, imported]) {
+    const { messages } = await rowsAfter([{ messages: [stamped, live] }]);
+
+    deepStrictEqual(messages[0].content, picture);
+    deepStrictEqual(messages[0].status, {
+      pending: "now",
+      ...(stamped.status as Line),
+    });
+  }
+});
+
+test("a live message is not new after a receipt of its own", async () => {
+  const { messages } = await rowsAfter([
+    { ...received(text("Hi")), ...receipt(ANA, { read: LATER }) },
   ]);
 
   deepStrictEqual(messages[0].content, text("Hi"));
+  deepStrictEqual(messages[0].status, { read: LATER });
 });
 
 test("a picture and its placeholder come in either order", async () => {
