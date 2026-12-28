@@ -82,6 +82,14 @@ type Row = {
   created_at: string;
 };
 
+/**
+ * Whether a row is a message of its chat: not a record of ours (a note, a tool
+ * trace, an agent's error), nor one with nothing in it, which keeps the id of
+ * a caption sent apart from its file, or a receipt that came before its
+ * message.
+ */
+const isMessage = (r: Row) => Boolean(r.content?.type && !r.content.internal);
+
 const COLUMNS =
   "id, conversation_id, service, organization_id, organization_address, conversation_address, sender_address, agent_id, external_id, content, timestamp, created_at";
 
@@ -1185,7 +1193,7 @@ export async function readInbox(
   const lookup = createLookup(supabase);
   const byConversation = new Map<string, Row[]>();
   for (const m of rows) {
-    if (m.content?.internal) continue;
+    if (!isMessage(m)) continue;
     const chat = await lookup.chatOf(m);
     byConversation.set(chat, [...(byConversation.get(chat) ?? []), m]);
   }
@@ -1289,7 +1297,7 @@ export async function readConversation(
   const rows = (await readChat<Row>(supabase, conv, COLUMNS, {
     limit: OPENED_SHOWN * 3,
   }))
-    .filter((r) => !r.content?.internal)
+    .filter(isMessage)
     .slice(0, OPENED_SHOWN)
     .reverse();
   if (rows.length === 0) {
@@ -1384,10 +1392,7 @@ async function renderConversation(
       ? readChat<Row>(supabase, conv, COLUMNS, {
         scope: (q) => q.lt("timestamp", first.timestamp),
         limit: BEFORE_SHOWN * 3,
-      }).then((rows) =>
-        rows.filter((r) => !r.content?.internal).slice(0, BEFORE_SHOWN)
-          .reverse()
-      )
+      }).then((rows) => rows.filter(isMessage).slice(0, BEFORE_SHOWN).reverse())
       : [],
     // Whether the account spoke after them (from the phone, the app, an
     // agent, in public): that conversation is answered already.
@@ -1396,7 +1401,7 @@ async function renderConversation(
         scope: (q) =>
           q.is("sender_address", null).gt("timestamp", last.timestamp),
         limit: 20,
-      }).then((rows) => rows.some((r) => !r.content?.internal))
+      }).then((rows) => rows.some(isMessage))
       : false,
   ]);
 
