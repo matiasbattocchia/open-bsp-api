@@ -106,7 +106,8 @@ const MEDIA_PREPROCESSING_POLLING_INTERVAL = 5 * 1000; // 5 seconds
  * timestamp vs created_at
  *
  *  - timestamp is given by the service (i.e. WhatsApp) servers.
- *  - created_at is the insertion timestamp in our database.
+ *  - created_at is when the message arrived in our database (its row may have
+ *    been there before it, see set_message_arrival).
  *
  *  The contact might send several messages very close in time. The goal is to react
  *  once for the whole batch. Each message will trigger a function. Only one of them

@@ -236,7 +236,7 @@ export function logUnstored(
  *
  * The reason goes in `status.errors`, merged into the status the row already
  * states, so the writer's arming decision survives the failure — a history
- * replay's `pending: null`, Slack's explicit `pending`. A row that stated none
+ * replay's empty status, Slack's explicit `pending`. A row that stated none
  * ends up stating one, which leaves it unarmed, as the bridge's are.
  */
 export function withoutMedia(

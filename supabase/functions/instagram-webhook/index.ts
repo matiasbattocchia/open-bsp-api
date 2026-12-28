@@ -25,6 +25,7 @@ import {
   type PostKind,
 } from "../_shared/supabase.ts";
 
+import { arm } from "../_shared/arm.ts";
 import {
   fetchMedia,
   logUnstored,
@@ -891,9 +892,6 @@ async function commentsToMessages(
           ...base,
           sender_address: comment.from.id,
           content,
-          // The column default, stated: rows upserted together take the same
-          // columns, and the account's own comments state theirs.
-          status: { pending: timestamp },
         },
     ];
   }));
@@ -1506,7 +1504,7 @@ async function processMessage(request: Request): Promise<Response> {
   // Statuses first so a status-only row exists for the content row to merge
   // onto; within a conflicting pair either order yields the same merged result.
   await upsertBatch("statuses", statuses);
-  await upsertBatch("messages", patchedMessages);
+  await upsertBatch("messages", patchedMessages.map(arm));
 
   return new Response();
 }

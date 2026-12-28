@@ -199,10 +199,24 @@ when (
 )
 execute function public.edge_function('/agent-client', 'post');
 
--- The internal mirror of the trigger above: `agent_id` is authorship in
--- member space the way `sender_address` is in contact space. Only `local`
--- and only armed rows; whether the room actually IS an AI DM is the
--- function's question — a WHEN clause cannot look inside the address. The
+-- The same message, when a receipt or an edit came before it and made its row:
+-- it arrives as the update that arms the row (see set_message_arrival).
+create trigger handle_incoming_message_to_agent_on_update
+after update
+on public.messages
+for each row
+when (
+  new.sender_address is not null
+  and new.service not in ('local'::public.service, 'slack'::public.service)
+  and (old.status ->> 'pending') is null
+  and (new.status ->> 'pending') is not null
+)
+execute function public.edge_function('/agent-client', 'post');
+
+-- The internal mirror of handle_incoming_message_to_agent: `agent_id` is
+-- authorship in member space the way `sender_address` is in contact space.
+-- Only `local` and only armed rows; whether the room actually IS an AI DM is
+-- the function's question — a WHEN clause cannot look inside the address. The
 -- internal clause mirrors the dispatch trigger's: writers insert record-only
 -- rows unarmed, but an AI waking up to a tool trace should not depend on
 -- writer discipline either.
@@ -334,6 +348,27 @@ when (
 )
 execute function public.edge_function('/media-preprocessor', 'post');
 
+-- A contact's file that arrives on a row already there, as
+-- handle_incoming_message_to_agent_on_update. One of the account's armed again
+-- (requeue_dispatch) was preprocessed when it was written.
+create trigger handle_message_to_media_preprocessor_on_update
+after update
+on public.messages
+for each row
+when (
+  new.sender_address is not null
+  and (old.status ->> 'pending') is null
+  and (new.status ->> 'pending') is not null
+  and (
+    (new.content ->> 'type') = 'file'
+    or (
+      (new.content ->> 'type') = 'parts'
+      and (new.content -> 'parts') @> '[{"type": "file"}]'
+    )
+  )
+)
+execute function public.edge_function('/media-preprocessor', 'post');
+
 create trigger capture_webhook_inserts
 after insert
 on public.messages
@@ -381,6 +416,19 @@ before update
 on public.messages
 for each row
 execute function public.preserve_message_addressing();
+
+-- What a contact's live message does to a row already there. Named to sort
+-- after preserve_addressing, which says whose the row is, and before
+-- set_status, which merges what this one leaves of the status.
+create trigger set_arrival
+before update
+on public.messages
+for each row
+when (
+  new.sender_address is not null
+  and (new.status ->> 'pending') is not null
+)
+execute function public.set_message_arrival();
 
 create trigger set_message
 before update

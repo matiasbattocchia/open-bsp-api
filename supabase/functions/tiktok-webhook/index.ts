@@ -29,6 +29,7 @@ import {
   type TikTokVideo,
   verifySignature,
 } from "../_shared/tiktok.ts";
+import { arm } from "../_shared/arm.ts";
 import {
   fetchMedia,
   logUnstored,
@@ -671,7 +672,7 @@ async function persist(client: Client, event: Event) {
 
   // Statuses and messages go in separate statements: Postgres' ON CONFLICT
   // cannot affect the same row twice in one (see instagram-webhook).
-  for (const rows of [statuses, downloaded]) {
+  for (const rows of [statuses, downloaded.map(arm)]) {
     if (rows.length === 0) continue;
 
     await client
@@ -982,14 +983,17 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
 
   await client
     .from("messages")
-    .upsert({
-      ...addressing,
-      conversation_id,
-      sender_address: author,
-      external_id: comment_id,
-      content,
-      timestamp,
-    }, { onConflict: "organization_id,external_id" })
+    .upsert(
+      arm({
+        ...addressing,
+        conversation_id,
+        sender_address: author,
+        external_id: comment_id,
+        content,
+        timestamp,
+      }),
+      { onConflict: "organization_id,external_id" },
+    )
     .throwOnError();
 
   log.info("TikTok comment persisted", {

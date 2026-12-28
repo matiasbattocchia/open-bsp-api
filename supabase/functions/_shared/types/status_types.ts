@@ -66,7 +66,8 @@ export type IncomingStatus = {
   // automation reads, and the column default sets it on every insert that
   // omits a status — so a writer describing something already finished (a
   // history replay of a months-old message) has to state the retraction, not
-  // merely leave it out.
+  // merely leave it out. The webhooks state it on a live message, whose row may
+  // be there before it (_shared/arm.ts).
   pending?: string | null;
   read?: Receipt; // per-member map in team chat; scalar elsewhere
   played?: Receipt; // a voice note heard, a view-once medium opened (whatsapp-web)

@@ -1,7 +1,6 @@
 // One batch against the same lines one at a time: what the bridge sends together
 // after an outage leaves the rows it would have left had each line come alone,
-// and starts the same jobs. But for a live message, which is new though the same
-// message with a status comes before it.
+// and starts the same jobs.
 //
 // It runs the function on a real database, as the database does the merging it is
 // compared with. With the local stack up (`npx supabase start`), and nothing else
@@ -99,7 +98,8 @@ async function rowsAfter(batches: Batch[]) {
 
     return {
       contacts,
-      jobs: jobs.map((job) => job.hook_name),
+      // the same job, whether the message made its row or found it
+      jobs: jobs.map((job) => job.hook_name.replace(/_on_update$/, "")),
       messages: messages.map(({ status, ...message }) => ({
         ...message,
         // when the row came, which is never the same twice
@@ -334,22 +334,16 @@ test("a message that did not decrypt is followed by its content", async () => {
 test("a live message is new whatever came with a status before it", async () => {
   const failed = received(placeholder, { errors: ["the download stalled"] });
   const imported = received(picture, { read: AT });
-  const [live] = received(picture).messages!;
 
-  for (
-    const [{ messages: [stamped] = [] }, jobs] of [
-      [failed, [AGENT, MEDIA]],
-      [imported, [AGENT, MARK_READ, MEDIA]],
-    ] as [Batch, string[]][]
-  ) {
-    const after = await rowsAfter([{ messages: [stamped, live] }]);
+  for (const stamped of [failed, imported]) {
+    const after = await together([], [stamped, received(picture)]);
 
     deepStrictEqual(after.messages[0].content, picture);
     deepStrictEqual(after.messages[0].status, {
       pending: "now",
-      ...(stamped.status as Line),
+      ...(stamped.messages![0].status as Line),
     });
-    deepStrictEqual(after.jobs, jobs);
+    deepStrictEqual(after.jobs, [AGENT, MEDIA]);
   }
 });
 

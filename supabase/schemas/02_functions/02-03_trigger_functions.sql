@@ -744,6 +744,32 @@ begin
 end;
 $$;
 
+-- BEFORE UPDATE, ahead of the status merge: a contact's live message landing on
+-- a row already there. A receipt or an edit that came before it made the row
+-- (see keep_message_edits), and the message arrives with this update: it arms
+-- the row, which wakes what a new row wakes (the _on_update triggers), and
+-- created_at is when it arrived, as on an insert (before_insert_on_messages).
+--
+-- The arm bit says nothing on a row that no message arrives on: one already
+-- armed, one deleted, and one that holds what the account itself wrote, whose
+-- echo this is (a member's send from Slack, a chat with oneself on Instagram).
+create function public.set_message_arrival() returns trigger
+language plpgsql
+as $$
+begin
+  if old.status->>'pending' is not null
+    or old.status ? 'deleted'
+    or (old.sender_address is null and old.content <> '{}'::jsonb)
+  then
+    new.status := new.status - 'pending';
+  else
+    new.created_at := now();
+  end if;
+
+  return new;
+end;
+$$;
+
 -- AFTER trigger: a synced REMOVE dropped the entry from the service's address
 -- book — delete the row too, unless a conversation still references the
 -- address. The conversation's address equals the contact's exactly on direct

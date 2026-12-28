@@ -47,11 +47,11 @@
 // All that waited through an outage comes in one batch, so several of its lines
 // can be about one message or one person. Lines of one kind leave the row they
 // would have left one at a time. Between kinds the order is this function's,
-// not the batch's: contacts, live messages, those with a status, then what is
-// said of a message, its receipts, edits and revokes. So a live message is new
-// when it lands, and wakes the agent and the media preprocessor, though its
-// batch also says that the account read it on another device. A batch posted
-// again finds its rows, and wakes nothing.
+// not the batch's: contacts, messages, then what is said of a message, its
+// receipts, edits and revokes. A live message wakes the agent and the media
+// preprocessor when it lands, though what is said of it came in an earlier
+// batch and made its row. A batch posted again finds its messages, and wakes
+// nothing.
 //
 // Of a room line OpenBSP keeps the conversation's name, and the account's mute
 // and archive of the chat when the line moves them (`view`); everything else a
@@ -66,8 +66,8 @@
 // false, so on live messages absence means unmuted/unarchived.
 //
 // Automation gating rides on the existing status.pending convention: a LIVE
-// message omits `status`, so the column default ({pending: now()}) arms the
-// agent/media-preprocessor triggers; HISTORY imports and echoes carry an
+// message omits `status`, and is stored with {pending: now()} (arm), which arms
+// the agent/media-preprocessor triggers; HISTORY imports and echoes carry an
 // explicit final status (e.g. {"read": ...}) and are therefore inert. Do not
 // add a separate history flag.
 //
@@ -91,6 +91,7 @@ import {
   type OutgoingMessage,
   type OutgoingStatus,
 } from "../_shared/supabase.ts";
+import { arm } from "../_shared/arm.ts";
 import { MAX_STORAGE_UPLOAD_SIZE, uploadToStorage } from "../_shared/media.ts";
 import { mergeRepeats } from "../_shared/merge_patch.ts";
 import { isQuotaError } from "../_shared/connections.ts";
@@ -634,9 +635,8 @@ async function storeBatch(
         timestamp: message.timestamp,
       };
 
-      // Status is omitted for live messages so the column default
-      // ({pending: now()}) arms automation; explicit for history/echoes so
-      // they stay inert.
+      // Live messages state no status here, and are armed as they are stored
+      // (arm); history and echoes state theirs, and stay inert.
       return message.sender_address
         ? {
           ...base,
@@ -725,23 +725,10 @@ async function storeBatch(
     }
   };
 
-  // Live (status-less) rows go in their own statement: PostgREST normalizes a
-  // batch to the union of its columns, so mixing them with stamped rows would
-  // send status: null — violating NOT NULL instead of applying the column
-  // default ({pending: now()}). They go first: only a new row wakes the agent
-  // and the media preprocessor, so whatever else the batch has of a message,
-  // the same message with a status or a receipt of it, lands on the live one.
   // A message comes with its file stored, or with why it could not be, which is
   // a status.
-  const isLive = (message: MessageInsert) => !message.status;
-  const liveFirst = [
-    ...messages.filter(isLive),
-    ...messages.filter((message) => !isLive(message)),
-  ];
-
-  for await (const rows of withStoredFiles(client, holder, liveFirst)) {
-    await upsertBatch("live message", rows.filter(isLive));
-    await upsertBatch("stamped message", rows.filter((row) => !isLive(row)));
+  for await (const rows of withStoredFiles(client, holder, messages)) {
+    await upsertBatch("message", rows.map(arm));
   }
   await upsertBatch("status", statuses);
 

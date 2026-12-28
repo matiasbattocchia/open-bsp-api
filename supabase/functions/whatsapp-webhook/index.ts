@@ -25,6 +25,7 @@ import {
   uploadToStorage,
   withoutMedia,
 } from "../_shared/media.ts";
+import { arm } from "../_shared/arm.ts";
 import { whatsappToMarkdown } from "../_shared/markdown.ts";
 import { mergeRepeats } from "../_shared/merge_patch.ts";
 import { historySince, keepSince } from "../_shared/history.ts";
@@ -932,11 +933,12 @@ async function processMessage(request: Request): Promise<Response> {
             sender_address: contact_address,
             content,
             // A history media asset describes a message that already
-            // happened: stating `pending` null leaves it unarmed, so neither
-            // agent-client nor the media preprocessor wakes for a backfill.
+            // happened: stating a status leaves it unarmed, so neither
+            // agent-client nor the media preprocessor wakes for a backfill,
+            // and an empty one leaves a message that came live as it was.
             // The threaded replay fills in its delivery status. A live
-            // message takes the column default, the arm bit.
-            ...(field === "history" && { status: { pending: null } }),
+            // message states none, and is armed as it is stored (arm).
+            ...(field === "history" && { status: {} }),
             timestamp: new Date(webhookMessage.timestamp * 1000).toISOString(),
           };
 
@@ -1257,18 +1259,16 @@ async function processMessage(request: Request): Promise<Response> {
 
                 // Coexistence overlaps: a message recent enough to arrive live
                 // (`messages`/`smb_message_echoes`) is ALSO replayed by the
-                // history sync. The live row is minted first and takes the
-                // column default `{pending: now()}` — the arm bit — and the
-                // history row that follows only merges its own key in, leaving
-                // `pending` set on a message that was delivered months ago.
-                // That is what woke the dispatcher and agent-client on a
-                // backfill. A null in a merge patch REMOVES the key
-                // (merge_update_jsonb, RFC 7396), so stating it here disarms
-                // the row the sync is describing as already-happened.
+                // history sync, onto the row the live one made. One of the
+                // account's is disarmed: a null in a merge patch REMOVES the
+                // key (merge_update_jsonb, RFC 7396), and what the sync says
+                // was sent is not to be sent. A contact's keeps its arm bit,
+                // which says that it arrived: without it, the live message
+                // posted again would arrive again (set_message_arrival).
                 const historyStatus = {
                   [status]: new Date(webhookMessage.timestamp * 1000)
                     .toISOString(),
-                  pending: null,
+                  ...(isEcho && { pending: null }),
                 };
 
                 const message = isEcho
@@ -1533,7 +1533,7 @@ async function processMessage(request: Request): Promise<Response> {
   };
 
   await upsertBatch("statuses", await rescheduleHeldBack(client, statuses));
-  await upsertBatch("messages", patchedMessages);
+  await upsertBatch("messages", patchedMessages.map(arm));
 
   // After the messages, so a message delivered in the same webhook is there
   // for its edit or delete to land on.
