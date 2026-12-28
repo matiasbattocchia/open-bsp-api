@@ -22,6 +22,10 @@ type Word = {
   by?: "elsewhere" | "both";
 };
 
+/** What an admin of the organization asks of its account: how its session is, or
+ * to disconnect it. */
+type Ask = { admin: "GET" | "DELETE" };
+
 /** An account as the test puts it, before the words. */
 type Account = {
   status: "connected" | "disconnected";
@@ -87,6 +91,11 @@ async function management() {
   bridge.unref();
   Deno.env.set("WHATSAPP_WEB_URL", `http://127.0.0.1:${bridge.addr.port}`);
   Deno.env.set("WHATSAPP_WEB_TOKEN", TOKEN);
+  // Any key opens the API: who asks is in the token beside it.
+  Deno.env.set(
+    "SUPABASE_ANON_KEY",
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+  );
 
   Deno.serve = ((given: typeof handler) => {
     handler = given;
@@ -97,10 +106,32 @@ async function management() {
   return handler;
 }
 
-/** Says the words of an account's session in turn, and answers what is left:
- * the account and its log, the same number in another organization, what the
- * function answered and what it asked the bridge. */
-async function after(words: Word[], before: {
+/** A new admin of an organization: who they are, and the token they ask with. */
+async function admin(organization_id: string) {
+  const client = createUnsecureClient();
+  const login = {
+    email: `${crypto.randomUUID()}@example.com`,
+    password: crypto.randomUUID(),
+  };
+  const { data: { user } } = await client.auth.admin.createUser({
+    ...login,
+    email_confirm: true,
+  });
+  await client
+    .from("agents")
+    .insert({ organization_id, user_id: user!.id, name: "Ana", role: "admin" })
+    .throwOnError();
+
+  // signed in on a client of its own, which goes on as them
+  const { data: { session } } = await createUnsecureClient().auth
+    .signInWithPassword(login);
+  return { id: user!.id, token: session!.access_token };
+}
+
+/** Says the words of an account's session in turn, or asks what an admin does,
+ * and answers what is left: the account and its log, the same number in another
+ * organization, what the function answered and what it asked the bridge. */
+async function after(words: (Word | Ask)[], before: {
   account?: Account;
   /** The number in another organization, or that one with no account of it. */
   elsewhere?: Account | "no account";
@@ -118,6 +149,7 @@ async function after(words: Word[], before: {
   const client = createUnsecureClient();
   const address = `5550${Math.floor(Math.random() * 1e8)}`;
   const organizations: string[] = [];
+  const users: string[] = [];
 
   const organization = async (account?: Account) => {
     const { data: { id } } = await client
@@ -197,6 +229,18 @@ async function after(words: Word[], before: {
       await response.body?.cancel();
       return response.status;
     };
+    const ask = async (method: Ask["admin"]) => {
+      const { id, token } = await admin(organization_id);
+      users.push(id);
+      const response = await take(
+        new Request(
+          `http://localhost/whatsapp-web-management/sessions/${address}?organization_id=${organization_id}`,
+          { method, headers: { Authorization: `Bearer ${token}` } },
+        ),
+      );
+      await response.body?.cancel();
+      return response.status;
+    };
 
     await before.first?.(address, organization_id);
 
@@ -205,6 +249,11 @@ async function after(words: Word[], before: {
     meanwhile = async () => await before.meanwhile?.(address, organization_id);
     const answers: number[] = [];
     for (const word of words) {
+      if ("admin" in word) {
+        answers.push(await ask(word.admin));
+        continue;
+      }
+
       const by = {
         elsewhere: [elsewhere!],
         both: [organization_id, elsewhere!],
@@ -249,6 +298,7 @@ async function after(words: Word[], before: {
       .delete()
       .in("id", organizations)
       .throwOnError();
+    for (const id of users) await client.auth.admin.deleteUser(id);
   }
 }
 
@@ -437,6 +487,58 @@ test("a pairing that ends after its organization was deleted takes nothing", asy
     "connected",
   ]);
   deepStrictEqual(asked, ["DELETE /sessions/<number>@<organization>"]);
+});
+
+test("an admin reaches their organization's session alone", async () => {
+  const { answers, asked, account, elsewhere } = await after(
+    [{ admin: "GET" }, { admin: "DELETE" }],
+    {
+      account: { status: "disconnected" },
+      elsewhere: { status: "connected" },
+    },
+  );
+
+  deepStrictEqual(answers, [200, 200]);
+  deepStrictEqual(asked, [
+    "GET /sessions/<number>@<organization>",
+    "DELETE /sessions/<number>@<organization>",
+  ]);
+  deepStrictEqual([account?.status, elsewhere?.status], [
+    "disconnected",
+    "connected",
+  ]);
+});
+
+test("a disconnect that fails leaves the accounts as they were", async () => {
+  for (
+    const [before, others] of [
+      [{ status: "connected" }, undefined],
+      [{ status: "disconnected" }, { status: "connected" }],
+    ] as const
+  ) {
+    const { answers, account, elsewhere } = await after([{ admin: "DELETE" }], {
+      account: before,
+      elsewhere: others,
+      bridge: [500],
+    });
+
+    deepStrictEqual([answers, account?.status, elsewhere?.status], [
+      [502],
+      before.status,
+      others?.status,
+    ]);
+  }
+});
+
+test("a disconnect ends, whether the bridge has the session or not", async () => {
+  for (const bridge of [200, 404]) {
+    const { answers, account } = await after([{ admin: "DELETE" }], {
+      account: { status: "connected" },
+      bridge: [bridge],
+    });
+
+    deepStrictEqual([answers, account?.status], [[200], "disconnected"]);
+  }
 });
 
 test("a pairing over the plan's connections is refused and logged out", async () => {

@@ -61,7 +61,7 @@ export async function callBridge(
 
 /** Where the bridge has a session: the account's, in that organization, whoever
  * else holds the number. */
-function sessionPath(address: string, organization_id: string): string {
+export function sessionPath(address: string, organization_id: string): string {
   return `/sessions/${encodeURIComponent(address)}@${
     encodeURIComponent(organization_id)
   }`;
@@ -86,7 +86,7 @@ async function hasSession(
 }
 
 /** Logs a session out. One the bridge does not have is out already. */
-async function endSession(
+export async function endSession(
   address: string,
   organization_id: string,
 ): Promise<void> {

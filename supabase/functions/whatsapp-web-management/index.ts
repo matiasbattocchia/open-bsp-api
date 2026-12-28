@@ -20,6 +20,8 @@ import {
 } from "../_shared/management_auth.ts";
 import {
   callBridge,
+  endSession,
+  sessionPath,
   type SessionWord,
   takeSessionWord,
 } from "../_shared/whatsapp_web.ts";
@@ -164,20 +166,22 @@ app.get(
   "/whatsapp-web-management/sessions/:address",
   requireRolesOrOwnAddress("whatsapp-web", requireRoles(["admin", "owner"])),
   async (c) => {
+    const organization_id = c.req.query("organization_id")!;
     const address = c.req.param("address") ?? "";
     const result = await callBridge(
       "GET",
-      `/sessions/${encodeURIComponent(address)}`,
+      sessionPath(address, organization_id),
     );
 
     return Response.json(result);
   },
 );
 
-// Logout: the bridge logs the device out and deletes it from its session
-// store; the organizations_addresses row is marked disconnected here — first,
-// so the logged_out the bridge may post while logging out finds the row no
-// longer connected and takes it for what it is, a member's own disconnect.
+// Logout: the bridge logs the organization's device out, whoever else has one of
+// the number, and deletes it from its session store; the
+// organizations_addresses row is marked disconnected here — first, so the
+// logged_out the bridge may post while logging out finds the row no longer
+// connected and takes it for what it is, a member's own disconnect.
 app.delete(
   "/whatsapp-web-management/sessions/:address",
   requireRolesOrOwnAddress("whatsapp-web", requireRoles(["admin", "owner"])),
@@ -186,31 +190,30 @@ app.delete(
     const address = c.req.param("address") ?? "";
     const client = createUnsecureClient();
 
-    const setStatus = (status: "connected" | "disconnected") =>
-      client
+    const changeStatus = async (
+      from: "connected" | "disconnected",
+      to: "connected" | "disconnected",
+    ) => {
+      const { data } = await client
         .from("organizations_addresses")
-        .update({ status })
+        .update({ status: to })
         .eq("organization_id", organization_id)
         .eq("service", "whatsapp-web")
         .eq("address", address)
+        .eq("status", from)
+        .select("address")
         .throwOnError();
+      return data.length > 0;
+    };
 
-    await setStatus("disconnected");
+    const disconnected = await changeStatus("connected", "disconnected");
 
     try {
-      await callBridge(
-        "DELETE",
-        `/sessions/${encodeURIComponent(address)}`,
-      );
+      await endSession(address, organization_id);
     } catch (error) {
-      // Gone from the bridge already (WhatsApp logged it out): nothing is
-      // linked, as the row now says.
-      if (error instanceof HTTPException && error.status === 404) {
-        return c.json({});
-      }
-
-      // Still linked: the row says so again.
-      await setStatus("connected");
+      // Still linked: the row says so again, if it did. Connecting one that did
+      // not would take the number from the organization that has it.
+      if (disconnected) await changeStatus("disconnected", "connected");
       throw error;
     }
 
