@@ -346,6 +346,16 @@ insert into public.organizations_addresses (organization_id, service, address, e
    '{"access_token": "act.fake", "refresh_token": "rft.fake"}', 'connected')
 ;
 
+-- Telegram accounts, by their user ids, the number apart: one that works, and
+-- one Telegram froze, which receives and cannot send.
+insert into public.organizations_addresses (organization_id, service, address, extra, status, issue) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'telegram', '700000001',
+   '{"device": "1234567890", "phone_number": "5492604237120"}', 'connected', null),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'telegram', '700000002',
+   '{"device": "1234567891", "phone_number": "5492604237121"}', 'connected',
+   '{"reason": "restricted"}')
+;
+
 update billing.subscriptions
 set tier_id = 'free'
 where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c';
@@ -375,6 +385,28 @@ insert into public.messages (id, conversation_id, organization_id, organization_
    '{"kind": "text", "text": "Yes, for 13 emeralds and a compass.", "type": "text", "version": "1"}', '{"sent": "2024-01-01T09:01:00Z", "delivered": "2024-01-01T09:01:05Z"}', now() - interval '5 minutes'),
   ('c9d0e1f2-a3b4-5c6d-7e8f-9a0b1c2d3e4f', 'f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525395', '541133525395', 'whatsapp', null,
    '{"kind": "text", "text": "I have 32 rotten flesh to trade.", "type": "text", "version": "1"}', '{"delivered": "2024-01-01T14:00:00Z"}', now() - interval '1 minute')
+;
+
+-- On Telegram: somebody by their user id, with the @username and number Telegram
+-- shows, and one the account wrote to first by their @handle, whose id came with
+-- the send.
+insert into public.contacts_addresses (organization_id, organization_address, service, address, extra) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', 'telegram', '700000101', '{"name": "Parrot", "username": "parrot", "phone_number": "5491100000003"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', 'telegram', '@llama', '{"name": "Llama", "username": "llama", "user_id": "700000102"}')
+;
+
+insert into public.conversations (id, organization_id, organization_address, address, service, name) values
+  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', 'telegram', 'Parrot'),
+  ('b9d1e2f3-a4b5-4c6d-9e7f-8a9b0c1d2e3f', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '@llama', 'telegram', 'Llama')
+;
+
+insert into public.messages (conversation_id, organization_id, organization_address, conversation_address, sender_address, service, content, status, timestamp) values
+  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', '700000101', 'telegram',
+   '{"kind": "text", "text": "Is the **jungle** tour still on for tomorrow?", "type": "text", "version": "1"}', '{"edited": "2026-12-01T10:00:00Z"}', now() - interval '9 minutes'),
+  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', null, 'telegram',
+   '{"kind": "text", "text": "It is, at nine.", "type": "text", "version": "1"}', '{"sent": "2026-12-01T10:00:00Z", "read": "2026-12-01T10:00:02Z"}', now() - interval '8 minutes'),
+  ('b9d1e2f3-a4b5-4c6d-9e7f-8a9b0c1d2e3f', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '@llama', null, 'telegram',
+   '{"kind": "text", "text": "Hi! Your carpets are ready.", "type": "text", "version": "1"}', '{"sent": "2026-12-01T10:00:00Z"}', now() - interval '7 minutes')
 ;
 
 -- ============================================================================

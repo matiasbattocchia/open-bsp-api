@@ -61,6 +61,7 @@ On the hosted version, posting and metrics are under app review.
 - [App review](#app-review)
 - [TikTok integration](#tiktok-integration)
 - [WhatsApp Web integration (unofficial API)](#whatsapp-web-integration-unofficial-api)
+- [Telegram integration](#telegram-integration)
 - [Slack integration](#slack-integration)
 
 #### Development
@@ -1228,6 +1229,42 @@ Web multidevice protocol** via a companion bridge service:
 
 One bridge instance serves many organizations/numbers, but runs as a single
 replica by design (a WhatsApp session is one WebSocket).
+
+## Telegram integration
+
+OpenBSP connects Telegram user accounts, not bots, through a companion bridge
+service: [open-bsp-gotd](https://github.com/matiasbattocchia/open-bsp-gotd). It
+speaks the WhatsApp Web bridge's contract, and is set up the same way.
+
+> [!WARNING]
+> The bridge signs in as the person, as Telegram's own apps do, under an
+> application of yours. Telegram's terms for third-party clients apply, and an
+> account that writes to many strangers gets restricted.
+
+1. Register an application at [my.telegram.org](https://my.telegram.org), and
+   run the bridge, v0.2.0 or later, with its `TELEGRAM_APP_ID` and
+   `TELEGRAM_APP_HASH`, a `DATABASE_URL` and a `BRIDGE_TOKEN`
+   ([its README](https://github.com/matiasbattocchia/open-bsp-gotd) has them
+   all). It posts what it receives to OpenBSP's `SUPABASE_URL`, so it has to
+   reach that address.
+
+2. Tell the edge functions where it is:
+
+   ```bash
+   TELEGRAM_URL=http://gotd-bridge:8082
+   TELEGRAM_TOKEN=<the BRIDGE_TOKEN>
+   ```
+
+3. Pair an account: `POST /telegram-management/sessions` with
+   `{organization_id}` returns a QR code string; with a `phone_number`, Telegram
+   sends that number a code. Poll
+   `GET /telegram-management/sessions/pending/:session_id`, and give it what its
+   `status` asks for with a `POST` to the same path: `{code}` on `needs_code`
+   (`{resend: true}` asks for another), `{password}` on `needs_password`, the
+   account's two-step one. Both take `?organization_id=`.
+
+Once paired, the account appears as a `telegram` address, its user id, with its
+number in `extra.phone_number`. Its messages from before are not brought.
 
 ## Slack integration
 

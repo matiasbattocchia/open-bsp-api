@@ -67,8 +67,8 @@ and `mcp`) tells who is calling the same way, with `readCredential()` in
 
 On the API-key path the function looks the key up in `api_keys` and works with a
 client from `createApiClientFromKey()`, which sends `SUPABASE_ANON_KEY` to
-PostgREST and the key in `api-key`, so RLS resolves the org. `slack-management`
-and `whatsapp-web-management` take a person's JWT only.
+PostgREST and the key in `api-key`, so RLS resolves the org. `slack-management`,
+`whatsapp-web-management` and `telegram-management` take a person's JWT only.
 
 ### The `mcp` function
 
