@@ -165,9 +165,10 @@ create unique index conversations_external_id_idx
 on public.conversations
 using btree (organization_id, organization_address, service, external_id);
 
-create index conversations_updated_at_idx
+-- What changed since a time, as contacts_addresses_org_updated_at_idx.
+create index conversations_org_updated_at_idx
 on public.conversations
-using btree (updated_at);
+using btree (organization_id, updated_at, id);
 
 create index conversations_address_idx
 on public.conversations

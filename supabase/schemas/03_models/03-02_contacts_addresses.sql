@@ -145,10 +145,12 @@ using btree ((extra->>'phone_number'))
 where service in ('whatsapp', 'whatsapp-web');
 
 -- What changed since a time: a client syncing contacts asks for the rows
--- updated since its last read, oldest first.
-create index contacts_addresses_updated_at_idx
+-- updated since its last read, oldest first. Organization first, as in
+-- messages_org_updated_at_idx: a request that names no organization still
+-- reads only the caller's. address orders rows changed at the same instant.
+create index contacts_addresses_org_updated_at_idx
 on public.contacts_addresses
-using btree (updated_at);
+using btree (organization_id, updated_at, address);
 
 -- Who stopped an account's marketing messages: few, read every minute by a
 -- running campaign (run_campaign) for how many it reached did.
