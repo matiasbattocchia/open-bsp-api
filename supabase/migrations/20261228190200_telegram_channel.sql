@@ -29,7 +29,8 @@ begin
       -- An absent `mentions` is null, which the merge takes as removal: the
       -- edit's mentions replace the message's. So does its medium, whole: what
       -- the old file said and the new one doesn't goes, and what was read from
-      -- the old one (`artifacts`) with it.
+      -- the old one (`artifacts`) with it. One that was not stored is a
+      -- placeholder, with its `data`.
       new.content := jsonb_build_object(
         'text', new.content->'text',
         'mentions', new.content->'mentions'
@@ -37,6 +38,7 @@ begin
         when new.content ? 'file' then jsonb_build_object(
           'type', new.content->'type',
           'kind', new.content->'kind',
+          'data', new.content->'data',
           'file', coalesce(
             (
               select jsonb_object_agg(k, null)
@@ -51,6 +53,25 @@ begin
     end if;
   elsif old.status ? 'edited' then
     new.content := new.content - 'text' - 'mentions';
+  end if;
+
+  return new;
+end;
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.keep_stored_media()
+ RETURNS trigger
+ LANGUAGE plpgsql
+AS $function$
+begin
+  if new.content->>'kind' = 'media_placeholder'
+    and old.content->'file'->>'uri' is not null
+    and new.content->'file'->'uri' is null then
+    new.content := old.content;
+  elsif new.content->>'type' = 'file'
+    and old.content->>'kind' = 'media_placeholder' then
+    new.content := new.content || '{"data": null}'::jsonb;
   end if;
 
   return new;

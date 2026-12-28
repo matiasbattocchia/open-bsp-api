@@ -709,7 +709,8 @@ begin
       -- An absent `mentions` is null, which the merge takes as removal: the
       -- edit's mentions replace the message's. So does its medium, whole: what
       -- the old file said and the new one doesn't goes, and what was read from
-      -- the old one (`artifacts`) with it.
+      -- the old one (`artifacts`) with it. One that was not stored is a
+      -- placeholder, with its `data`.
       new.content := jsonb_build_object(
         'text', new.content->'text',
         'mentions', new.content->'mentions'
@@ -717,6 +718,7 @@ begin
         when new.content ? 'file' then jsonb_build_object(
           'type', new.content->'type',
           'kind', new.content->'kind',
+          'data', new.content->'data',
           'file', coalesce(
             (
               select jsonb_object_agg(k, null)
@@ -742,15 +744,18 @@ $$;
 -- a media message as a media_placeholder and sends the asset on its own, and
 -- whichever arrives second patches the first. A stored file always wins. A
 -- placeholder landing on a row that holds a file leaves the content as it is
--- (the caption is the same on both); a file landing on a placeholder drops the
--- placeholder's `data`, which is the placeholder's own. A file's own `data` (a
--- post's configuration) stays.
+-- (the caption is the same on both), but for an edit's, which stands for the
+-- file that replaced the stored one and names its `uri` as null
+-- (keep_message_edits, which runs before); a file landing on a placeholder drops
+-- the placeholder's `data`, which is the placeholder's own. A file's own `data`
+-- (a post's configuration) stays.
 create function public.keep_stored_media() returns trigger
 language plpgsql
 as $$
 begin
   if new.content->>'kind' = 'media_placeholder'
-    and old.content->'file'->>'uri' is not null then
+    and old.content->'file'->>'uri' is not null
+    and new.content->'file'->'uri' is null then
     new.content := old.content;
   elsif new.content->>'type' = 'file'
     and old.content->>'kind' = 'media_placeholder' then
