@@ -17,8 +17,9 @@ import { createUnsecureClient, type Json } from "../_shared/supabase.ts";
 type Word = {
   event: string;
   extra?: Record<string, Json>;
-  /** Said by the other organization's session too, each its own at once. */
-  by?: "both";
+  /** Whose session says it, when not the organization's: the other one's, or
+   * each its own at once. */
+  by?: "elsewhere" | "both";
 };
 
 /** An account as the test puts it, before the words. */
@@ -29,8 +30,31 @@ type Account = {
 
 const TOKEN = "a-token-of-the-tests";
 
-/** What the bridge was asked. */
+/** What the bridge was asked, and what it answers, one after another: 200 when
+ * they run out. */
 let asked: string[] = [];
+let bridgeAnswers: number[] = [];
+
+/** The answers to the words, by the session that said each. The bridge ends no
+ * session before it has this one's, or gives up on it. */
+const answering = new Map<string, Promise<Response>>();
+
+/** What the function left for after its answer, as on the deployed runtime. */
+const background: Promise<unknown>[] = [];
+(globalThis as Record<string, unknown>).EdgeRuntime = {
+  waitUntil: (work: Promise<unknown>) => background.push(work),
+};
+
+/** What is done while the function waits to ask the bridge again. The test does
+ * not wait: it notes how long the function would. */
+let meanwhile = async () => {};
+const { setTimeout } = globalThis;
+globalThis.setTimeout = ((...call: Parameters<typeof setTimeout>) => {
+  const [run, ms] = call;
+  if (ms !== 5_000 && ms !== 15_000) return setTimeout(...call);
+  asked.push(`${ms / 1000} s later`);
+  meanwhile().then(run as () => void);
+}) as typeof setTimeout;
 
 let handler: (request: Request) => Promise<Response>;
 
@@ -42,9 +66,22 @@ async function management() {
   const serve = Deno.serve;
   const bridge = serve(
     { hostname: "127.0.0.1", port: 0, onListen() {} },
-    (request) => {
-      asked.push(`${request.method} ${new URL(request.url).pathname}`);
-      return Response.json({});
+    async (request) => {
+      const { pathname } = new URL(request.url);
+      asked.push(`${request.method} ${pathname}`);
+      const status = bridgeAnswers.shift() ?? 200;
+
+      const answer = answering.get(pathname);
+      if (request.method === "DELETE" && answer) {
+        const { promise: gaveUp, resolve } = Promise.withResolvers<void>();
+        const timer = setTimeout(() => {
+          asked.push("gave up on the answer to a word");
+          resolve();
+        }, 1000);
+        await Promise.race([answer, gaveUp]);
+        clearTimeout(timer);
+      }
+      return Response.json({}, { status });
     },
   );
   bridge.unref();
@@ -67,10 +104,16 @@ async function after(words: Word[], before: {
   account?: Account;
   /** The number in another organization, or that one with no account of it. */
   elsewhere?: Account | "no account";
+  /** Whether the organization is deleted before the words. */
+  deleted?: boolean;
   /** How many other accounts the organization has connected. */
   others?: number;
   /** What is done just before the words. */
   first?: (address: string, organization_id: string) => Promise<void>;
+  /** What the bridge answers when it is asked. */
+  bridge?: number[];
+  /** What is done while the function waits to ask the bridge again. */
+  meanwhile?: (address: string, organization_id: string) => Promise<void>;
 } = {}) {
   const client = createUnsecureClient();
   const address = `5550${Math.floor(Math.random() * 1e8)}`;
@@ -127,9 +170,18 @@ async function after(words: Word[], before: {
         .throwOnError();
     }
 
+    if (before.deleted) {
+      await client
+        .from("organizations")
+        .delete()
+        .eq("id", organization_id)
+        .throwOnError();
+    }
+
     const take = await management();
     const say = async (organization_id: string, word: Word) => {
-      const response = await take(
+      const session = `/sessions/${address}@${organization_id}`;
+      const answer = take(
         new Request(
           "http://localhost/whatsapp-web-management/sessions/events",
           {
@@ -139,6 +191,9 @@ async function after(words: Word[], before: {
           },
         ),
       );
+      answering.set(session, answer);
+      const response = await answer;
+      answering.delete(session);
       await response.body?.cancel();
       return response.status;
     };
@@ -146,14 +201,21 @@ async function after(words: Word[], before: {
     await before.first?.(address, organization_id);
 
     asked = [];
+    bridgeAnswers = [...before.bridge ?? []];
+    meanwhile = async () => await before.meanwhile?.(address, organization_id);
     const answers: number[] = [];
     for (const word of words) {
-      const speakers = word.by === "both"
-        ? [organization_id, elsewhere!]
-        : [organization_id];
+      const by = {
+        elsewhere: [elsewhere!],
+        both: [organization_id, elsewhere!],
+      };
       answers.push(
-        ...await Promise.all(speakers.map((speaker) => say(speaker, word))),
+        ...await Promise.all(
+          (word.by ? by[word.by] : [organization_id])
+            .map((speaker) => say(speaker, word)),
+        ),
       );
+      await Promise.all(background.splice(0));
     }
 
     const { data: logs } = await client
@@ -163,9 +225,14 @@ async function after(words: Word[], before: {
       .throwOnError();
 
     return {
-      address,
       answers,
-      asked,
+      asked: asked.map((call) =>
+        call
+          .replace(address, "<number>")
+          .replace(organization_id, "<organization>")
+          .replace(elsewhere || "<none>", "<elsewhere>")
+      ),
+      address,
       account: await account(organization_id),
       elsewhere: elsewhere ? await account(elsewhere) : null,
       logs: logs.map((log) => `${log.category}: ${log.message}`),
@@ -221,17 +288,26 @@ test("a pairing connects the number, and takes it from another organization", as
   ]);
 });
 
-test("a number two organizations pair at once is connected in one", async () => {
+test("a number two organizations pair at once is connected in one, which keeps its session", async () => {
   for (let n = 0; n < 15; n++) {
-    const { answers, account, elsewhere } = await after(
-      [{ ...PAIRED, by: "both" }],
+    const { asked, account, elsewhere } = await after(
+      [{ ...PAIRED, by: "both" }, { ...RECONNECTED, by: "both" }],
       { elsewhere: "no account" },
     );
 
-    deepStrictEqual(answers, [200, 200]);
     deepStrictEqual([account?.status, elsewhere?.status].sort(), [
       "connected",
       "disconnected",
+    ]);
+    const left = account?.status === "connected"
+      ? "<elsewhere>"
+      : "<organization>";
+    const kept = account?.status === "connected"
+      ? "<organization>"
+      : "<elsewhere>";
+    deepStrictEqual([...new Set(asked)].sort(), [
+      `DELETE /sessions/<number>@${left}`,
+      `GET /sessions/<number>@${kept}`,
     ]);
   }
 });
@@ -261,13 +337,116 @@ test("a pairing that Postgres ends in a deadlock is taken", async () => {
   deepStrictEqual([answers, account?.status], [[200], "connected"]);
 });
 
-test("a pairing over the plan's connections is refused and logged out", async () => {
-  const { address, answers, asked, account, logs } = await after([PAIRED], {
+test("the session a number left ends, whenever it left", async () => {
+  for (
+    const elsewhere of [
+      { status: "connected" },
+      { status: "disconnected" },
+    ] as const
+  ) {
+    const { answers, asked } = await after([PAIRED], { elsewhere });
+
+    deepStrictEqual([answers, asked], [
+      [200],
+      ["DELETE /sessions/<number>@<elsewhere>"],
+    ]);
+  }
+
+  const { asked } = await after([PAIRED, RECONNECTED]);
+  deepStrictEqual(asked, []);
+});
+
+test("a session that could not be ended is when it reconnects", async () => {
+  const { answers, asked, account } = await after(
+    [PAIRED, { ...RECONNECTED, by: "elsewhere" }],
+    { elsewhere: { status: "connected" }, bridge: [500] },
+  );
+
+  deepStrictEqual([answers, account?.status], [[200, 200], "connected"]);
+  deepStrictEqual(asked, [
+    "DELETE /sessions/<number>@<elsewhere>",
+    "GET /sessions/<number>@<organization>",
+    "DELETE /sessions/<number>@<elsewhere>",
+  ]);
+});
+
+test("a refused pairing is ended again until it is gone", async () => {
+  const ended = "DELETE /sessions/<number>@<organization>";
+  for (
+    const [bridge, expected] of [
+      [[404], [ended]],
+      [[500, 404], [ended, "5 s later", ended]],
+      [[500, 500], [ended, "5 s later", ended, "15 s later", ended]],
+    ] as [number[], string[]][]
+  ) {
+    const { answers, asked } = await after([PAIRED], { others: 3, bridge });
+
+    deepStrictEqual([answers, asked], [[402], expected]);
+  }
+});
+
+test("a refused pairing is not ended again once the number is connected", async () => {
+  const { asked, account } = await after([PAIRED], {
     others: 3,
+    bridge: [500],
+    // a place is made, and the number paired again
+    meanwhile: async (address, organization_id) => {
+      const client = createUnsecureClient();
+      await client
+        .from("organizations_addresses")
+        .update({ status: "disconnected" })
+        .eq("organization_id", organization_id)
+        .throwOnError();
+      await client
+        .from("organizations_addresses")
+        .insert({ organization_id, service: "whatsapp-web", address })
+        .throwOnError();
+    },
+  });
+
+  deepStrictEqual(account?.status, "connected");
+  deepStrictEqual(asked, [
+    "DELETE /sessions/<number>@<organization>",
+    "5 s later",
+  ]);
+});
+
+test("a number's only session does not end, whoever has the number", async () => {
+  for (const answer of [404, 500]) {
+    const { answers, asked } = await after([RECONNECTED], {
+      account: { status: "disconnected" },
+      elsewhere: { status: "connected" },
+      bridge: [answer],
+    });
+
+    deepStrictEqual([answers, asked], [
+      [200],
+      ["GET /sessions/<number>@<elsewhere>"],
+    ]);
+  }
+});
+
+test("a pairing that ends after its organization was deleted takes nothing", async () => {
+  const { asked, account, elsewhere } = await after([PAIRED], {
+    deleted: true,
+    elsewhere: { status: "connected" },
+  });
+
+  deepStrictEqual([account?.status, elsewhere?.status], [
+    "disconnected",
+    "connected",
+  ]);
+  deepStrictEqual(asked, ["DELETE /sessions/<number>@<organization>"]);
+});
+
+test("a pairing over the plan's connections is refused and logged out", async () => {
+  const { answers, asked, account, logs } = await after([PAIRED], {
+    others: 3,
+    elsewhere: { status: "connected" },
   });
 
   deepStrictEqual([answers, account], [[402], null]);
-  deepStrictEqual(asked, [`DELETE /sessions/${address}`]);
+  deepStrictEqual(asked, ["DELETE /sessions/<number>@<organization>"]);
   deepStrictEqual(logs, [
     "billing: Account not connected: the plan's connection limit is reached",
   ]);

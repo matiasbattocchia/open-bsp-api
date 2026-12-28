@@ -3,6 +3,7 @@
 // stays a pure WhatsApp I/O process; all onboarding-related DB writes happen
 // here.
 import { HTTPException } from "jsr:@hono/hono/http-exception";
+import { inBackground } from "./background.ts";
 import { isQuotaError, recordRefusedConnection } from "./connections.ts";
 import { isDatabaseUnavailable } from "./db_errors.ts";
 import type { Json } from "./db_types.ts";
@@ -56,6 +57,109 @@ export async function callBridge(
   }
 
   return payload;
+}
+
+/** Where the bridge has a session: the account's, in that organization, whoever
+ * else holds the number. */
+function sessionPath(address: string, organization_id: string): string {
+  return `/sessions/${encodeURIComponent(address)}@${
+    encodeURIComponent(organization_id)
+  }`;
+}
+
+/** Whether the bridge says it has a session. */
+async function hasSession(
+  address: string,
+  organization_id: string,
+): Promise<boolean> {
+  try {
+    await callBridge("GET", sessionPath(address, organization_id));
+    return true;
+  } catch (error) {
+    log.warn("No session found where a number is connected", {
+      organization_id,
+      address,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return false;
+  }
+}
+
+/** Logs a session out. One the bridge does not have is out already. */
+async function endSession(
+  address: string,
+  organization_id: string,
+): Promise<void> {
+  try {
+    await callBridge("DELETE", sessionPath(address, organization_id));
+  } catch (error) {
+    if (!(error instanceof HTTPException && error.status === 404)) throw error;
+  }
+}
+
+// How long each try to end a refused pairing waits, in ms. A device just linked
+// drops its connection once, and cannot be logged out until it is back.
+const ENDING_TRIES = [0, 5_000, 15_000];
+
+/** Ends a session whose number is not its organization's. Not again once the
+ * organization has the number connected: it paired it meanwhile, and the
+ * session is the new one. */
+async function endStraySession(
+  client: ReturnType<typeof createUnsecureClient>,
+  address: string,
+  organization_id: string,
+  tries: number[],
+): Promise<void> {
+  let failure: unknown;
+
+  for (const wait of tries) {
+    try {
+      if (wait) {
+        await new Promise<void>((resolve) => setTimeout(resolve, wait));
+
+        const { data: connected } = await client
+          .from("organizations_addresses")
+          .select("address")
+          .eq("organization_id", organization_id)
+          .eq("service", "whatsapp-web")
+          .eq("address", address)
+          .eq("status", "connected")
+          .throwOnError();
+        if (connected.length) return;
+      }
+
+      return await endSession(address, organization_id);
+    } catch (error) {
+      failure = error;
+    }
+  }
+
+  log.error("Could not log out a session whose number is not its own", {
+    organization_id,
+    address,
+    error: failure instanceof Error ? failure.message : String(failure),
+  });
+}
+
+/** Ends the sessions these organizations have of a number that is not theirs.
+ * Each is another device of the phone's, which would go on relaying its
+ * messages. The word being taken is answered meanwhile: when it is one of
+ * these sessions that said it, the bridge ends it only once it has the answer.
+ * One that cannot be ended is when it reconnects, if another organization has
+ * the number connected by then (takeSessionWord), and is not tried again
+ * before: by then the session can be one its organization just paired, whose
+ * word is still to come. */
+async function endStraySessions(
+  client: ReturnType<typeof createUnsecureClient>,
+  address: string,
+  organizations: string[],
+  tries = [0],
+): Promise<void> {
+  const work = Promise.all(
+    organizations.map((id) => endStraySession(client, address, id, tries)),
+  );
+
+  if (!inBackground(work)) await work;
 }
 
 /** What the bridge says of a session. */
@@ -114,9 +218,11 @@ export async function takeSessionWord(
     // A paired session's socket back after a drop. It lifts what only a
     // reconnect mends — the session taken over, the client outdated — and
     // nothing else: a row a member disconnected, or one moved to another
-    // organization, stays as it is, and so does this one while another
-    // organization has the number connected.
-    const { data: elsewhere } = await client
+    // organization, stays as it is. While another organization has the number
+    // connected so does this one, and its session ends: the number is not its
+    // own. Not when the other has no session, which would leave the number
+    // without any.
+    const { data: [elsewhere] } = await client
       .from("organizations_addresses")
       .select("organization_id")
       .eq("service", "whatsapp-web")
@@ -125,7 +231,11 @@ export async function takeSessionWord(
       .neq("organization_id", organization_id)
       .throwOnError();
 
-    if (elsewhere.length === 0) {
+    if (elsewhere) {
+      if (await hasSession(address, elsewhere.organization_id)) {
+        await endStraySessions(client, address, [organization_id]);
+      }
+    } else {
       await client
         .from("organizations_addresses")
         .update({ status: "connected" })
@@ -164,18 +274,41 @@ export async function takeSessionWord(
       // bridge brings back for an account disconnected here. Nobody is
       // watching, so the refusal is recorded for the organization, and the
       // session is logged out — kept, it would relay messages for an account
-      // that is not connected.
+      // that is not connected. It is tried again: when nobody has the number
+      // connected, no reconnect ends it.
       await recordRefusedConnection(
         client,
         organization_id,
         "whatsapp-web",
         address,
       );
-      await callBridge("DELETE", `/sessions/${encodeURIComponent(address)}`)
-        .catch((e) => log.error("Could not log out a refused session", e));
+      await endStraySessions(
+        client,
+        address,
+        [organization_id],
+        ENDING_TRIES,
+      );
 
       return { refused: error.message };
     }
+
+    // The number is of the organization that has it connected, and the others'
+    // sessions end. That is this one, whose pairing moved it (move_account),
+    // unless another paired it meanwhile, or this one is being deleted: then
+    // its own session is among those that end.
+    const { data: strays } = await client
+      .from("organizations_addresses")
+      .select("organization_id")
+      .eq("service", "whatsapp-web")
+      .eq("address", address)
+      .neq("status", "connected")
+      .throwOnError();
+
+    await endStraySessions(
+      client,
+      address,
+      strays.map((row) => row.organization_id),
+    );
   } else if (Object.hasOwn(SESSION_ISSUES, event)) {
     // The account is down: the phone unlinked the device or WhatsApp evicted
     // it (the bridge can't tell the two apart, both arrive as reason 401),
