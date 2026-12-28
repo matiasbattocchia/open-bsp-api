@@ -90,7 +90,7 @@ import {
 import { MAX_STORAGE_UPLOAD_SIZE, uploadToStorage } from "../_shared/media.ts";
 import { mergeRepeats } from "../_shared/merge_patch.ts";
 import { isQuotaError } from "../_shared/connections.ts";
-import { isDatabaseUnavailable } from "../_shared/db_errors.ts";
+import { isDatabaseUnavailable, isRefusal } from "../_shared/db_errors.ts";
 import { addressBook } from "../whatsapp-webhook/addresses.ts";
 import type { Database, Json } from "../_shared/db_types.ts";
 
@@ -183,6 +183,8 @@ function connectorToken(service: string): string | null {
 //   on is lost.
 // - 500, anything else, a batch it cannot read among them: it tries again for
 //   a few minutes alone, as the same batch may never go through.
+// A line the database refuses for what it says is none of them: it is passed,
+// and the rest of its batch stands (writeLines).
 Deno.serve(async (req) => {
   try {
     return await handle(req);
@@ -208,6 +210,46 @@ Deno.serve(async (req) => {
     return new Response("Internal error", { status: 500 });
   }
 });
+
+/**
+ * Writes lines in one statement. When the database refuses it, once more in
+ * halves, down to the line it refuses, which is tried again alone, as one that
+ * came while its chat was being deleted then lands. Refused again, it is logged
+ * and passed. Any other error says nothing of the lines, and throws: the
+ * connector posts them again.
+ */
+async function writeLines<Line>(
+  what: string,
+  lines: Line[],
+  write: (lines: Line[]) => PromiseLike<{ error: unknown }>,
+): Promise<void> {
+  if (lines.length === 0) return;
+
+  const refusalOf = async () => {
+    const { error } = await write(lines);
+    if (error && !isRefusal(error)) throw error;
+    return error as { code?: string; message: string } | null;
+  };
+
+  if (!await refusalOf()) return;
+
+  if (lines.length > 1) {
+    const half = lines.length >> 1;
+    await writeLines(what, lines.slice(0, half), write);
+    return await writeLines(what, lines.slice(half), write);
+  }
+
+  const refusal = await refusalOf();
+  if (!refusal) return;
+
+  // Never the line itself, which is somebody's message.
+  const { code, message } = refusal;
+  const { external_id, address } = lines[0] as Record<string, unknown>;
+  (isQuotaError(refusal) ? log.info : log.error)(
+    `The database refused a ${what}, which is passed`,
+    { code, error: message, external_id, address },
+  );
+}
 
 async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") {
@@ -404,15 +446,14 @@ async function handle(req: Request): Promise<Response> {
     extra: extra ?? {},
   }));
 
-  if (contacts.length > 0) {
-    // Conflict target defaults to the PK (organization_id,
-    // organization_address, service, address); extra is folded in by the
-    // merge_update trigger.
-    await client
-      .from("contacts_addresses")
-      .upsert(mergeRepeats(contacts, (row) => row.address, ["extra"]))
-      .throwOnError();
-  }
+  // Conflict target defaults to the PK (organization_id,
+  // organization_address, service, address); extra is folded in by the
+  // merge_update trigger.
+  await writeLines(
+    "contact",
+    mergeRepeats(contacts, (row) => row.address, ["extra"]),
+    (rows) => client.from("contacts_addresses").upsert(rows),
+  );
 
   // Delivery receipts ride as outgoing rows with empty content, exactly like
   // the Meta webhooks: the row exists (the dispatcher inserted it), so the
@@ -495,31 +536,30 @@ async function handle(req: Request): Promise<Response> {
     if (type) containers.set(conversation_address, type);
   }
 
-  if (containers.size > 0) {
-    await client
-      .from("conversations")
-      .upsert(
-        [...containers].map(([address, type]) => ({
-          organization_id,
-          service,
-          organization_address,
-          address,
-          type,
-        })),
-        {
+  await writeLines(
+    "conversation",
+    [...containers].map(([address, type]) => ({
+      organization_id,
+      service,
+      organization_address,
+      address,
+      type,
+    })),
+    (rows) =>
+      client
+        .from("conversations")
+        .upsert(rows, {
           onConflict: "organization_id,service,organization_address,address",
           ignoreDuplicates: true,
-        },
-      )
-      .throwOnError();
-  }
+        }),
+  );
 
   // A message named twice (one that did not decrypt, then its content) lands
   // twice, as an edit lands after its message: ON CONFLICT cannot touch a row
   // twice in one statement. Merging the two here would not do: what stands of
   // a message is for its triggers to say, as a stored file does over its
   // placeholder (keep_stored_media).
-  const upsertBatch = async (label: string, rows: MessageInsert[]) => {
+  const upsertBatch = async (what: string, rows: MessageInsert[]) => {
     const turns: MessageInsert[][] = [];
     const named = new Map<string, number>();
 
@@ -531,19 +571,10 @@ async function handle(req: Request): Promise<Response> {
     }
 
     for (const turn of turns) {
-      const { error } = await client
-        .from("messages")
-        .upsert(turn, { onConflict: "organization_id,external_id" });
-
-      if (error) {
-        log.error(`Failed to upsert ${label}`, {
-          error,
-          service,
-          organization_address,
-          count: turn.length,
-        });
-        throw error;
-      }
+      await writeLines(what, turn, (rows) =>
+        client
+          .from("messages")
+          .upsert(rows, { onConflict: "organization_id,external_id" }));
     }
   };
 
@@ -553,9 +584,9 @@ async function handle(req: Request): Promise<Response> {
   // default ({pending: now()}). They go first: only a new row wakes the agent
   // and the media preprocessor, so whatever else the batch has of a message,
   // the same message with a status or a receipt of it, lands on the live one.
-  await upsertBatch("live messages", messages.filter((m) => !m.status));
-  await upsertBatch("stamped messages", messages.filter((m) => m.status));
-  await upsertBatch("statuses", statuses);
+  await upsertBatch("live message", messages.filter((m) => !m.status));
+  await upsertBatch("stamped message", messages.filter((m) => m.status));
+  await upsertBatch("status", statuses);
 
   // Per-message conversation facts, applied after the upserts so rows the
   // batch itself minted exist: the denormalized name, and the chat's own
@@ -583,6 +614,21 @@ async function handle(req: Request): Promise<Response> {
     conversationFacts.set(message.conversation_address, facts);
   }
 
+  const patchConversation = async (
+    address: string,
+    patch: Record<string, Json>,
+  ) => {
+    if (Object.keys(patch).length === 0) return;
+
+    await writeLines("conversation", [{ address }], () =>
+      client
+        .from("conversations")
+        .update(patch)
+        .eq("organization_id", organization_id)
+        .eq("service", service)
+        .eq("address", address));
+  };
+
   for (const [address, facts] of conversationFacts) {
     const patch: Record<string, Json> = {};
 
@@ -591,15 +637,7 @@ async function handle(req: Request): Promise<Response> {
       patch.extra = { muted: facts.muted, archived: facts.archived ?? false };
     }
 
-    if (Object.keys(patch).length === 0) continue;
-
-    await client
-      .from("conversations")
-      .update(patch)
-      .eq("organization_id", organization_id)
-      .eq("service", service)
-      .eq("address", address)
-      .throwOnError();
+    await patchConversation(address, patch);
   }
 
   // A room's name and the account's own mute and archive of it land on the
@@ -617,15 +655,7 @@ async function handle(req: Request): Promise<Response> {
     if (room.view?.archived !== undefined) view.archived = room.view.archived;
     if (Object.keys(view).length > 0) patch.extra = view;
 
-    if (Object.keys(patch).length === 0) continue;
-
-    await client
-      .from("conversations")
-      .update(patch)
-      .eq("organization_id", organization_id)
-      .eq("service", service)
-      .eq("address", room.address)
-      .throwOnError();
+    await patchConversation(room.address, patch);
   }
 
   // Edits and revokes are rows keyed by their message's external id, after
@@ -642,29 +672,28 @@ async function handle(req: Request): Promise<Response> {
     },
     patch: Pick<MessageInsert, "content" | "status">,
   ) => {
+    const external_id = change.original_message_id;
+
     if (!change.conversation_address) {
-      await client
-        .from("messages")
-        .update(patch)
-        .eq("organization_id", organization_id)
-        .eq("external_id", change.original_message_id)
-        .throwOnError();
+      await writeLines("change", [{ external_id }], () =>
+        client
+          .from("messages")
+          .update(patch)
+          .eq("organization_id", organization_id)
+          .eq("external_id", external_id));
       return;
     }
 
-    await client
-      .from("messages")
-      .upsert({
-        organization_id,
-        service,
-        organization_address,
-        external_id: change.original_message_id,
-        conversation_address: change.conversation_address,
-        sender_address: change.sender_address ?? null,
-        ...patch,
-        timestamp: change.timestamp,
-      }, { onConflict: "organization_id,external_id" })
-      .throwOnError();
+    await upsertBatch("change", [{
+      organization_id,
+      service,
+      organization_address,
+      external_id,
+      conversation_address: change.conversation_address,
+      sender_address: change.sender_address ?? null,
+      ...patch,
+      timestamp: change.timestamp,
+    } as MessageInsert]);
   };
 
   for (const edit of batch.edits ?? []) {

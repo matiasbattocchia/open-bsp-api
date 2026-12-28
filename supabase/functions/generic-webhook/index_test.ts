@@ -219,6 +219,26 @@ const receipt = (
   statuses: [{ external_id: "m1", conversation_address, status }],
 });
 
+test("a line the database refuses is passed, alone", async () => {
+  const nul = "\u0000"; // no text in Postgres holds one
+  const [line] = received(text("Hi")).messages!;
+
+  const { contacts, messages } = await rowsAfter([{
+    contacts: [
+      { address: ANA, extra: { name: "Ana" } },
+      { address: BRUNO, extra: { name: nul } },
+    ],
+    messages: [
+      line,
+      { ...line, external_id: "m2", content: text(nul) },
+      { ...line, external_id: "m3" },
+    ],
+  }]);
+
+  deepStrictEqual(contacts, [{ address: ANA, extra: { name: "Ana" } }]);
+  deepStrictEqual(messages.map((row) => row.external_id), ["m1", "m3"]);
+});
+
 test("two people of a group read a message", async () => {
   const { messages } = await together([sent(GROUP)], [
     receipt(GROUP, { delivered: { [ANA]: AT } }),
