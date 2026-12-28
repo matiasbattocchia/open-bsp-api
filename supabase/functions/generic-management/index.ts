@@ -39,9 +39,9 @@ import {
 const PUBLIC_SUFFIXES = ["/sessions/events"];
 
 /** What the bridge refuses of a pairing's step, which is for whoever gave it to
- * hear: one the pairing does not wait for, a wrong code or password, a resend
- * too soon, or a bridge whose pairings have no steps. */
-const STEP_REFUSALS = [409, 422, 429, 501];
+ * hear: no step at all, one the pairing does not wait for, a wrong code or
+ * password, a resend too soon, or a bridge whose pairings have no steps. */
+const STEP_REFUSALS = [400, 409, 422, 429, 501];
 
 const app = new Hono<ManagementEnv>();
 

@@ -283,6 +283,7 @@ test("a step refused says what for, apart from a failure of the bridge", () =>
       const [status, body, heard] of [
         [422, { code: "code_invalid", message: "Wrong code" }, 422],
         [422, { code: "password_invalid", message: "Wrong password" }, 422],
+        [400, { code: "invalid", message: "One of code or password" }, 400],
         [409, { code: "not_awaiting", message: "Not waiting for it" }, 409],
         [429, {
           code: "rate_limited",
