@@ -1133,6 +1133,11 @@ Web multidevice protocol** via a companion bridge service:
    its own `whatsmeow` schema) or a separate one. On hosted Supabase use the
    Supavisor pooler (port 6543).
 
+   The bridge has to be v0.4.1 or later. Upgrade it first and OpenBSP after; to
+   go back, OpenBSP first. With a bridge older than v0.4.0 messages wait for the
+   upgrade, and fail if it takes more than 12 hours; v0.4.0 refuses a file that
+   is sent again.
+
 2. Tell the edge functions where the bridge is (`supabase/functions/.env`
    locally, or `supabase secrets set` on hosted):
 

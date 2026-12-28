@@ -1,7 +1,7 @@
 // Generic dispatcher for connector-based services (self-hosted bridges such
 // as the whatsmeow one). Where the Meta dispatchers adapt OpenBSP messages to
-// the Graph API dialect, a connector adapts to OpenBSP: the message row is
-// forwarded as-is and the connector translates it to its own protocol.
+// the Graph API dialect, a connector adapts to OpenBSP: it takes the message's
+// content as it is and translates it to its own protocol.
 //
 // The dispatch queue and the receipt trigger route by naming convention
 // (`/{service}-dispatcher`), so each connector service is registered in
@@ -9,9 +9,17 @@
 // its service. Adding a connector = a config.toml block + an env case in
 // connectorConfig().
 //
-// Contract (single endpoint on the connector, bearer-authenticated):
+// Contract 2 of open-bsp-whatsmeow's API.md (bearer-authenticated), the session
+// being the account's in its organization:
 //
-//   POST {url}/dispatch  { type: "message", record: MessageRow, media_url? }
+//   POST {url}/sessions/{address}@{organization_id}/dispatch
+//
+//   { type: "message", media_url?, record: { id, organization_address,
+//     conversation_address, content } }, with `Idempotency-Key: <message id>`
+//     A message tried again is the same request under the same key, so one whose
+//     answer was lost goes out once. The record is those fields and not the row:
+//     what changes between tries (status) would make it another request, which
+//     the connector refuses.
 //     → 2xx { external_id: string, status?: "accepted" | "sent",
 //             conversation_address?: string }
 //       Defaults to `accepted` — the connector took the message, same as
@@ -22,14 +30,15 @@
 //       way (a Brazilian mobile with the 9 an older WhatsApp user goes
 //       without): recorded on the contact, where the webhook's address book
 //       files what comes from it.
-//     → 4xx permanent failure (message marked failed, no retry), but
-//     → 429 or 503: wait (Retry-After, in seconds, when given), holding the
-//       account's other sends back; other 5xx: transient (kept pending,
-//       tried again)
+//     → 5xx, 429, Retry-After (seconds) on any refusal, or a 404 with no code or
+//       `not_found`, which is no such route: later (kept pending, tried again).
+//       All but a 5xx other than 503 hold the account's other sends back too.
+//     → any other 4xx: permanent (message marked failed, no retry)
 //
-//   POST {url}/dispatch  { type: "status", record: MessageRow }
-//     read receipt / typing indicator for an incoming message; response body
-//     is ignored.
+//   { type: "status", record: { id, external_id, organization_address,
+//     conversation_address, status } }
+//     read receipt / typing indicator for an incoming message, with no key: one
+//     message has several. The response body is ignored.
 //
 // `media_url` is a short-lived signed download URL for `content.file.uri`
 // (`internal://media/...`) so the connector never needs storage credentials.
@@ -61,33 +70,40 @@ function connectorConfig(
   return null;
 }
 
+/** What the connector refused: its code for it, and in how many seconds it said
+ * to come back (Retry-After), when it gave them. */
 class ConnectorError extends Error {
-  transient: boolean;
-  status: number;
-  /** Seconds the connector asked to wait (Retry-After). */
-  retryAfter?: number;
-
   constructor(
     message: string,
-    options: { transient: boolean; status: number; retryAfter?: number },
+    readonly status: number,
+    readonly code?: string,
+    readonly retryAfter?: number,
   ) {
     super(message);
     this.name = "ConnectorError";
-    this.transient = options.transient;
-    this.status = options.status;
-    this.retryAfter = options.retryAfter;
+  }
+
+  /** Whether it is the account that has to wait, and not this message alone: the
+   * connector says when to come back, has too many sends or no connection, or has
+   * no such route, being older than this dispatcher. Its own 404s name what is
+   * unknown, a session or a person, and are for good. */
+  get wait(): boolean {
+    return this.retryAfter !== undefined ||
+      this.status === 429 || this.status === 503 ||
+      (this.status === 404 && (this.code ?? "not_found") === "not_found");
+  }
+
+  /** Whether the same request is worth another try. */
+  get transient(): boolean {
+    return this.status >= 500 || this.wait;
   }
 }
 
-/** A connector's 429 or 503 holds the account's batch back. */
+/** An account that has to wait holds the rest of its batch back. */
 function judge(error: unknown): Verdict | undefined {
-  if (
-    error instanceof ConnectorError &&
-    (error.status === 429 || error.status === 503)
-  ) {
-    return { stop: true, retry_after: error.retryAfter };
-  }
-  return undefined;
+  return error instanceof ConnectorError && error.wait
+    ? { stop: true, retry_after: error.retryAfter }
+    : undefined;
 }
 
 async function dispatch(client: Client, message: MessageRow): Promise<void> {
@@ -105,15 +121,41 @@ async function dispatch(client: Client, message: MessageRow): Promise<void> {
 
   if (await refuseDisconnected(client, message)) return;
 
-  const postToConnector = async (body: Json): Promise<Response> => {
-    return await fetch(`${connector.url}/dispatch`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${connector.token}`,
-        "Content-Type": "application/json",
+  const session = `${encodeURIComponent(message.organization_address)}@${
+    encodeURIComponent(message.organization_id)
+  }`;
+
+  const postToConnector = async (
+    body: Json,
+    key?: string,
+  ): Promise<Response> => {
+    const response = await fetch(
+      `${connector.url}/sessions/${session}/dispatch`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${connector.token}`,
+          "Bridge-Contract": "2",
+          "Content-Type": "application/json",
+          ...(key && { "Idempotency-Key": key }),
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
-    });
+    );
+
+    if (response.ok) return response;
+
+    const refusal: { code?: string; message?: string } | null = await response
+      .json().catch(() => null);
+    const retryAfter = Number(response.headers.get("retry-after"));
+    throw new ConnectorError(
+      `Connector responded ${response.status}: ${
+        refusal?.message ?? response.statusText
+      }`,
+      response.status,
+      refusal?.code,
+      Number.isInteger(retryAfter) && retryAfter > 0 ? retryAfter : undefined,
+    );
   };
 
   // Authorship decides the job: a row the account itself wrote (sender null)
@@ -133,23 +175,14 @@ async function dispatch(client: Client, message: MessageRow): Promise<void> {
 
       const response = await postToConnector({
         type: "message",
-        record: message as unknown as Json,
+        record: {
+          id: message.id,
+          organization_address: message.organization_address,
+          conversation_address: message.conversation_address,
+          content: message.content as unknown as Json,
+        },
         ...(media_url && { media_url }),
-      });
-
-      if (!response.ok) {
-        const body = await response.text().catch(() => "");
-        const retryAfter = Number(response.headers.get("retry-after"));
-        throw new ConnectorError(
-          `Connector responded ${response.status}: ${body}`,
-          {
-            transient: response.status >= 500 || response.status === 429,
-            status: response.status,
-            ...(Number.isInteger(retryAfter) && retryAfter > 0 &&
-              { retryAfter }),
-          },
-        );
-      }
+      }, message.id);
 
       const result = (await response.json()) as {
         external_id?: string;
@@ -248,20 +281,16 @@ async function dispatch(client: Client, message: MessageRow): Promise<void> {
       );
     }
 
-    const response = await postToConnector({
+    await postToConnector({
       type: "status",
-      record: message as unknown as Json,
+      record: {
+        id: message.id,
+        external_id: message.external_id,
+        organization_address: message.organization_address,
+        conversation_address: message.conversation_address,
+        status: message.status as unknown as Json,
+      },
     });
-
-    if (!response.ok) {
-      throw new ConnectorError(
-        `Connector responded ${response.status} to status forward`,
-        {
-          transient: response.status >= 500 || response.status === 429,
-          status: response.status,
-        },
-      );
-    }
   }
 }
 
