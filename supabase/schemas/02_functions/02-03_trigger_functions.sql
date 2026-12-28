@@ -671,6 +671,8 @@ $$;
 --
 --   an edit landing on its message changes the text and who it names, nothing
 --     else, and an older edit than the row's changes nothing;
+--   an edit landing on a row still without content (a receipt or a delete that
+--     came before its message) is kept whole, as one that comes first is;
 --   anything else landing on an edited message, as the message itself arriving
 --     after its edit, leaves the edited text and mentions alone;
 --   an edit or a delete keeps the message's timestamp, when it was sent.
@@ -697,7 +699,7 @@ begin
     then
       new.content := old.content;
       new.status := new.status - 'edited';
-    else
+    elsif old.content <> '{}'::jsonb then
       -- An absent `mentions` is null, which the merge takes as removal: the
       -- edit's mentions replace the message's.
       new.content := jsonb_build_object(
