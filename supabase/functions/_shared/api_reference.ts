@@ -68,6 +68,8 @@ Add header \`Accept: application/vnd.pgrst.object+json\` to get a single object 
 
 All tables are scoped by \`organization_id\` via Row Level Security (RLS).
 
+**Which organization:** a call that names none is made in the one you work in: \`organization_id\` is added for you, as a filter (\`organization_id=eq.<uuid>\`) or in the body of a new row or of an Edge Function. For another of the user's, give its \`organization_id\` yourself. Only \`organizations\` lists them all.
+
 **Services** (the \`service\` enum): whatsapp (Cloud API), whatsapp-web, instagram, tiktok, slack, local (the team's internal chat); discord and teams are reserved.
 Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`) on whatsapp-web; a phone number on whatsapp (whose account address is Meta's phone number ID); an Instagram-scoped user id; TikTok's ids; Slack team, user and channel ids.
 

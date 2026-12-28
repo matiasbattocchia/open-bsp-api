@@ -75,3 +75,6 @@
   `list_accounts` → `status`; `list_conversations`, `fetch_conversation` →
   `inbox`; `search_contacts`, `list_templates`, `fetch_template` → `query`;
   `send_message` → `reply`, or `change` for a template.
+- The MCP servers' `query` and `change`, and `openbsp api`, work in the current
+  organization unless the call gives another's `organization_id`: someone in
+  several no longer reads them all at once.

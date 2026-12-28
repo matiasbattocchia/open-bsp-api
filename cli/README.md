@@ -86,7 +86,9 @@ further back (7 by default). An account is read once a day, a post 2 and 7 days
 after it went out (an Instagram story at 23 hours).
 
 `api` prints the response as JSON and exits 1 on an error status, with the error
-on stderr. `-d` takes JSON, `@file` or `-` (stdin):
+on stderr. It works in your current organization (`openbsp orgs use`) unless the
+path or the body gives another's `organization_id`. `-d` takes JSON, `@file` or
+`-` (stdin):
 
 ```bash
 openbsp api "/rest/v1/conversations?select=id,name,service&limit=5"

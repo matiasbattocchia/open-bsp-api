@@ -111,7 +111,8 @@ answers in one only when you ask it to. There is nothing to set up.
 
 The `query` tool makes any authenticated API call. Claude reads the
 `openbsp://api-reference` resource first: table schemas, PostgREST syntax, and
-example queries.
+example queries. A call works in your current organization unless it gives
+another's `organization_id`.
 
 ```
 # Connected accounts, every service

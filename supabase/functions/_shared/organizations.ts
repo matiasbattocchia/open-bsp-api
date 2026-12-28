@@ -1,11 +1,87 @@
 /**
- * A person's organizations: invitations, creating one, joining one. Shared by
- * the Claude Code plugin and the remote MCP server; neither Node nor Deno.
+ * A person's organizations: invitations, creating one, joining one, and the
+ * one an API call is about. Shared by the Claude Code plugin and the remote MCP
+ * server; neither Node nor Deno.
  */
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Database } from "./db_types.ts";
 
 export type Role = "owner" | "admin" | "member";
+
+type Tables = Database["public"]["Tables"];
+
+/** The tables whose rows don't say their organization. */
+const NO_ORGANIZATION: Record<
+  {
+    [T in keyof Tables]: "organization_id" extends keyof Tables[T]["Row"]
+      ? never
+      : T;
+  }[keyof Tables],
+  true
+> = { organizations: true, messages_media: true };
+
+export type ApiCall = {
+  method: string;
+  path: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+};
+
+/**
+ * The call, in the organization worked in when it names none: a table is
+ * filtered to it, and a new row or an Edge Function's body says it. Naming
+ * another of the person's works there. A search with no organization has the
+ * database read everyone's rows to find the few the caller may see.
+ */
+export async function inOrganization(
+  call: ApiCall,
+  workingIn: () => Promise<string>,
+): Promise<ApiCall> {
+  const { method, path, body, headers = {} } = call;
+  const [, api, name] = path.match(/^\/(rest|functions)\/v1\/([^/?]+)/) ?? [];
+  const params = [...new URLSearchParams(path.split("?")[1])];
+
+  // The query string names it: a filter, or one inside or=(…) or and=(…).
+  if (
+    !name ||
+    params.some(([key, value]) =>
+      key === "organization_id" ||
+      (/^(not\.)?(or|and)$/.test(key) && value.includes("organization_id"))
+    )
+  ) {
+    return call;
+  }
+
+  if (api === "rest") {
+    // No function called by /rpc/ takes one, another schema's tables may not
+    // have it, and a PUT is filtered by its key alone.
+    if (
+      name === "rpc" || name in NO_ORGANIZATION || method === "PUT" ||
+      Object.keys(headers).some((h) => /^(accept|content)-profile$/i.test(h))
+    ) {
+      return call;
+    }
+    if (method !== "POST") {
+      return { ...call, path: withParam(path, `eq.${await workingIn()}`) };
+    }
+  } else if (body === undefined) {
+    return { ...call, path: withParam(path, await workingIn()) };
+  }
+
+  const rows: { organization_id?: string }[] = Array.isArray(body)
+    ? body
+    : [body ?? {}];
+  if (rows.every((row) => row.organization_id)) return call;
+
+  const organization_id = await workingIn();
+  const filled = rows.map((row) => ({ organization_id, ...row }));
+  return { ...call, body: Array.isArray(body) ? filled : filled[0] };
+}
+
+function withParam(path: string, value: string): string {
+  return `${path}${path.includes("?") ? "&" : "?"}organization_id=${value}`;
+}
 
 export type Invitation = {
   id: string;
