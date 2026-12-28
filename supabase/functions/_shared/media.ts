@@ -387,7 +387,23 @@ export function getExternalFileMetadata(uri: string) {
   };
 }
 
-export async function getFileMetadata(client: SupabaseClient, uri: string) {
+/**
+ * What is known of a file by its uri. An agent can name a stored one that
+ * isn't there, which is `missing`: the caller tells it so, as there is nothing
+ * to send.
+ */
+export type FileMetadata = {
+  mime_type: string;
+  uri: string;
+  name?: string;
+  size?: number;
+  missing?: true;
+};
+
+export async function getFileMetadata(
+  client: SupabaseClient,
+  uri: string,
+): Promise<FileMetadata> {
   if (uri.startsWith("http://") || uri.startsWith("https://")) {
     return getExternalFileMetadata(uri);
   }
@@ -400,8 +416,12 @@ export async function getFileMetadata(client: SupabaseClient, uri: string) {
     .select("name, metadata, user_metadata")
     .eq("name", key)
     .eq("bucket_id", "media")
-    .single()
+    .maybeSingle()
     .throwOnError();
+
+  if (!data) {
+    return { mime_type: "application/octet-stream", uri, missing: true };
+  }
 
   return {
     mime_type: data.metadata.mimetype as string,

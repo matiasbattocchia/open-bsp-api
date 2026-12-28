@@ -1,6 +1,7 @@
 // When the AI agent answers, and when it leaves the chat to the organization: it
 // answers while the peer has the last word, by when things were said, and not
-// once anything went out from the organization after it (settledBy).
+// once anything went out from the organization after it (settledBy). And what
+// becomes of an answer that names a file that isn't there (refusal).
 //
 // It runs the function on a real database, as generic-webhook's tests do, with
 // a model made up here, and is skipped without one:
@@ -112,25 +113,46 @@ async function agentClient(record: MessageRow) {
   deepStrictEqual(response.status, 200);
 }
 
+/** What the model calls `respond` with: texts, and the organization's files. */
+type Reply = (string | { file: string })[];
+
+/** What a row of the agent's holds: an internal one went to nobody. */
+type Said = { text?: string; file?: { uri: string }; internal?: boolean };
+
+type Options = {
+  service?: Chat["service"];
+  together?: boolean;
+  meanwhile?: Line[];
+  tools?: number;
+  replies?: Reply[];
+  unreadable?: { code: string; message: string };
+  protocol?: "chat_completions" | "responses";
+};
+
 /**
- * How often the model was asked, and how many answers went out, when the lines
+ * What the model was asked each time, and the agent's rows, when the lines
  * came in turn, or `together` in one batch, and the peer's last to come woke
  * the agent. `meanwhile` comes while the model writes for the first time, and
- * it asks for so many `tools` then, before it answers.
+ * it asks for so many `tools` then, before it answers. With `replies`, it
+ * calls `respond` with one each time; the organization's only file is
+ * menu.jpg, and `unreadable` is what looking for one fails with.
  */
-async function after(
+async function run(
   lines: Line[],
-  { service = "whatsapp-web", together = false, meanwhile = [], tools = 0 }: {
-    service?: Chat["service"];
-    together?: boolean;
-    meanwhile?: Line[];
-    tools?: number;
-  } = {},
+  {
+    service = "whatsapp-web",
+    together = false,
+    meanwhile = [],
+    tools = 0,
+    replies,
+    unreadable,
+    protocol = "chat_completions",
+  }: Options = {},
 ) {
   const client = createUnsecureClient();
   // on the second, as WhatsApp's times are
   const first = Math.floor(Date.now() / 1000 - 60) * 1000;
-  let asked = 0;
+  const asked: string[] = [];
 
   const { data: { id: organization_id } } = await client
     .from("organizations")
@@ -176,11 +198,41 @@ async function after(
     return data;
   };
 
+  const { fetch } = globalThis;
+  const folder = `organizations/${organization_id}/files`;
+  const menu = `${folder}/menu.jpg`;
+
+  const respond = (reply: Reply) => ({
+    name: "respond",
+    arguments: JSON.stringify({
+      messages: reply.map((said) =>
+        typeof said === "string"
+          ? { type: "text", text: said }
+          : { type: "file", uri: `internal://media/${folder}/${said.file}` }
+      ),
+    }),
+  });
+
   const answer = async (chat: Chat): Promise<Json> => {
-    if (++asked === 1) {
+    if (asked.length === 1) {
       for (const line of meanwhile) await write(chat, line);
     }
-    if (asked > 1 || !tools) {
+    if (replies) {
+      const call = respond(replies[asked.length - 1]);
+      return {
+        finish_reason: "tool_calls",
+        message: {
+          role: "assistant",
+          content: null,
+          tool_calls: [{ id: "call", type: "function", function: call }],
+        },
+        // the same, as the Responses API has it
+        ...call,
+        type: "function_call",
+        call_id: "call",
+      };
+    }
+    if (asked.length > 1 || !tools) {
       return {
         finish_reason: "stop",
         message: { role: "assistant", content: ANSWER },
@@ -204,13 +256,18 @@ async function after(
   const model = Deno.serve(
     { hostname: "127.0.0.1", port: 0, onListen() {} },
     async (request) => {
-      await request.body?.cancel();
+      asked.push(await request.text());
+      const given = await answer(chat) as object;
       return Response.json({
         id: "an-answer",
-        object: "chat.completion",
-        created: 0,
         model: "made-up",
-        choices: [{ index: 0, ...await answer(chat) as object }],
+        ...(protocol === "responses"
+          ? { object: "response", created_at: 0, output: [given] }
+          : {
+            object: "chat.completion",
+            created: 0,
+            choices: [{ index: 0, ...given }],
+          }),
       });
     },
   );
@@ -227,8 +284,9 @@ async function after(
             mode: "active",
             api_url: `http://127.0.0.1:${model.addr.port}`,
             model: "made-up",
+            protocol,
             response_delay_seconds: 0,
-            multi_message_response: false,
+            multi_message_response: Boolean(replies),
             tools: [{
               provider: "local",
               type: "function",
@@ -273,6 +331,18 @@ async function after(
       rows.push(...await write(chat, ...batch));
     }
 
+    if (replies) {
+      const { error } = await client.storage.from("media")
+        .upload(menu, new Blob(["menu"], { type: "image/jpeg" }));
+      if (error) throw error;
+    }
+    if (unreadable) {
+      globalThis.fetch = (input, init) =>
+        String(input).includes("/rest/v1/objects?")
+          ? Promise.resolve(Response.json(unreadable, { status: 500 }))
+          : fetch(input, init);
+    }
+
     await agentClient(
       rows.findLast((row) =>
         local ? row.agent_id === member.id : row.sender_address === ANA
@@ -284,16 +354,14 @@ async function after(
       .select("content")
       .eq("organization_id", organization_id)
       .eq("agent_id", agent.id)
+      .order("timestamp")
       .throwOnError();
 
-    return {
-      asked,
-      answers: said.filter(({ content }) =>
-        (content as { text?: string }).text === ANSWER
-      ).length,
-    };
+    return { asked, said: said.map(({ content }) => content as Said) };
   } finally {
+    globalThis.fetch = fetch;
     await model.shutdown();
+    if (replies) await client.storage.from("media").remove([menu]);
     // An organization with a connected account is not deleted.
     await client
       .from("organizations_addresses")
@@ -307,6 +375,50 @@ async function after(
       .throwOnError();
     await client.auth.admin.deleteUser(user!.id);
   }
+}
+
+/** How often the model was asked, and how many answers went out. */
+async function after(lines: Line[], options?: Options) {
+  const { asked, said } = await run(lines, options);
+
+  return {
+    asked: asked.length,
+    answers: said.filter(({ text }) => text === ANSWER).length,
+  };
+}
+
+/**
+ * What went out of these replies, and what the agent was left with instead, in
+ * each protocol. A file goes by its name.
+ */
+async function replying(
+  replies: Reply[],
+  { unreadable }: Pick<Options, "unreadable"> = {},
+) {
+  const results = [];
+
+  for (const protocol of ["chat_completions", "responses"] as const) {
+    const { asked, said } = await run(
+      [["contact", 0]],
+      { replies, unreadable, protocol },
+    );
+    const named = (text?: string) =>
+      text?.replace(/internal:\S+\/files\//g, "");
+
+    results.push({
+      sent: said.filter(({ internal }) => !internal)
+        .map(({ text, file }) => named(file?.uri) ?? text),
+      kept: said.filter(({ internal }) => internal)
+        .map(({ text }) => named(text)),
+      // whether the model was told, the last time it was asked
+      asked: asked.length,
+      told: asked.at(-1)!.includes("There is no file internal://media/"),
+    });
+  }
+
+  deepStrictEqual(results[0], results[1]);
+
+  return results[0];
 }
 
 function test(name: string, fn: () => Promise<void>) {
@@ -420,6 +532,33 @@ test("it drops its answer to what was settled while it wrote", async () => {
       by,
     );
   }
+});
+
+test("it writes again, once, an answer with a file that isn't there", async () => {
+  const gone = ["Our menu:", { file: "gone.jpg" }];
+  const why =
+    "There is no file gone.jpg: name one that exists, or answer without it.\n" +
+    "What it said:\nOur menu:\n(document)";
+
+  deepStrictEqual(
+    await replying([gone, ["Our menu:", { file: "menu.jpg" }]]),
+    { sent: ["Our menu:", "menu.jpg"], kept: [why], asked: 2, told: true },
+  );
+  deepStrictEqual(
+    await replying([gone, gone]),
+    { sent: [], kept: [why, why], asked: 2, told: true },
+  );
+});
+
+test("a file that can't be looked for is not one that isn't there", async () => {
+  const message = "canceling statement due to statement timeout";
+
+  deepStrictEqual(
+    await replying([["Our menu:", { file: "menu.jpg" }]], {
+      unreadable: { code: "57014", message },
+    }),
+    { sent: [], kept: [message], asked: 1, told: false },
+  );
 });
 
 test("in a member's chat with it, the member is the peer", async () => {

@@ -36,7 +36,7 @@ import type {
   ContactInfo,
   ResponseContext,
 } from "./protocols/base.ts";
-import { getFileMetadata } from "../_shared/media.ts";
+import { type FileMetadata, getFileMetadata } from "../_shared/media.ts";
 import { splitText } from "../_shared/split_text.ts";
 import { chatOfComment, readChat } from "../_shared/chat.ts";
 import { readReach, type Send, unsendable } from "../_shared/inbox.ts";
@@ -629,22 +629,31 @@ Deno.serve(async (req) => {
   //
   // What can't reach the contact now is not queued: the service would refuse
   // it at dispatch, where the agent never hears it, and the part that went
-  // may spend what the rest needed (a comment lets one text through). Why,
-  // and whether an answer of another shape could go; nothing when it can.
+  // may spend what the rest needed (a comment lets one text through). Nor is
+  // an answer with a file that isn't there. Why, and whether an answer of
+  // another shape could go; nothing when it can.
   // `complete`: no more of the answer follows.
 
   const refusal = async (rows: MessageInsert[], complete: boolean) => {
     const sends = rows
       .filter((m) => !isInternal(m))
-      .map((m) => m.content as Send);
+      .map((m) => m.content as Send & { file?: FileMetadata });
 
     if (!sends.length) return;
 
+    const missing = sends.flatMap(({ file }) => file?.missing ? [file] : []);
+    const there = sends.filter(({ file }) => !file?.missing);
+
     const reach = await readReach(client, conv);
-    const why = unsendable(conv.service, reach, sends, {
-      complete,
-      textLimit: reach?.privately ? await textLimit("text") : undefined,
-    });
+    const why = [
+      ...missing.map(({ uri }) =>
+        `There is no file ${uri}: name one that exists, or answer without it.`
+      ),
+      unsendable(conv.service, reach, there, {
+        complete,
+        textLimit: reach?.privately ? await textLimit("text") : undefined,
+      }),
+    ].filter(Boolean).join("\n");
 
     return why &&
       { why, reshape: !reach || reach.open || Boolean(reach.privately) };
@@ -1155,13 +1164,13 @@ Deno.serve(async (req) => {
               parts = [part];
 
               if (result.file_uri) {
-                part.artifacts = [
-                  {
-                    type: "file",
-                    kind: "document",
-                    file: await getFileMetadata(client, result.file_uri),
-                  },
-                ];
+                const file = await getFileMetadata(client, result.file_uri);
+
+                if (file.missing) {
+                  throw new Error(`There is no file ${file.uri}`);
+                }
+
+                part.artifacts = [{ type: "file", kind: "document", file }];
               }
 
               break;
