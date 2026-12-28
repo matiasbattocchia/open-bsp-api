@@ -40,6 +40,14 @@
 //     typing?:    [...],                // read nothing of
 //   }
 //
+// All that waited through an outage comes in one batch, so several of its lines
+// can be about one message or one person. Lines of one kind leave the row they
+// would have left one at a time. Between kinds the order is this function's,
+// not the batch's: contacts, receipts, live messages, those with a status,
+// then edits and revokes. So a live message in one batch with a receipt of its
+// own is no longer new when it lands: it has no `pending`, and wakes neither
+// the agent nor the media preprocessor, as it would have had it come first.
+//
 // Of a room line OpenBSP keeps the conversation's name, and the account's mute
 // and archive of the chat when the line moves them (`view`); everything else a
 // line says — who joined, a call, a pin — is read nothing of. The bridge's
@@ -63,6 +71,10 @@
 // Unicode emoji or "" on removal, data {action, name, unicode} — see
 // _shared/types/message_types.ts). Legacy TextPart kind 'reaction' payloads
 // from older bridge builds are still stored as-is; readers accept both.
+//
+// A bot's choices come through the same way: a text's as a DataPart kind
+// 'interactive', a file's or a place's beside it, on its content's
+// `interactive` (open-bsp-whatsmeow v0.5.0; before, they came without the file).
 import * as log from "../_shared/logger.ts";
 import { timingSafeEqual } from "../_shared/crypto.ts";
 import {
@@ -75,6 +87,7 @@ import {
   type OutgoingStatus,
 } from "../_shared/supabase.ts";
 import { MAX_STORAGE_UPLOAD_SIZE, uploadToStorage } from "../_shared/media.ts";
+import { mergeRepeats } from "../_shared/merge_patch.ts";
 import { isQuotaError } from "../_shared/connections.ts";
 import { addressBook } from "../whatsapp-webhook/addresses.ts";
 import type { Database, Json } from "../_shared/db_types.ts";
@@ -362,38 +375,33 @@ async function handle(req: Request): Promise<Response> {
     batch,
   );
 
-  // Sender names ride the messages themselves; fold them into the same
-  // upsert as the contacts feed, feed entries last so an explicit contact
-  // wins over a per-message name within the batch.
-  const contactRows = new Map<string, ContactAddressInsert>();
+  // Sender names ride the messages themselves; they go in the same upsert as
+  // the contacts feed, feed entries last so an explicit contact wins over a
+  // per-message name within the batch.
+  const contacts: ContactAddressInsert[] = [
+    ...(batch.messages ?? []).flatMap(({ sender_address, sender_name }) =>
+      sender_address && sender_name
+        ? [{ address: sender_address, extra: { name: sender_name } }]
+        : []
+    ),
+    ...(batch.contacts ?? []),
+  ].map(({ address, extra }) => ({
+    organization_id,
+    organization_address,
+    service,
+    address,
+    // A line with none says nothing of it, and {} merges as nothing; left out,
+    // it would be written as null over what the row holds.
+    extra: extra ?? {},
+  }));
 
-  for (const message of batch.messages ?? []) {
-    if (!message.sender_address || !message.sender_name) continue;
-
-    contactRows.set(message.sender_address, {
-      organization_id,
-      organization_address,
-      service,
-      address: message.sender_address,
-      extra: { name: message.sender_name },
-    });
-  }
-
-  for (const contact of batch.contacts ?? []) {
-    contactRows.set(contact.address, {
-      organization_id,
-      organization_address,
-      service,
-      address: contact.address,
-      extra: contact.extra,
-    });
-  }
-
-  if (contactRows.size > 0) {
+  if (contacts.length > 0) {
     // Conflict target defaults to the PK (organization_id,
     // organization_address, service, address); extra is folded in by the
     // merge_update trigger.
-    await client.from("contacts_addresses").upsert([...contactRows.values()])
+    await client
+      .from("contacts_addresses")
+      .upsert(mergeRepeats(contacts, (row) => row.address, ["extra"]))
       .throwOnError();
   }
 
@@ -401,42 +409,22 @@ async function handle(req: Request): Promise<Response> {
   // the Meta webhooks: the row exists (the dispatcher inserted it), so the
   // upsert only merges status. See whatsapp-webhook for the rationale on
   // upserting statuses and messages in two separate statements.
-  // One batch can carry several receipts for the same message — a bridge that
-  // saw `sent` and `read` in the same poll sends both. Postgres refuses to let
-  // one ON CONFLICT statement touch a row twice (SQLSTATE 21000), so they
-  // cannot both be rows here.
-  //
-  // Collapsing to the last one would throw away the other receipt, which is
-  // the opposite of what the status column is for. Instead fold them into a
-  // single patch — {sent} + {read} becomes {sent, read} — which is precisely
-  // what the merge trigger would have produced had they arrived in two
-  // statements. Later keys win on collision, matching last-write-wins per key.
-  const statusPatches = new Map<string, OutgoingStatus>();
-
-  for (const status of batch.statuses ?? []) {
-    const merged = {
-      ...statusPatches.get(status.external_id),
-      ...(status.status as OutgoingStatus),
-    };
-
-    statusPatches.set(status.external_id, merged);
-  }
-
-  const statusAddresses = new Map(
-    (batch.statuses ?? []).map((s) => [s.external_id, s.conversation_address]),
+  // One batch can carry several receipts for the same message: each reader of
+  // a group's, or all that came while the bridge was away.
+  const statuses = mergeRepeats(
+    (batch.statuses ?? []).map((status): MessageInsert => ({
+      organization_id,
+      service,
+      organization_address,
+      external_id: status.external_id,
+      conversation_address: status.conversation_address,
+      content: {} as OutgoingMessage, // this will get merged (it won't overwrite)
+      // as a contact's extra: one without says nothing
+      status: (status.status ?? {}) as OutgoingStatus,
+    })),
+    (row) => row.external_id,
+    ["status"],
   );
-
-  const statuses: MessageInsert[] = [...statusPatches].map((
-    [external_id, status],
-  ) => ({
-    organization_id,
-    service,
-    organization_address,
-    external_id,
-    conversation_address: statusAddresses.get(external_id),
-    content: {} as OutgoingMessage, // this will get merged (it won't overwrite)
-    status,
-  }));
 
   const messages: MessageInsert[] = (batch.messages ?? []).map(
     (message) => {
@@ -517,29 +505,47 @@ async function handle(req: Request): Promise<Response> {
       .throwOnError();
   }
 
+  // A message named twice (one that did not decrypt, then its content) lands
+  // twice, as an edit lands after its message: ON CONFLICT cannot touch a row
+  // twice in one statement. Merging the two here would not do: what stands of
+  // a message is for its triggers to say, as a stored file does over its
+  // placeholder (keep_stored_media).
   const upsertBatch = async (label: string, rows: MessageInsert[]) => {
-    if (rows.length === 0) return;
+    const turns: MessageInsert[][] = [];
+    const named = new Map<string, number>();
 
-    const { error } = await client
-      .from("messages")
-      .upsert(rows, { onConflict: "organization_id,external_id" });
+    for (const row of rows) {
+      const turn = named.get(row.external_id!) ?? 0;
 
-    if (error) {
-      log.error(`Failed to upsert ${label}`, {
-        error,
-        service,
-        organization_address,
-        count: rows.length,
-      });
-      throw error;
+      named.set(row.external_id!, turn + 1);
+      (turns[turn] ??= []).push(row);
+    }
+
+    for (const turn of turns) {
+      const { error } = await client
+        .from("messages")
+        .upsert(turn, { onConflict: "organization_id,external_id" });
+
+      if (error) {
+        log.error(`Failed to upsert ${label}`, {
+          error,
+          service,
+          organization_address,
+          count: turn.length,
+        });
+        throw error;
+      }
     }
   };
 
   await upsertBatch("statuses", statuses);
-  // Live (status-less) rows go in their own statement: PostgREST normalizes
-  // a batch to the union of its columns, so mixing them with stamped rows
-  // would send status: null — violating NOT NULL instead of applying the
-  // column default ({pending: now()}).
+
+  // Live (status-less) rows go in their own statement: PostgREST normalizes a
+  // batch to the union of its columns, so mixing them with stamped rows would
+  // send status: null — violating NOT NULL instead of applying the column
+  // default ({pending: now()}). All of them before any stamped one: only a new
+  // row wakes the agent and the media preprocessor, so a message that comes
+  // both ways has to be new as the live one.
   await upsertBatch("live messages", messages.filter((m) => !m.status));
   await upsertBatch("stamped messages", messages.filter((m) => m.status));
 

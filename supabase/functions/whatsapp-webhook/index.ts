@@ -26,6 +26,7 @@ import {
   withoutMedia,
 } from "../_shared/media.ts";
 import { whatsappToMarkdown } from "../_shared/markdown.ts";
+import { mergeRepeats } from "../_shared/merge_patch.ts";
 import { handleAccountUpdate } from "./account_update.ts";
 import { rescheduleHeldBack } from "./reschedule.ts";
 import { addressBook, identitiesOf } from "./addresses.ts";
@@ -115,58 +116,6 @@ const byMessageKey = byKey<MessageInsert>((m) =>
     m.conversation_address ?? ""
   }|${m.external_id ?? ""}`
 );
-
-/**
- * Two merge patches as one, the later over the earlier: an object merges key
- * by key, anything else (a null that removes, an array) replaces. Writing the
- * result once does what writing the two in turn would.
- */
-function composePatches(earlier: unknown, later: unknown): unknown {
-  const isObject = (v: unknown): v is Record<string, unknown> =>
-    typeof v === "object" && v !== null && !Array.isArray(v);
-
-  if (!isObject(earlier) || !isObject(later)) {
-    return later === undefined ? earlier : later;
-  }
-
-  const out: Record<string, unknown> = { ...earlier };
-  for (const [key, value] of Object.entries(later)) {
-    out[key] = key in out ? composePatches(out[key], value) : value;
-  }
-  return out;
-}
-
-/**
- * The rows for one message, as one. A webhook can name a message twice (a
- * history import repeats some), and ON CONFLICT cannot touch a row twice in
- * one statement. They merge as the database merges a row written again:
- * content and status merge-patched, any other field the later row's.
- */
-function mergeRepeats(rows: MessageInsert[]): MessageInsert[] {
-  const at = new Map<string, number>();
-  const out: MessageInsert[] = [];
-
-  for (const row of rows) {
-    const key = row.external_id && `${row.organization_id}|${row.external_id}`;
-    const i = key ? at.get(key) : undefined;
-
-    if (i === undefined) {
-      if (key) at.set(key, out.length);
-      out.push(row);
-      continue;
-    }
-
-    const earlier = out[i];
-    out[i] = {
-      ...earlier,
-      ...row,
-      content: composePatches(earlier.content, row.content),
-      status: composePatches(earlier.status, row.status),
-    } as MessageInsert;
-  }
-
-  return out;
-}
 
 Deno.serve(async (request) => {
   switch (request.method) {
@@ -1554,9 +1503,14 @@ async function processMessage(request: Request): Promise<Response> {
 
     const { error } = await client
       .from("messages")
-      .upsert(mergeRepeats(rows).toSorted(byMessageKey), {
-        onConflict: "organization_id,external_id",
-      });
+      .upsert(
+        mergeRepeats(
+          rows,
+          (m) => m.external_id && `${m.organization_id}|${m.external_id}`,
+          ["content", "status"],
+        ).toSorted(byMessageKey),
+        { onConflict: "organization_id,external_id" },
+      );
 
     if (error) {
       log.error(`Failed to upsert ${label}`, {
