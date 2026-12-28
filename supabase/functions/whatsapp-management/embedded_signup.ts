@@ -675,6 +675,8 @@ export async function performEmbeddedSignup(
   return data;
 }
 
+/** Whether Meta released the number. Its refusal, as of a number that another
+ * integration uses too, is logged; Meta failing is thrown, to be tried again. */
 async function deregisterPhoneNumber(
   business_access_token: string,
   phone_number_id: string,
@@ -692,11 +694,20 @@ async function deregisterPhoneNumber(
     },
   );
 
-  if (!response.ok) {
+  if (response.status >= 500) {
     throw new HTTPException(response.status as ContentfulStatusCode, {
       message: "Could not deregister phone number",
       cause: await response.json().catch(() => ({})),
     });
+  }
+
+  if (!response.ok) {
+    log.warn("Meta refused to deregister the phone number", {
+      phone_number_id,
+      status: response.status,
+      error: await response.json().catch(() => ({})),
+    });
+    return false;
   }
 
   return (await response.json()).success;
@@ -751,15 +762,17 @@ export async function deleteSignup(
 
   const token = organization_address.decrypted_vault?.access_token || "";
 
-  if (extra.flow_type === "new_phone_number") {
+  const released = extra.flow_type === "new_phone_number" &&
     await deregisterPhoneNumber(token, phone_number_id);
-  } else if (extra.waba_id) {
+
+  if (!released && extra.waba_id) {
     // A number the business also uses in the WhatsApp Business app
     // (coexistence), or one connected before the flow was recorded: Meta
     // refuses to deregister it, and only the business offboards it, in the
-    // app (Settings > Account > Business Platform). OpenBSP stops listening
-    // instead: the app leaves the WABA's webhooks, unless another connected
-    // account still lives on it.
+    // app (Settings > Account > Business Platform). Nor does Meta deregister
+    // one that another integration uses too. OpenBSP stops listening instead:
+    // the app leaves the WABA's webhooks, unless another connected account
+    // still lives on it.
     const { count } = await client
       .from("organizations_addresses")
       .select("address", { count: "exact", head: true })
