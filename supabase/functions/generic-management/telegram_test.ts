@@ -263,8 +263,10 @@ test("a pairing goes on by its steps, whose secrets are kept nowhere", () =>
       }
 
       asked = [];
-      const { status } = await ask("POST", path, 'password="open sesame"');
-      deepStrictEqual([status, asked], [400, []]);
+      for (const body of ['password="open sesame"', "null"]) {
+        const { status } = await ask("POST", path, body);
+        deepStrictEqual([status, asked], [400, []]);
+      }
 
       answer = () =>
         Response.json({ code: "password_invalid", message: "Wrong password" }, {

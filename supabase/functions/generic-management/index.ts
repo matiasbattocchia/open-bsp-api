@@ -189,16 +189,18 @@ function routes(service: BridgedService) {
   // (needs_code), that code once more by its next way, or the account's
   // two-step password (needs_password). Answers the new state. It is somebody's
   // secret, given to the bridge and kept nowhere: not logged either, so a body
-  // that is not JSON is refused without being quoted.
+  // that is not a step is refused without being quoted.
   app.post(
     "/sessions/pending/:id",
     requireRoles(["member", "admin", "owner"]),
     async (c) => {
-      const { code, password, resend } = await c.req
-        .json<{ code?: string; password?: string; resend?: boolean }>()
-        .catch(() => {
-          throw new HTTPException(400, { message: "The body is not JSON" });
-        });
+      const step = await c.req
+        .json<{ code?: string; password?: string; resend?: boolean } | null>()
+        .catch(() => null);
+      if (!step) {
+        throw new HTTPException(400, { message: "The body is not a step" });
+      }
+      const { code, password, resend } = step;
       const id = c.req.param("id") ?? "";
       const result = await callBridge(
         service,
