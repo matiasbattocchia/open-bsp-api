@@ -14,6 +14,22 @@ import { isInternal, isToolTrace } from "../../_shared/supabase.ts";
 // local DM).
 export interface ContactInfo {
   name?: string;
+  /** Their number, digits, where their address is another thing. */
+  phone_number?: string;
+}
+
+/**
+ * Whom the agent answers, as a number to dial: the '+address' spelling is a
+ * phone-space thing. A local DM's address is a roster of agent ids; Telegram's
+ * is a user id, or the number or @handle the account wrote to first.
+ */
+export function phoneOf(
+  { conversation: { service, address }, contact }: RequestContext,
+): string | undefined {
+  if (service === "local" || !address) return undefined;
+  if (service !== "telegram") return `+${address}`;
+  if (address.startsWith("+")) return address;
+  return contact?.phone_number && `+${contact.phone_number}`;
 }
 
 export type AgentRowWithExtra = Omit<AgentRow, "extra"> & {

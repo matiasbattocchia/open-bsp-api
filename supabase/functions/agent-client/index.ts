@@ -367,7 +367,9 @@ Deno.serve(async (req) => {
       .throwOnError();
 
     if (contact_address) {
-      contact = { name: contactName(contact_address.extra) };
+      const { extra } = contact_address;
+      const { phone_number } = (extra ?? {}) as { phone_number?: string };
+      contact = { name: contactName(extra), phone_number };
     }
   }
 

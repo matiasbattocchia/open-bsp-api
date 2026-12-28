@@ -24,6 +24,7 @@ import {
   failedTurnNote,
   inContext,
   normalizeToolName,
+  phoneOf,
   type RequestContext,
   RESPOND_DESCRIPTION,
   type ResponseContext,
@@ -435,12 +436,7 @@ export class ChatCompletionsHandler
       now: dayjs.utc().format("dddd, YYYY-MM-DD HH:mm [UTC]"),
       user: {
         name: this.context.contact?.name,
-        // The '+address' spelling is a phone-space thing; a local DM's
-        // address is a roster of agent ids, not something to dial.
-        phone: this.context.conversation.service !== "local" &&
-            this.context.conversation.address
-          ? "+" + this.context.conversation.address
-          : undefined,
+        phone: phoneOf(this.context),
       },
       // Servers that could not be reached: their tools are not offered.
       ...(this.context.unavailable?.length
