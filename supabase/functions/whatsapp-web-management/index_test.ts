@@ -1,0 +1,293 @@
+// What each of the bridge's words for a session leaves on its account.
+//
+// It runs the function on a real database, whose triggers write part of it, the
+// bridge being a server of the test's. With the local stack up
+// (`npx supabase start`):
+//
+//   cd supabase/functions
+//   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=<its key> \
+//     deno test --allow-env --allow-net whatsapp-web-management
+//
+// Without them the tests are skipped.
+import { deepStrictEqual } from "node:assert/strict";
+import { createUnsecureClient, type Json } from "../_shared/supabase.ts";
+
+type Word = { event: string; extra?: Record<string, Json> };
+
+/** An account as the test puts it, before the words. */
+type Account = {
+  status: "connected" | "disconnected";
+  issue?: { reason: "logged_out" | "replaced" | "outdated" };
+};
+
+const TOKEN = "a-token-of-the-tests";
+
+/** What the bridge was asked. */
+let asked: string[] = [];
+
+let handler: (request: Request) => Promise<Response>;
+
+/** The function's handler, which it gives to Deno.serve as it loads, reading
+ * where the bridge is. */
+async function management() {
+  if (handler) return handler;
+
+  const serve = Deno.serve;
+  const bridge = serve(
+    { hostname: "127.0.0.1", port: 0, onListen() {} },
+    (request) => {
+      asked.push(`${request.method} ${new URL(request.url).pathname}`);
+      return Response.json({});
+    },
+  );
+  bridge.unref();
+  Deno.env.set("WHATSAPP_WEB_URL", `http://127.0.0.1:${bridge.addr.port}`);
+  Deno.env.set("WHATSAPP_WEB_TOKEN", TOKEN);
+
+  Deno.serve = ((given: typeof handler) => {
+    handler = given;
+  }) as unknown as typeof Deno.serve;
+  await import("./index.ts");
+  Deno.serve = serve;
+
+  return handler;
+}
+
+/** Says the words of an account's session in turn, and answers what is left:
+ * the account and its log, the same number in another organization, what the
+ * function answered and what it asked the bridge. */
+async function after(words: Word[], before: {
+  account?: Account;
+  elsewhere?: Account;
+  /** How many other accounts the organization has connected. */
+  others?: number;
+} = {}) {
+  const client = createUnsecureClient();
+  const address = `5550${Math.floor(Math.random() * 1e8)}`;
+  const organizations: string[] = [];
+
+  const organization = async (account?: Account) => {
+    const { data: { id } } = await client
+      .from("organizations")
+      .insert({ name: "Words" })
+      .select("id")
+      .single()
+      .throwOnError();
+    organizations.push(id);
+
+    if (account) {
+      await client
+        .from("organizations_addresses")
+        .insert({
+          organization_id: id,
+          service: "whatsapp-web",
+          address,
+          ...account,
+        })
+        .throwOnError();
+    }
+    return id;
+  };
+
+  const account = async (organization_id: string) => {
+    const { data } = await client
+      .from("organizations_addresses")
+      .select("status, issue, extra")
+      .eq("organization_id", organization_id)
+      .eq("address", address)
+      .maybeSingle()
+      .throwOnError();
+    return data;
+  };
+
+  try {
+    const elsewhere = before.elsewhere &&
+      await organization(before.elsewhere);
+    const organization_id = await organization(before.account);
+
+    for (let n = 0; n < (before.others ?? 0); n++) {
+      await client
+        .from("organizations_addresses")
+        .insert({
+          organization_id,
+          service: "whatsapp-web",
+          address: `${address}${n}`,
+        })
+        .throwOnError();
+    }
+
+    const say = await management();
+    asked = [];
+    const answers: number[] = [];
+    for (const word of words) {
+      const response = await say(
+        new Request(
+          "http://localhost/whatsapp-web-management/sessions/events",
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${TOKEN}` },
+            body: JSON.stringify({ organization_id, address, ...word }),
+          },
+        ),
+      );
+      await response.body?.cancel();
+      answers.push(response.status);
+    }
+
+    const { data: logs } = await client
+      .from("logs")
+      .select("category, message")
+      .eq("organization_id", organization_id)
+      .throwOnError();
+
+    return {
+      address,
+      answers,
+      asked,
+      account: await account(organization_id),
+      elsewhere: elsewhere ? await account(elsewhere) : null,
+      logs: logs.map((log) => `${log.category}: ${log.message}`),
+    };
+  } finally {
+    // An organization with a connected account is not deleted.
+    await client
+      .from("organizations_addresses")
+      .update({ status: "disconnected" })
+      .in("organization_id", organizations)
+      .throwOnError();
+    await client
+      .from("organizations")
+      .delete()
+      .in("id", organizations)
+      .throwOnError();
+  }
+}
+
+function test(name: string, run: () => Promise<void>) {
+  Deno.test({
+    name,
+    ignore: Deno.permissions.querySync({ name: "env" }).state !== "granted" ||
+      !Deno.env.get("SUPABASE_URL") ||
+      !Deno.env.get("SUPABASE_SERVICE_ROLE_KEY"),
+    // the client and the bridge keep their connections open
+    sanitizeResources: false,
+    sanitizeOps: false,
+    fn: run,
+  });
+}
+
+const PAIRED: Word = {
+  event: "connected",
+  extra: { device_jid: "5550100:7@s.whatsapp.net" },
+};
+const RECONNECTED: Word = { event: "connected" };
+
+test("a pairing connects the number, and takes it from another organization", async () => {
+  const { address, account, elsewhere } = await after([PAIRED], {
+    elsewhere: { status: "connected" },
+  });
+
+  deepStrictEqual(account, {
+    status: "connected",
+    issue: null,
+    extra: { ...PAIRED.extra, phone_number: address },
+  });
+  deepStrictEqual([elsewhere?.status, elsewhere?.issue], [
+    "disconnected",
+    { reason: "moved" },
+  ]);
+});
+
+test("a pairing over the plan's connections is refused and logged out", async () => {
+  const { address, answers, asked, account, logs } = await after([PAIRED], {
+    others: 3,
+  });
+
+  deepStrictEqual([answers, account], [[402], null]);
+  deepStrictEqual(asked, [`DELETE /sessions/${address}`]);
+  deepStrictEqual(logs, [
+    "billing: Account not connected: the plan's connection limit is reached",
+  ]);
+});
+
+test("a reconnect lifts what it mends alone", async () => {
+  const connected = { status: "connected" } as const;
+  const down = (reason: "logged_out" | "replaced" | "outdated") =>
+    ({ status: "disconnected", issue: { reason } }) as const;
+
+  for (
+    const [before, elsewhere, status] of [
+      [down("replaced"), undefined, "connected"],
+      [down("outdated"), undefined, "connected"],
+      [down("logged_out"), undefined, "disconnected"],
+      [down("replaced"), connected, "disconnected"],
+    ] as const
+  ) {
+    const { account } = await after([RECONNECTED], {
+      account: before,
+      elsewhere,
+    });
+    deepStrictEqual([before, account?.status], [before, status]);
+  }
+});
+
+test("a session gone down says why, once", async () => {
+  for (
+    const [event, reason, message] of [
+      [
+        "logged_out",
+        "logged_out",
+        "WhatsApp Web session logged out; re-pairing required",
+      ],
+      ["temporary_ban", "banned", "WhatsApp Web number temporarily banned"],
+      [
+        "replaced",
+        "replaced",
+        "WhatsApp Web session taken over by another connection; it reconnects when the bridge restarts",
+      ],
+      [
+        "client_outdated",
+        "outdated",
+        "WhatsApp refuses the bridge's client as outdated; it reconnects once the bridge is upgraded",
+      ],
+    ]
+  ) {
+    const { account, logs } = await after([{ event }, { event }], {
+      account: { status: "connected" },
+    });
+
+    deepStrictEqual([account?.status, account?.issue], [
+      "disconnected",
+      { reason },
+    ]);
+    deepStrictEqual(logs, [`session: ${message}`]);
+  }
+});
+
+test("a ban says when it lifts", async () => {
+  const { account } = await after([
+    { event: "temporary_ban", extra: { code: 101, expire: 3600 } },
+  ], { account: { status: "connected" } });
+
+  const { until } = account!.issue as { until: string };
+  const minutes = Math.round((Date.parse(until) - Date.now()) / 60_000);
+  deepStrictEqual(minutes, 60);
+});
+
+test("the account's profile is kept, and other words change nothing", async () => {
+  const profile = { about: "Open from nine", picture_id: "1" };
+
+  const { answers, account, logs } = await after([
+    { event: "profile", extra: { profile } },
+    { event: "disconnected" },
+    { event: "a_word_of_a_newer_bridge" },
+  ], { account: { status: "connected" } });
+
+  deepStrictEqual(answers, [200, 200, 200]);
+  deepStrictEqual(account, {
+    status: "connected",
+    issue: null,
+    extra: { profile },
+  });
+  deepStrictEqual(logs, []);
+});
