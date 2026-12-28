@@ -21,8 +21,8 @@ import type {
   ContactAddressInsert,
   MessageInsert,
 } from "../_shared/types/database_types.ts";
-import type { WhatsAppWebProfile } from "../_shared/types/extra_types.ts";
-import { askBridge } from "../_shared/whatsapp_web.ts";
+import type { BridgeProfile } from "../_shared/types/extra_types.ts";
+import { askBridge, type BridgedService } from "../_shared/bridge.ts";
 
 const onBridge = (uri: string | undefined) => !!uri?.startsWith("media/");
 
@@ -34,7 +34,11 @@ const isStored = (uri: string | undefined) => !!uri?.startsWith("internal://");
 const isType = (type: string) => type.length <= 255 && !/\p{Cc}/u.test(type);
 
 /** Whose files they are, and the session that has them on the bridge. */
-type Holder = { organization_id: string; session: string };
+type Holder = {
+  service: BridgedService;
+  organization_id: string;
+  session: string;
+};
 
 const megabytes = (bytes: number) => (bytes / (1000 * 1000)).toFixed(0);
 
@@ -42,12 +46,13 @@ const megabytes = (bytes: number) => (bytes / (1000 * 1000)).toFixed(0);
  * will be. */
 async function store(
   client: SupabaseClient,
-  { organization_id, session }: Holder,
+  { service, organization_id, session }: Holder,
   folder: StorageFolder,
   uri: string,
   name?: string,
 ): Promise<{ uri: string } | { refused: string }> {
   const response = await askBridge(
+    service,
     "GET",
     `/sessions/${
       encodeURIComponent(session)
@@ -91,7 +96,8 @@ async function store(
 }
 
 /** Where the files are that the messages' own rows already hold, by message: a
- * post that comes again finds there what the last one stored. */
+ * post that comes again finds there what the last one stored. Not an edited
+ * message's: the row can hold the file it had before. */
 async function heldFiles(
   client: SupabaseClient,
   organization_id: string,
@@ -102,6 +108,7 @@ async function heldFiles(
     // writes a message names its last part: the file of one that would not fit
     // is fetched again.
     messages
+      .filter(({ status }) => !(status && "edited" in status))
       .map((message) => message.external_id!)
       .filter((external_id) => encodeURIComponent(external_id).length <= 120),
     (external_ids) =>
@@ -169,14 +176,14 @@ export async function* withStoredFiles(
   yield ready;
 }
 
-/** A profile with its picture stored: the one held already, while WhatsApp says
- * it is the same. */
+/** A profile with its picture stored: the one held already, while the platform
+ * says it is the same. */
 export async function withStoredPicture(
   client: SupabaseClient,
   holder: Holder,
-  profile: WhatsAppWebProfile,
-  held: WhatsAppWebProfile | undefined,
-): Promise<WhatsAppWebProfile> {
+  profile: BridgeProfile,
+  held: BridgeProfile | undefined,
+): Promise<BridgeProfile> {
   if (isStored(held?.picture) && held!.picture_id === profile.picture_id) {
     return { ...profile, picture: held!.picture };
   }
@@ -194,7 +201,7 @@ export async function storePictures(
   contacts: ContactAddressInsert[],
 ): Promise<void> {
   const profileOf = ({ extra }: { extra?: unknown }) =>
-    (extra as { profile?: WhatsAppWebProfile } | null)?.profile;
+    (extra as { profile?: BridgeProfile } | null)?.profile;
 
   const pictured = contacts.filter((contact) => profileOf(contact)?.picture_id);
   if (pictured.length === 0) return;

@@ -1,5 +1,5 @@
-// Generic inbound webhook for connector-based services (self-hosted bridges
-// such as the whatsmeow one). Where the Meta webhooks parse an external API's
+// Generic inbound webhook for the services with a bridge (_shared/bridge.ts):
+// whatsapp-web and telegram. Where the Meta webhooks parse an external API's
 // envelope, a connector adapts to OpenBSP and POSTs rows in our native shape;
 // this function only resolves the organization, stamps service columns, and
 // runs the same persistence the Meta webhooks do (upserts on the
@@ -7,15 +7,16 @@
 //
 // Each connector service is registered in config.toml as its own slug (e.g.
 // whatsapp-web-webhook) pointing at THIS entrypoint; the service is derived
-// from the slug. Adding a connector = a config.toml block + an env case in
-// connectorToken().
+// from the slug. Adding a connector = a config.toml block + its name among
+// BRIDGED.
 //
 // Contract (bearer-authenticated with the shared connector token):
 //
 //   POST /<slug>/<organization_id>
 //                         a session's stream, contract 2 of the bridge's
 //                         API.md: { session, items: [{ type, body }] }, each
-//                         item a batch (shape below) or a word of the session
+//                         item a batch (shape below, and what a platform says
+//                         its own way: stream_batch.ts) or a word of the session
 //   POST /<slug>          JSON event batch (shape below), contract 1
 //   POST /<slug>/media    multipart form: file=<blob> [, name=<filename>]
 //                         [, folder=attachments|pictures], plus
@@ -33,8 +34,8 @@
 //     messages?:  [{ external_id, conversation_address, sender_address?,
 //                    sender_name?, conversation_name?, content, status?,
 //                    timestamp, muted?, archived? }],
-//     statuses?:  [{ external_id, conversation_address,
-//                    status }],         // delivery receipts
+//     statuses?:  [{ external_id, conversation_address, status,
+//                    up_to?, by? }],    // delivery receipts
 //     contacts?:  [{ address, extra? }],// names, avatars
 //     rooms?:     [{ address, name?, view? }], // a chat's line about itself
 //     edits?:     [{ original_message_id, conversation_address?,
@@ -103,15 +104,24 @@ import { MAX_STORAGE_UPLOAD_SIZE, uploadToStorage } from "../_shared/media.ts";
 import { mergeRepeats } from "../_shared/merge_patch.ts";
 import { isQuotaError } from "../_shared/connections.ts";
 import { isDatabaseUnavailable, isRefusal } from "../_shared/db_errors.ts";
-import { type SessionWord, takeSessionWord } from "../_shared/whatsapp_web.ts";
+import {
+  type BridgedService,
+  bridgeOf,
+  containerType,
+  isBridged,
+  isPhone,
+  type SessionWord,
+  takeSessionWord,
+} from "../_shared/bridge.ts";
+import { readIn } from "../_shared/in_list.ts";
 import { addressBook } from "../whatsapp-webhook/addresses.ts";
-import type { Database, Json } from "../_shared/db_types.ts";
-import type { WhatsAppWebProfile } from "../_shared/types/extra_types.ts";
+import type { Json } from "../_shared/db_types.ts";
+import type { TextEntity } from "../_shared/markdown.ts";
+import type { BridgeProfile } from "../_shared/types/extra_types.ts";
 import { storePictures, withStoredFiles, withStoredPicture } from "./files.ts";
+import { readBatch } from "./stream_batch.ts";
 
-type Service = Database["public"]["Enums"]["service"];
-
-type Batch = {
+export type Batch = {
   /** The session, as the bridge names it (contract 2). */
   session?: string;
   organization_address: string;
@@ -125,11 +135,17 @@ type Batch = {
     /** What this account calls the author (address book first, pushname
      * otherwise); on its own messages, what it calls itself. */
     sender_name?: string;
+    /** The author's @handle, and their number when the service shows it to the
+     * account beside an address that is none (Telegram). */
+    sender_username?: string;
+    sender_phone?: string;
     /** The group's subject, or the peer's name for a direct chat. */
     conversation_name?: string;
     content: Json;
     status?: Record<string, Json>;
     timestamp: string;
+    /** When a message of the past was last edited. */
+    edited_at?: string;
     /** The chat's own mute/archive state when the message arrived; omitted
      * when false, live traffic only. */
     muted?: boolean;
@@ -142,6 +158,11 @@ type Batch = {
     // conversation even though the upsert only ever merges status.
     conversation_address: string;
     status: Record<string, Json>;
+    /** It speaks for every earlier message of the chat too, where the service
+     * says how far a chat is read (Telegram), and `by` whom: the account, on
+     * another device, or the other side. */
+    up_to?: boolean;
+    by?: string;
   }>;
   contacts?: Array<{
     address: string;
@@ -162,14 +183,18 @@ type Batch = {
     conversation_address?: string;
     sender_address?: string;
     text: string;
+    entities?: TextEntity[];
     /** Who the new text names; absent when it names nobody. */
-    mentions?: Json[];
+    mentions?: { address?: string; name?: string }[];
+    /** The message's medium, when the edit changed it (Telegram). */
+    file?: { uri: string; mime_type: string; name?: string; size?: number };
     timestamp: string;
   }>;
   revokes?: Array<{
     original_message_id: string;
-    /** The chat, as an edit's. */
-    conversation_address?: string;
+    /** The chat, as an edit's; none where the service says only which message
+     * (Telegram's direct chats and basic groups). */
+    conversation_address?: string | null;
     /** Who deleted it. */
     sender_address?: string;
     timestamp: string;
@@ -210,28 +235,68 @@ function dropOwnSender(batch: Batch): void {
   }
 }
 
-/** A phone number, as a connector writes one: digits alone. Groups and LIDs
- * carry their server. */
-const PHONE = /^\d+$/;
+/** One person's address, on either service: digits alone. Groups and LIDs carry
+ * their server, or a sign. */
+const PERSON = /^\d+$/;
 
 /**
- * Rewrites the batch's phone numbers to the address the account's book files
- * each person under (addressBook): a number the dispatcher recorded as a
- * contact's address on the service becomes the address the account wrote.
+ * The address the account's book files each person under, by the one the service
+ * gives. For a number, addressBook's. A Telegram id is filed under the number or
+ * the @handle the account wrote to first, when the dispatcher recorded the id
+ * there: it does when the person had no chat under their id.
+ */
+async function filedAddresses(
+  client: Parameters<typeof addressBook>[0],
+  organization_id: string,
+  organization_address: string,
+  service: BridgedService,
+  people: string[],
+): Promise<Map<string, string>> {
+  const phones = people.filter((address) => isPhone(service, address));
+  const ids = people.filter((address) => !isPhone(service, address));
+  const filed = new Map<string, string>();
+
+  if (phones.length) {
+    const addressOf = await addressBook(
+      client,
+      organization_id,
+      organization_address,
+      service,
+      phones.map((phone) => ({ phone })),
+    );
+    for (const phone of phones) {
+      filed.set(phone, addressOf({ phone })?.address ?? phone);
+    }
+  }
+
+  const rows = await readIn(ids, (part) =>
+    client
+      .from("contacts_addresses")
+      .select("address, user_id:extra->>user_id")
+      .eq("organization_id", organization_id)
+      .eq("organization_address", organization_address)
+      .eq("service", service)
+      .in("extra->>user_id", part)
+      .order("address")
+      .throwOnError());
+
+  for (const row of rows as { address: string; user_id: string }[]) {
+    if (!filed.has(row.user_id)) filed.set(row.user_id, row.address);
+  }
+  return filed;
+}
+
+/**
+ * Rewrites the batch's people to the address the account's book files each
+ * under (filedAddresses): one the dispatcher recorded as a contact's address on
+ * the service becomes the address the account wrote.
  */
 async function fileUnderTheAddressBook(
   client: Parameters<typeof addressBook>[0],
   organization_id: string,
   organization_address: string,
-  service: Service,
-  batch: {
-    messages?: { conversation_address: string; sender_address?: string }[];
-    statuses?: { conversation_address: string }[];
-    contacts?: { address: string }[];
-    rooms?: { address: string }[];
-    edits?: { conversation_address?: string; sender_address?: string }[];
-    revokes?: { conversation_address?: string; sender_address?: string }[];
-  },
+  service: BridgedService,
+  batch: Batch,
 ): Promise<void> {
   const holders: Record<string, unknown>[] = [
     ...(batch.messages ?? []),
@@ -243,39 +308,31 @@ async function fileUnderTheAddressBook(
   ];
   const keys = ["conversation_address", "sender_address", "address"];
 
-  const phones = new Set<string>();
+  const people = new Set<string>();
   for (const holder of holders) {
     for (const key of keys) {
       const value = holder[key];
-      if (typeof value === "string" && PHONE.test(value)) phones.add(value);
+      if (typeof value === "string" && PERSON.test(value)) people.add(value);
     }
   }
-  if (phones.size === 0) return;
+  if (people.size === 0) return;
 
-  const addressOf = await addressBook(
+  const filed = await filedAddresses(
     client,
     organization_id,
     organization_address,
     service,
-    [...phones].map((phone) => ({ phone })),
+    [...people],
   );
 
   for (const holder of holders) {
     for (const key of keys) {
       const value = holder[key];
-      if (typeof value === "string" && PHONE.test(value)) {
-        holder[key] = addressOf({ phone: value })?.address ?? value;
+      if (typeof value === "string" && PERSON.test(value)) {
+        holder[key] = filed.get(value) ?? value;
       }
     }
   }
-}
-
-/** Per-service shared bearer token the connector authenticates with. */
-function connectorToken(service: string): string | null {
-  if (service === "whatsapp-web") {
-    return Deno.env.get("WHATSAPP_WEB_TOKEN") ?? "";
-  }
-  return null;
 }
 
 // What the handler throws is logged, and its answer tells the connector what to
@@ -361,15 +418,15 @@ async function handle(req: Request): Promise<Response> {
     return new Response("Method not allowed", { status: 405 });
   }
 
-  const service = serviceFromRequest(req) as Service;
-  const expectedToken = connectorToken(service);
+  const service = serviceFromRequest(req);
 
-  if (expectedToken === null) {
+  if (!isBridged(service)) {
     return new Response(`No connector configured for service '${service}'`, {
       status: 404,
     });
   }
 
+  const expectedToken = bridgeOf(service).token;
   const authHeader = req.headers.get("Authorization");
   const token = authHeader?.replace(/^Bearer\s+/i, "") ?? "";
 
@@ -480,7 +537,7 @@ async function handle(req: Request): Promise<Response> {
  */
 async function takeStream(
   client: ReturnType<typeof createUnsecureClient>,
-  service: Service,
+  service: BridgedService,
   organization_id: string,
   items: StreamPost["items"],
 ): Promise<void> {
@@ -490,7 +547,7 @@ async function takeStream(
         "word",
         [item.body],
         ([word]) =>
-          hearWord(client, { ...word, organization_id }).then(
+          hearWord(client, service, { ...word, organization_id }).then(
             () => ({ error: null }),
             (error) => ({ error }),
           ),
@@ -505,7 +562,12 @@ async function takeStream(
       );
 
       if (account) {
-        await storeBatch(client, service, organization_id, item.body);
+        await storeBatch(
+          client,
+          service,
+          organization_id,
+          await readBatch(client, service, organization_id, item.body),
+        );
       } else {
         // Deleted, or refused by the plan's connections as it was paired.
         log.warn("Batch of an account that is gone", {
@@ -523,7 +585,7 @@ async function takeStream(
 
 async function readAccount(
   client: ReturnType<typeof createUnsecureClient>,
-  service: Service,
+  service: BridgedService,
   organization_id: string,
   address: string,
 ) {
@@ -542,15 +604,16 @@ async function readAccount(
 /** A word of the stream: the account's own picture is stored before it is said. */
 async function hearWord(
   client: ReturnType<typeof createUnsecureClient>,
+  service: BridgedService,
   word: SessionWord & { session: string },
 ): Promise<void> {
   const { organization_id, address, session, extra } = word;
-  const profile = extra?.profile as WhatsAppWebProfile | undefined;
+  const profile = extra?.profile as BridgeProfile | undefined;
 
   if (profile) {
     const account = await readAccount(
       client,
-      "whatsapp-web",
+      service,
       organization_id,
       address,
     );
@@ -558,25 +621,25 @@ async function hearWord(
       ...extra,
       profile: await withStoredPicture(
         client,
-        { organization_id, session },
+        { service, organization_id, session },
         profile,
-        (account?.extra as { profile?: WhatsAppWebProfile } | null)?.profile,
+        (account?.extra as { profile?: BridgeProfile } | null)?.profile,
       ),
     };
   }
 
-  await takeSessionWord(client, word);
+  await takeSessionWord(client, service, word);
 }
 
 /** Writes a batch to the organization's account. */
 async function storeBatch(
   client: ReturnType<typeof createUnsecureClient>,
-  service: Service,
+  service: BridgedService,
   organization_id: string,
   batch: Batch,
 ): Promise<void> {
   const { organization_address } = batch;
-  const holder = { organization_id, session: batch.session ?? "" };
+  const holder = { service, organization_id, session: batch.session ?? "" };
 
   // Before the address book, which can file the account's own number under
   // another.
@@ -586,7 +649,8 @@ async function storeBatch(
   // another (a Brazilian mobile with the 9 an older WhatsApp user goes
   // without): the connector names it in a send's answer, the dispatcher
   // records it on the contact, and what comes from it is filed under the
-  // written number, one contact and one conversation (addressBook). Before
+  // written number, one contact and one conversation (addressBook). So is a
+  // Telegram id, where the account wrote a number or a @handle. Before
   // anything is stored, so a sender's name lands on that contact too.
   await fileUnderTheAddressBook(
     client,
@@ -600,11 +664,18 @@ async function storeBatch(
   // the contacts feed, feed entries last so an explicit contact wins over a
   // per-message name within the batch.
   const contacts: ContactAddressInsert[] = [
-    ...(batch.messages ?? []).flatMap(({ sender_address, sender_name }) =>
-      sender_address && sender_name
-        ? [{ address: sender_address, extra: { name: sender_name } }]
-        : []
-    ),
+    ...(batch.messages ?? []).flatMap((message) => {
+      const { sender_address, sender_name, sender_username, sender_phone } =
+        message;
+      const extra = {
+        ...(sender_name && { name: sender_name }),
+        ...(sender_username && { username: sender_username }),
+        ...(sender_phone && { phone_number: sender_phone }),
+      };
+      return sender_address && Object.keys(extra).length
+        ? [{ address: sender_address, extra }]
+        : [];
+    }),
     ...(batch.contacts ?? []),
   ].map(({ address, extra }) => ({
     organization_id,
@@ -633,8 +704,11 @@ async function storeBatch(
   // upserting statuses and messages in two separate statements.
   // One batch can carry several receipts for the same message: each reader of
   // a group's, or all that came while the bridge was away.
+  const [readMarks, receipts] = [true, false].map((upTo) =>
+    (batch.statuses ?? []).filter((status) => !!status.up_to === upTo)
+  );
   const statuses = mergeRepeats(
-    (batch.statuses ?? []).map((status): MessageInsert => ({
+    receipts.map((status): MessageInsert => ({
       organization_id,
       service,
       organization_address,
@@ -684,26 +758,16 @@ async function storeBatch(
   // Conversations are normally minted by before_insert_on_messages, which
   // defaults `type` to direct — right for every 1:1 chat and wrong for anything
   // else. Only the connector can tell the difference, and it tells it by the
-  // address: the whatsmeow bridge sends a bare phone number for direct chats
-  // and a full JID otherwise, whose domain names the kind (the same test its
-  // dispatcher applies in reverse). So pre-create those rows before the
-  // messages land.
+  // address (containerType). So pre-create those rows before the messages land.
   //
   // ignoreDuplicates: an existing conversation is left exactly as it is — this
   // classifies new ones, it does not retype old ones.
-  const containerType = (address: string): "group" | "broadcast" | undefined =>
-    address.endsWith("@g.us")
-      ? "group"
-      : address.endsWith("@broadcast")
-      ? "broadcast"
-      : undefined;
-
   const containers = new Map<string, "group" | "broadcast">();
 
   for (const { conversation_address } of messages) {
     if (!conversation_address) continue;
 
-    const type = containerType(conversation_address);
+    const type = containerType(service, conversation_address);
 
     if (type) containers.set(conversation_address, type);
   }
@@ -756,6 +820,49 @@ async function storeBatch(
     await upsertBatch("message", rows.map(arm));
   }
   await upsertBatch("status", statuses);
+
+  // How far a chat is read, said of the newest message read: the unread ones
+  // up to it are, too. The other side reads the account's; the account, on
+  // another device, everybody else's, kept under its address: of those nothing
+  // is owed (Receipt). It lands on what is stored, and is no row of its own.
+  for (const { external_id, conversation_address, status, by } of readMarks) {
+    const isOwn = by === organization_address;
+
+    const { data: newest } = await client
+      .from("messages")
+      .select("timestamp")
+      .eq("organization_id", organization_id)
+      .eq("external_id", external_id)
+      .maybeSingle()
+      .throwOnError();
+
+    for (const [kind, said] of Object.entries(status)) {
+      const at = typeof said === "string"
+        ? said
+        : Object.values(said as Record<string, string>)[0];
+
+      await writeLines("receipt", [{ external_id }], () => {
+        const read = client
+          .from("messages")
+          .update({
+            status: {
+              [kind]: isOwn ? { [organization_address]: at } : said,
+            } as IncomingStatus,
+          })
+          .eq("organization_id", organization_id)
+          .eq("organization_address", organization_address)
+          .eq("service", service)
+          .eq("conversation_address", conversation_address)
+          .lte("timestamp", newest?.timestamp ?? at)
+          .not("external_id", "is", null)
+          .is(`status->>${kind}`, null);
+
+        return isOwn
+          ? read.not("sender_address", "is", null)
+          : read.is("sender_address", null);
+      });
+    }
+  }
 
   // Per-message conversation facts, applied after the upserts so rows the
   // batch itself minted exist: the denormalized name, and the chat's own
@@ -835,7 +942,7 @@ async function storeBatch(
   const land = async (
     change: {
       original_message_id: string;
-      conversation_address?: string;
+      conversation_address?: string | null;
       sender_address?: string;
       timestamp: string;
     },
@@ -853,7 +960,7 @@ async function storeBatch(
       return;
     }
 
-    await upsertBatch("change", [{
+    const row = {
       organization_id,
       service,
       organization_address,
@@ -862,16 +969,24 @@ async function storeBatch(
       sender_address: change.sender_address ?? null,
       ...patch,
       timestamp: change.timestamp,
-    } as MessageInsert]);
+    } as MessageInsert;
+
+    for await (const rows of withStoredFiles(client, holder, [row])) {
+      await upsertBatch("change", rows);
+    }
   };
 
   for (const edit of batch.edits ?? []) {
     // The edit's mentions replace the message's: without any, it names nobody.
+    // One with a medium replaces that too, whose kind its type says.
+    const { file } = edit;
+    const kind = file && /^(image|video|audio)\//.exec(file.mime_type)?.[1];
     await land(edit, {
       content: {
         version: "1",
-        type: "text",
-        kind: "text",
+        ...(file
+          ? { type: "file", kind: kind ?? "document", file }
+          : { type: "text", kind: "text" }),
         text: edit.text,
         ...(edit.mentions?.length && { mentions: edit.mentions }),
       } as unknown as IncomingMessage,

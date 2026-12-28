@@ -252,13 +252,21 @@ type GroupInvitePart = DataPart<"group_invite", {
 }>;
 
 /**
- * The choices a bot offers in its message (whatsapp-web), `form` the shape
- * WhatsApp sent them in. `options` are what a reply can press: a text that
- * answers the message and names one, by title or by id, goes out as the press.
- * `links` leave the chat, or need WhatsApp's own app, which `action` names.
+ * The choices a bot offers in its message (whatsapp-web, telegram), `form` the
+ * shape the service sent them in, the last two Telegram's. `options` are what a
+ * reply can press: a text that answers the message and names one, by title or
+ * by id, goes out as the press. `links` leave the chat, or need the service's
+ * own app, which `action` names. `row` is a button's row on Telegram's
+ * keyboard.
  */
 export type Choices = {
-  form: "buttons" | "list" | "native_flow" | "template";
+  form:
+    | "buttons"
+    | "list"
+    | "native_flow"
+    | "template"
+    | "inline_keyboard"
+    | "reply_keyboard";
   header?: string;
   footer?: string;
   button?: string; // the label that opens a list
@@ -269,14 +277,21 @@ export type Choices = {
     section?: string;
     flow?: string;
     index?: number;
+    row?: number;
   }[];
-  links?: { title: string; url?: string; phone?: string; action?: string }[];
+  links?: {
+    title: string;
+    url?: string;
+    phone?: string;
+    action?: string;
+    row?: number;
+  }[];
 };
 
 /**
  * What a contact tapped (the Cloud API), or a bot's text with its choices
- * (whatsapp-web). Choices under a file or a place are on that message's
- * `interactive`.
+ * (whatsapp-web, telegram). Choices under a file or a place are on that
+ * message's `interactive`.
  */
 type InteractivePart = DataPart<
   "interactive",
@@ -570,8 +585,12 @@ export type IncomingMessage =
     re_message_id?: string; // replied, reacted or forwarded message id
     forwarded?: boolean;
     mentions?: Mention[];
-    /** The choices under a bot's file or place (whatsapp-web). */
+    /** The choices under a bot's file or place (whatsapp-web, telegram). */
     interactive?: Choices;
+    /** The part of the message it answers that it quotes (telegram). */
+    quote?: { text: string };
+    /** Where it was forwarded from, when the service says (telegram). */
+    forwarded_from?: { address?: string; name?: string; date?: string };
     referred_product?: {
       catalog_id: string;
       product_retailer_id: string;

@@ -52,8 +52,10 @@ export type WebhookStatus = {
  * external direct chat, where "read" is a single fact owed to the peer. A
  * map keyed by the reader when several can read: contact addresses on
  * external group messages (WhatsApp group participants), agent ids in team
- * chat (each member's own read). The keying follows authorship space —
- * `sender_address` keys for contacts, `agent_id` keys for members.
+ * chat (each member's own read). Also the account's own read on another
+ * device, on telegram: under its address, nothing is owed for it. The keying
+ * follows authorship space — `sender_address` keys for contacts, `agent_id`
+ * keys for members.
  *
  * The status merge is recursive merge-patch, so concurrent readers
  * accumulate key by key, and a `null` value retracts one. Readers that only

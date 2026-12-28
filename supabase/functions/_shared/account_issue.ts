@@ -25,12 +25,14 @@ export type IssueRow = {
   issue: unknown;
 };
 
-const SERVICE: Record<string, string> = {
+/** The services as a reader knows them. */
+export const SERVICE_NAME: Record<string, string> = {
   whatsapp: "WhatsApp",
   "whatsapp-web": "WhatsApp Web",
   instagram: "Instagram",
   tiktok: "TikTok",
   slack: "Slack",
+  telegram: "Telegram",
 };
 
 /** Where to ask OpenBSP about a decision on an account. */
@@ -49,6 +51,8 @@ function label(row: IssueRow) {
   if (row.service === "instagram" || row.service === "tiktok") {
     return extra.username ? `@${extra.username}` : row.address;
   }
+  // A Telegram address is a user id, and no number.
+  if (row.service === "telegram" && !extra.phone_number) return row.address;
   // Older WhatsApp rows keep the number formatted, "+1 555 616 1619".
   return `+${(extra.phone_number || row.address).replace(/^\+/, "")}`;
 }
@@ -58,7 +62,7 @@ function label(row: IssueRow) {
  * @username, a Slack workspace, or a member's own Slack account.
  */
 export function named(row: IssueRow) {
-  const service = SERVICE[row.service] ?? row.service;
+  const service = SERVICE_NAME[row.service] ?? row.service;
   if (row.service === "slack") {
     if (row.agent_id) return `your ${service} account`;
     const extra = (row.extra ?? {}) as { team_name?: string };
@@ -105,7 +109,9 @@ function cause(row: IssueRow, issue: Issue): string[] {
   switch (issue.reason) {
     case "logged_out":
       return [
-        "WhatsApp unlinked the device: it was logged out from the phone, or the phone went too long without connecting.",
+        row.service === "telegram"
+          ? "Telegram ended the session: it was closed from another device, or the account was deleted."
+          : "WhatsApp unlinked the device: it was logged out from the phone, or the phone went too long without connecting.",
         "Messages aren't sent or received until it's reconnected.",
       ];
     case "replaced":
@@ -126,6 +132,12 @@ function cause(row: IssueRow, issue: Issue): string[] {
           APPEAL,
         ];
       }
+      if (row.service === "telegram") {
+        return [
+          "Telegram banned the account.",
+          "Messages aren't sent or received. If you think it's a mistake, the account's owner can appeal to Telegram, and connect it again if Telegram gives it back.",
+        ];
+      }
       return [
         `WhatsApp temporarily banned the number${
           issue.until ? ` until ${date(issue.until)}` : ""
@@ -143,6 +155,12 @@ function cause(row: IssueRow, issue: Issue): string[] {
         APPEAL,
       ];
     case "restricted":
+      if (row.service === "telegram") {
+        return [
+          "Telegram froze the account: it receives messages, and can't send any.",
+          "Telegram's app says why, and lets the account's owner appeal. This goes away by itself once Telegram lifts it.",
+        ];
+      }
       return [
         `Meta restricted the WhatsApp Business account${
           issue.until ? ` until ${date(issue.until)}` : ""
@@ -223,9 +241,10 @@ export function describeIssue(org: string, row: IssueRow, appUrl: string): {
 } {
   const issue = row.issue as Issue;
   const account = named(row);
+  // Of the bans, WhatsApp Web's alone lifts by itself.
   const reconnect = ["logged_out", "expired", "removed"].includes(
     issue.reason,
-  ) || (issue.reason === "banned" && row.service !== "whatsapp");
+  ) || (issue.reason === "banned" && row.service === "whatsapp-web");
 
   const subject = {
     expired: `${capitalized(account)} needs reconnecting on ${org}`,

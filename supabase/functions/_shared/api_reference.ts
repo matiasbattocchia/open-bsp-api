@@ -70,8 +70,8 @@ All tables are scoped by \`organization_id\` via Row Level Security (RLS).
 
 **Which organization:** a call that names none is made in the one you work in: \`organization_id\` is added for you, as a filter (\`organization_id=eq.<uuid>\`) or in the body of a new row or of an Edge Function. For another of the user's, give its \`organization_id\` yourself. Only \`organizations\` lists them all.
 
-**Services** (the \`service\` enum): whatsapp (Cloud API), whatsapp-web, instagram, tiktok, slack, local (the team's internal chat); discord and teams are reserved.
-Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`) on whatsapp-web; a phone number on whatsapp (whose account address is Meta's phone number ID); an Instagram-scoped user id; TikTok's ids; Slack team, user and channel ids.
+**Services** (the \`service\` enum): whatsapp (Cloud API), whatsapp-web, instagram, tiktok, slack, telegram, local (the team's internal chat); discord and teams are reserved.
+Addresses are the service's own ids: a phone number or a group JID (\`…@g.us\`) on whatsapp-web; a phone number on whatsapp (whose account address is Meta's phone number ID); an Instagram-scoped user id; TikTok's ids; Slack team, user and channel ids; Telegram's user ids, digits that are not a phone number, and its groups' and channels', which start with \`-\`.
 
 ### organizations
 | Column | Type | Notes |
@@ -98,7 +98,7 @@ Each account's address book as its service tells it, kept by the webhooks and sy
 | organization_address | text | PK, FK → organizations_addresses (the connection whose address book this entry belongs to) |
 | service | service | PK |
 | address | text | PK (the contact's address on the service) |
-| extra | jsonb | display name lives here: extra.synced.name (saved address-book name) or extra.name (the contact's own push name or profile name); extra.username on instagram/tiktok |
+| extra | jsonb | display name lives here: extra.synced.name (saved address-book name) or extra.name (the contact's own push name or profile name); extra.username on instagram/tiktok/telegram; extra.phone_number on telegram, when Telegram shows it |
 | status | text | default: active |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
@@ -108,6 +108,8 @@ Each account's address book as its service tells it, kept by the webhooks and sy
 **Erasing a contact** (a person's request to be forgotten): admins \`DELETE /rest/v1/contacts_addresses?service=eq.<service>&address=eq.<address>\` (add \`organization_address\` for one account only). The contact is gone from the API, like a deleted account; the row stays in the database as the record of the request, \`deleted_at\` set and \`extra\` emptied, and webhooks get it as an update. In the background, usually within minutes, the messages stored until then go: their chat, what they wrote in the account's groups and channels, and their comments, with the conversations left empty and their files once nothing holds them; then \`erased_at\` is set. Once it is, the service writing the contact again (their message, a status, a sync) clears \`deleted_at\`: what comes then is kept, and another delete erases it too. The organization's own \`contacts\` entry is its to delete.
 
 **WhatsApp addresses:** a contact's address is their phone number (digits, country code first) or, when WhatsApp hides the number of a user with a username, the user ID it gives instead (a BSUID, e.g. \`US.13491208655302741918\`). \`extra\` keeps \`phone_number\`, \`bsuid\` and \`username\`. Either kind of address sends the same way. An Argentine mobile typed without its 9 (\`54\` and ten digits) is filed as WhatsApp names its user, \`549\` and the ten. A Brazilian mobile typed with a 9 its user's WhatsApp ID goes without keeps the typed address: the first send records WhatsApp's number in \`extra.phone_number\`, and what the person sends from it lands in the same contact and conversation (whatsapp and whatsapp-web).
+
+**Telegram addresses:** a contact's address is their user id. Somebody the account has not met has none it knows: write to their number, \`+5491155551234\`, or to their \`@handle\` (digits alone are an id). That address stays theirs: the first send records their id in \`extra.user_id\`, and what they answer lands in the same contact and conversation, unless they had a chat under their id already, which goes on there.
 
 ### contacts
 The organization's contacts, kept by its members: a person or an entity, and the addresses that reach them. Nothing links a contact to contacts_addresses: it finds them by what its addresses say, so it can hold an address no account has seen yet, and an address can be in two contacts.
@@ -177,7 +179,7 @@ Types: text, file, data. Kinds vary by type (text: text/caption; file: audio/ima
 
 **Files:** a contact's file is stored when it arrives: its \`file.uri\` is \`internal://media/<path>\`. One that could not be stored arrives as \`kind: "media_placeholder"\`, \`status.errors\` saying why. Download a stored file with the same headers as any request, \`GET /storage/v1/object/authenticated/media/<path>\`, or get a link that needs none: \`POST /storage/v1/object/sign/media/<path>\` with \`{"expiresIn": 3600}\` answers \`{"signedURL": "/object/sign/media/<path>?token=…"}\`, served under \`/storage/v1\`. To send a file, its path is \`organizations/<org>/attachments/<hash>\`, \`<hash>\` being the SHA-256 of its bytes in base64url without padding (43 characters), so the same file always has the same path. Check first, \`HEAD /storage/v1/object/authenticated/media/<path>\`: a 200 means it's stored; otherwise upload it, \`POST /storage/v1/object/media/<path>\` with its bytes and \`content-type\` (a 409 means another upload stored it first). Files are never replaced: don't send \`x-upsert\`. Then send \`internal://media/<path>\` (WhatsApp also takes an https URL). A file sent many times, such as a catalog, can instead have a name you choose, \`organizations/<org>/files/<name>\`; it can't be replaced either, so a new version takes a new name. Uploads go to \`attachments/\` or \`files/\`, any other path is refused. The server keeps what AI makes (a document's transcript, an agent's query results) in \`artifacts/\` and profile pictures in \`pictures/\`, named by their bytes too. An attachment or artifact goes a day after no message holds it any more, a picture once no message or profile does; a named file stays until deleted, \`DELETE /storage/v1/object/media/<path>\`.
 
-**Edits and deletes:** an edit replaces a message's \`content.text\` and \`content.mentions\` and stamps \`status.edited\`; a delete stamps \`status.deleted\` and leaves the content. Either can arrive before its message: until the message does, its row holds the edit's text, or nothing (\`content\` \`{}\`) for a delete.
+**Edits and deletes:** an edit replaces a message's \`content.text\` and \`content.mentions\`, on Telegram its \`content.file\` too when it brings another, and stamps \`status.edited\`; a delete stamps \`status.deleted\` and leaves the content. Either can arrive before its message: until the message does, its row holds the edit's text, or nothing (\`content\` \`{}\`) for a delete.
 
 **Comments (Instagram, TikTok):** a comment on one of the account's posts is filed in the post's publication (a conversation of type \`publication\`, its first message the post), with \`sender_address\` its author and, for a reply, \`content.re_message_id\` the comment it answers. A contact's chat is their direct conversation's messages plus their comments and the account's answers under them — three reads, merged by \`timestamp\`:
 1. \`GET /rest/v1/messages?conversation_id=eq.<direct id>\`
@@ -187,9 +189,9 @@ To answer a comment in public, insert a message with \`{"type": "data", "kind": 
 \`content.internal: true\` marks a record-only row (AI tool traces, errors): never dispatched, not part of the conversation.
 \`content.campaign_id\` marks a campaign's message (see campaigns): it doesn't date its chat, so a chat list leaves it out of the order, and a chat only a campaign wrote to shows once the contact answers.
 
-**Text limits:** an outgoing text (or caption) longer than its service sends is refused at insert — whatsapp 4096 (caption 1024), instagram 1000, tiktok 6000, slack 40000, whatsapp-web 65536 characters; a post's caption 2200. \`POST /rest/v1/rpc/text_limit\` with \`{"service": "...", "type": "text"|"file"|"post"}\` returns it. Split longer texts into several messages.
+**Text limits:** an outgoing text (or caption) longer than its service sends is refused at insert — whatsapp 4096 (caption 1024), instagram 1000, tiktok 6000, slack 40000, whatsapp-web 65536, telegram 4096 (caption 1024) characters; a post's caption 2200. \`POST /rest/v1/rpc/text_limit\` with \`{"service": "...", "type": "text"|"file"|"post"}\` returns it. Split longer texts into several messages.
 
-**Read receipts and typing:** to show a contact their message was read, or that an answer is being typed, set it on their message: \`PATCH /rest/v1/messages?id=eq.<id>\` with \`{"status": {"read": "<now>", "typing": "<now>"}}\` (either or both; \`status\` merges into what is there). It goes out when set within the last 60 seconds: read and typing on WhatsApp (where typing also marks the message read), Instagram and WhatsApp-Web; read on TikTok; neither on Slack.
+**Read receipts and typing:** to show a contact their message was read, or that an answer is being typed, set it on their message: \`PATCH /rest/v1/messages?id=eq.<id>\` with \`{"status": {"read": "<now>", "typing": "<now>"}}\` (either or both; \`status\` merges into what is there). It goes out when set within the last 60 seconds: read and typing on WhatsApp (where typing also marks the message read), Instagram, WhatsApp-Web and Telegram; read on TikTok; neither on Slack. On Telegram, what the account reads on another device comes as \`status.read\` keyed by the account's own address.
 
 ### organizations_addresses
 | Column | Type | Notes |
@@ -198,7 +200,7 @@ To answer a comment in public, insert a message with \`{"type": "data", "kind": 
 | service | service | PK |
 | address | text | PK (the account's id on the service) |
 | agent_id | uuid | owner of a personal account; null = the org's shared inbox |
-| extra | jsonb | whatsapp: phone_number, verified_name, waba_id, and where the number stands with Meta, read daily and on its webhooks, each \`{"value", "timestamp"}\` (since when Meta says it): quality_rating (GREEN, YELLOW, RED), throughput (STANDARD, HIGH), messaging_limit (TIER_250 … TIER_UNLIMITED: the contacts its business portfolio may start a conversation with a day); instagram/tiktok: username, name, and its permissions: scopes (granted), requested_scopes (asked for when it connected; asked and not granted = declined); slack: team_name; instagram, tiktok and slack: new_scopes, the permissions OpenBSP asks for now and didn't when the account connected (features added since), which connecting it again grants |
+| extra | jsonb | whatsapp: phone_number, verified_name, waba_id, and where the number stands with Meta, read daily and on its webhooks, each \`{"value", "timestamp"}\` (since when Meta says it): quality_rating (GREEN, YELLOW, RED), throughput (STANDARD, HIGH), messaging_limit (TIER_250 … TIER_UNLIMITED: the contacts its business portfolio may start a conversation with a day); instagram/tiktok: username, name, and its permissions: scopes (granted), requested_scopes (asked for when it connected; asked and not granted = declined); slack: team_name; telegram: phone_number, its address being a user id; instagram, tiktok and slack: new_scopes, the permissions OpenBSP asks for now and didn't when the account connected (features added since), which connecting it again grants |
 | vault | jsonb | the account's credentials held, as \`true\` per key: access_token, refresh_token |
 | decrypted_vault | jsonb | their values, for owners (null on a member's personal account), when selected: \`select=*,decrypted_vault\` |
 | status | text | connected, disconnected |
@@ -395,7 +397,17 @@ Template routes take a JSON body \`{"organization_id": "<uuid>", "organization_a
 | /functions/v1/whatsapp-web-management/sessions | POST | Link a number (signed in, not with an API key): \`{"organization_id": "<uuid>", "phone_number": "5491155551234", "history_days"?: 30}\` answers a \`session_id\` and, at once or shortly after, the \`pairing_code\` to type on the phone. \`history_days\` is how many days of its past messages to bring, 0 (none) to 180; 30 when omitted |
 | /functions/v1/whatsapp-web-management/sessions/pending/<session_id> | GET | How the pairing goes: \`status\` (pending, paired, error) and \`pairing_code\` |
 
-Connecting accounts runs through the MCP server's own tools (WhatsApp Business, Instagram and TikTok through an onboarding link, whose page asks how much history a WhatsApp number brings; WhatsApp Web through a pairing code) or in the OpenBSP app (Slack too).
+### Telegram
+
+| Path | Method | Description |
+|------|--------|-------------|
+| /functions/v1/telegram-management/sessions | POST | Link an account (signed in, not with an API key): \`{"organization_id": "<uuid>", "phone_number"?: "5491155551234"}\` answers a \`session_id\` and its \`status\`. With a number, Telegram sends it a code (\`needs_code\`, \`code\` says by which way); without one, \`qr_code\` is what to scan in Telegram's app |
+| /functions/v1/telegram-management/sessions/pending/<session_id> | GET | How the pairing goes: \`status\` (pending, needs_code, needs_password, paired, error), \`qr_code\`, which changes, \`code\`, \`password_hint\`, and \`reason\` on an error |
+| /functions/v1/telegram-management/sessions/pending/<session_id> | POST | Its next step: \`{"code": "<the code>"}\`, \`{"resend": true}\` for another one, or \`{"password": "<the account's two-step password>"}\` when it has one. A wrong one is a 422, \`cause.code\` being \`code_invalid\` or \`password_invalid\`; a resend too soon, a 429 with \`cause.retry_after\` in seconds |
+
+Both of the paths under \`pending\` take \`?organization_id=<uuid>\`.
+
+Connecting accounts runs through the MCP server's own tools (WhatsApp Business, Instagram and TikTok through an onboarding link, whose page asks how much history a WhatsApp number brings; WhatsApp Web through a pairing code) or in the OpenBSP app (Slack and Telegram too).
 
 ---
 

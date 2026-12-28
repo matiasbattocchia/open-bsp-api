@@ -1,16 +1,17 @@
-// Generic dispatcher for connector-based services (self-hosted bridges such
-// as the whatsmeow one). Where the Meta dispatchers adapt OpenBSP messages to
-// the Graph API dialect, a connector adapts to OpenBSP: it takes the message's
-// content as it is and translates it to its own protocol.
+// Generic dispatcher for the services with a bridge (_shared/bridge.ts):
+// whatsapp-web and telegram. Where the Meta dispatchers adapt OpenBSP messages
+// to the Graph API dialect, a connector adapts to OpenBSP: it takes the
+// message's content as it is, its Markdown too, and translates it to its own
+// protocol.
 //
 // The dispatch queue and the receipt trigger route by naming convention
 // (`/{service}-dispatcher`), so each connector service is registered in
 // config.toml as its own slug pointing at THIS entrypoint; the message names
-// its service. Adding a connector = a config.toml block + an env case in
-// connectorConfig().
+// its service. Adding a connector = a config.toml block + its name among
+// BRIDGED.
 //
-// Contract 2 of open-bsp-whatsmeow's API.md (bearer-authenticated), the session
-// being the account's in its organization:
+// Contract 2 of the bridges' API.md (bearer-authenticated), the session being
+// the account's in its organization:
 //
 //   POST {url}/sessions/{address}@{organization_id}/dispatch
 //
@@ -28,8 +29,9 @@
 //       through the statuses batch. `conversation_address` is the address the
 //       service files the person under, when the record's is written another
 //       way (a Brazilian mobile with the 9 an older WhatsApp user goes
-//       without): recorded on the contact, where the webhook's address book
-//       files what comes from it.
+//       without; on Telegram, a number, `+5491155551234`, or a @handle, of
+//       somebody whose id the account did not know): recorded on the contact,
+//       where the webhook's address book files what comes from it.
 //     → 5xx, 429, Retry-After (seconds) on any refusal, or a 404 with no code or
 //       `not_found`, which is no such route: later (kept pending, tried again).
 //       All but a 5xx other than 503 hold the account's other sends back too.
@@ -55,20 +57,12 @@ import {
   refuseDisconnected,
 } from "../_shared/dispatch.ts";
 import type { Json } from "../_shared/db_types.ts";
-
-/** Per-service connector location: <SERVICE>_URL is the bridge base URL,
- * <SERVICE>_TOKEN the shared bearer used in both directions. */
-function connectorConfig(
-  service: string,
-): { url: string; token: string } | null {
-  if (service === "whatsapp-web") {
-    return {
-      url: Deno.env.get("WHATSAPP_WEB_URL") ?? "",
-      token: Deno.env.get("WHATSAPP_WEB_TOKEN") ?? "",
-    };
-  }
-  return null;
-}
+import {
+  type BridgedService,
+  bridgeOf,
+  isBridged,
+  PERSON_IS,
+} from "../_shared/bridge.ts";
 
 /** What the connector refused: its code for it, and in how many seconds it said
  * to come back (Retry-After), when it gave them. */
@@ -106,13 +100,65 @@ function judge(error: unknown): Verdict | undefined {
     : undefined;
 }
 
-async function dispatch(client: Client, message: MessageRow): Promise<void> {
-  const service = message.service;
-  const connector = connectorConfig(service);
+/**
+ * Records the address the service files a person under, `named`, on the contact
+ * the account wrote to another way, where the webhook's address book files
+ * their answers (filedAddresses): a number as whatsapp-dispatcher does, and a
+ * Telegram id as `user_id`. Somebody who has a chat under that address already
+ * keeps it, and their answers go there: the address book looks for a number
+ * first, and an id is not recorded.
+ */
+async function recordAddress(
+  client: Client,
+  service: BridgedService,
+  { organization_id, organization_address }: MessageRow,
+  address: string,
+  named: string,
+  external_id: string | undefined,
+): Promise<void> {
+  const kind = PERSON_IS[service];
 
-  if (!connector || !connector.url) {
+  if (kind === "user_id") {
+    // The message itself can be there: the bridge says it back, too.
+    const { data: chat, error } = await client
+      .from("messages")
+      .select("id")
+      .eq("organization_id", organization_id)
+      .eq("organization_address", organization_address)
+      .eq("service", service)
+      .eq("conversation_address", named)
+      .or(`external_id.is.null,external_id.neq."${external_id}"`)
+      .limit(1);
+    if (error || chat.length) return;
+  }
+
+  const { error } = await client
+    .from("contacts_addresses")
+    .upsert({
+      organization_id,
+      organization_address,
+      service,
+      address,
+      extra: { [kind]: named },
+    });
+
+  if (error) {
+    log.warn("Could not record a contact's address on the service", {
+      organization_id,
+      address,
+      error: error.message,
+    });
+  }
+}
+
+async function dispatch(client: Client, message: MessageRow): Promise<void> {
+  const { service } = message;
+
+  if (!isBridged(service) || !bridgeOf(service).url) {
     throw new Error(`No connector configured for service '${service}'`);
   }
+
+  const connector = bridgeOf(service);
 
   log.info(`Dispatching message ${message.id} to ${service} connector`, {
     message_id: message.id,
@@ -190,37 +236,27 @@ async function dispatch(client: Client, message: MessageRow): Promise<void> {
         conversation_address?: string;
       };
 
+      // Before the message is, which the bridge can say back meanwhile: it
+      // comes under the address recorded.
+      const named = result.conversation_address;
+      const written = message.conversation_address;
+      if (named && written && named !== written) {
+        await recordAddress(
+          client,
+          service,
+          message,
+          written,
+          named,
+          result.external_id,
+        );
+      }
+
       await commitDispatchedMessage({
         client,
         messageId: message.id,
         externalId: result.external_id,
         status: { [result.status || "accepted"]: new Date().toISOString() },
       });
-
-      // The address the service files the person under, where the record's
-      // is written another way: recorded on the contact, where the webhook's
-      // addressBook files their answers, as whatsapp-dispatcher does.
-      const named = result.conversation_address;
-      const written = message.conversation_address;
-      if (named && written && named !== written) {
-        const { error } = await client
-          .from("contacts_addresses")
-          .upsert({
-            organization_id: message.organization_id,
-            organization_address: message.organization_address,
-            service: message.service,
-            address: written,
-            extra: { phone_number: named },
-          });
-
-        if (error) {
-          log.warn("Could not record a contact's address on the service", {
-            organization_id: message.organization_id,
-            address: message.conversation_address,
-            error: error.message,
-          });
-        }
-      }
     } catch (error) {
       // Network failures (connector down/unreachable) are transient.
       const transient = !(error instanceof ConnectorError) || error.transient;

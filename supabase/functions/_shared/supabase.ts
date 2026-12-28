@@ -127,6 +127,8 @@ export type {
   OrganizationExtra,
   OrganizationVault,
   PreprocessingConfig,
+  TelegramContactAddressExtra,
+  TelegramOrganizationAddressExtra,
   TikTokContactAddressExtra,
   TikTokOrganizationAddressExtra,
   ToolConfig,

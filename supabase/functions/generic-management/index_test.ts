@@ -7,7 +7,7 @@
 //   cd supabase/functions
 //   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=<its key> \
 //     SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
-//     deno test --allow-env --allow-net whatsapp-web-management
+//     deno test --allow-env --allow-net generic-management
 //
 // Without them the tests are skipped.
 import { deepStrictEqual } from "node:assert/strict";

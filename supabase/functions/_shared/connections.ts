@@ -33,15 +33,15 @@ export function isQuotaError(error: unknown): boolean {
  * Flows call it before any step outside the database, so a refusal leaves
  * nothing half-done at the provider (a WhatsApp number subscribed to our app,
  * say, with no account here to receive it). The account is matched by address
- * when the flow knows it, else by WABA.
+ * when the flow knows it, else by its phone number or its WABA.
  */
 export async function canConnect(
   client: SupabaseClient<Database>,
   organization_id: string,
   service: Service,
-  match: { address?: string; waba_id?: string },
+  match: { address?: string; phone_number?: string; waba_id?: string },
 ): Promise<boolean> {
-  if (match.address || match.waba_id) {
+  if (match.address || match.phone_number || match.waba_id) {
     let query = client
       .from("organizations_addresses")
       .select("address")
@@ -52,6 +52,8 @@ export async function canConnect(
 
     query = match.address
       ? query.eq("address", match.address)
+      : match.phone_number
+      ? query.eq("extra->>phone_number", match.phone_number)
       : query.eq("extra->>waba_id", match.waba_id!);
 
     const { data } = await query.limit(1).throwOnError();

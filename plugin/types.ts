@@ -17,7 +17,8 @@ export type Service =
   | "discord"
   | "teams"
   | "whatsapp-web"
-  | "tiktok";
+  | "tiktok"
+  | "telegram";
 
 // ── Content parts ───────────────────────────────────────────────────────
 
