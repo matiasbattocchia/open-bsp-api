@@ -278,9 +278,9 @@ tools:
 Once your organization has answered a contact, the agent stays quiet until they
 write again. An answer is anything that goes out from the organization, from the
 API or a companion device: a message, a file, a reaction, a campaign, an
-automatic greeting. That includes what the agent's own tools send through the
-API, unless the message carries the agent's id as its `agent_id` (MCP and HTTP
-tools get it in the `agent-id` header).
+automatic greeting. Only what `agent-client` itself writes is the agent's:
+everything that comes in through the API counts as a person's, what the agent's
+own tools send there included.
 
 > [!IMPORTANT]
 > This project prioritizes a decoupled architecture between communication and
