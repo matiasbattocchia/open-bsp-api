@@ -33,6 +33,7 @@ export async function askBridge(
     method,
     headers: {
       Authorization: `Bearer ${BRIDGE_TOKEN}`,
+      "Bridge-Contract": "2",
       "Content-Type": "application/json",
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -72,6 +73,14 @@ export async function callBridge(
  * else holds the number. */
 export function sessionPath(address: string, organization_id: string): string {
   return `/sessions/${encodeURIComponent(address)}@${
+    encodeURIComponent(organization_id)
+  }`;
+}
+
+/** Where the bridge posts an organization's sessions (generic-webhook): under
+ * SUPABASE_URL, which the bridge has to reach. */
+export function streamUrl(organization_id: string): string {
+  return `${Deno.env.get("SUPABASE_URL")}/functions/v1/whatsapp-web-webhook/${
     encodeURIComponent(organization_id)
   }`;
 }

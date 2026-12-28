@@ -1131,19 +1131,22 @@ Web multidevice protocol** via a companion bridge service:
        build: https://github.com/matiasbattocchia/open-bsp-whatsmeow.git
        environment:
          DATABASE_URL: postgres://postgres:postgres@db:5432/postgres
-         OPENBSP_URL: http://kong:8000/functions/v1
          BRIDGE_TOKEN: <generate a long random secret>
        ports: ["8081:8081"]
    ```
 
    `DATABASE_URL` can point at the same Postgres as OpenBSP (the bridge keeps to
    its own `whatsmeow` schema) or a separate one. On hosted Supabase use the
-   Supavisor pooler (port 6543).
+   session pooler (port 5432): the bridge does not start behind the transaction
+   one (port 6543).
 
-   The bridge has to be v0.4.1 or later. Upgrade it first and OpenBSP after; to
-   go back, OpenBSP first. With a bridge older than v0.4.0 messages wait for the
-   upgrade, and fail if it takes more than 12 hours; v0.4.0 refuses a file that
-   is sent again.
+   The bridge posts what it receives to OpenBSP's `SUPABASE_URL`, so it has to
+   reach that address.
+
+   The bridge has to be v0.6.0 or later. Upgrade it first and OpenBSP after; to
+   go back, OpenBSP first. If it has an `OPENBSP_URL`, keep it: a number paired
+   before is delivered there until it is paired again, or a `PATCH` of its
+   session moves it.
 
 2. Tell the edge functions where the bridge is (`supabase/functions/.env`
    locally, or `supabase secrets set` on hosted):

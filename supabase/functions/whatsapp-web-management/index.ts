@@ -23,6 +23,7 @@ import {
   endSession,
   sessionPath,
   type SessionWord,
+  streamUrl,
   takeSessionWord,
 } from "../_shared/whatsapp_web.ts";
 
@@ -128,9 +129,12 @@ app.post(
     }
 
     const result = await callBridge("POST", "/sessions", {
-      organization_id,
+      owner: organization_id,
       phone_number,
       agent_id,
+      webhook_url: streamUrl(organization_id),
+      // One item a post: 20 large ones do not fit a function's CPU.
+      limit: 1,
       ...(history_days > 0
         ? { history_since: historySince(history_days).toISOString() }
         : { no_history: true }),

@@ -39,6 +39,9 @@ const TOKEN = "a-token-of-the-tests";
 let asked: string[] = [];
 let bridgeAnswers: number[] = [];
 
+/** The last pairing the bridge was asked for, and by which contract. */
+let pairing: Record<string, unknown> = {};
+
 /** The answers to the words, by the session that said each. The bridge ends no
  * session before it has this one's, or gives up on it. */
 const answering = new Map<string, Promise<Response>>();
@@ -74,6 +77,11 @@ async function management() {
       const { pathname } = new URL(request.url);
       asked.push(`${request.method} ${pathname}`);
       const status = bridgeAnswers.shift() ?? 200;
+
+      if (request.method === "POST") {
+        const contract = request.headers.get("Bridge-Contract");
+        pairing = { contract, ...await request.json() };
+      }
 
       const answer = answering.get(pathname);
       if (request.method === "DELETE" && answer) {
@@ -321,6 +329,43 @@ const PAIRED: Word = {
   extra: { device_jid: "5550100:7@s.whatsapp.net" },
 };
 const RECONNECTED: Word = { event: "connected" };
+
+test("a pairing asks for the organization's stream, an item a post", async () => {
+  const client = createUnsecureClient();
+  const { data: { id: organization_id } } = await client
+    .from("organizations")
+    .insert({ name: "Pairing" })
+    .select("id")
+    .single()
+    .throwOnError();
+  const { id, token } = await admin(organization_id);
+
+  try {
+    const take = await management();
+    const response = await take(
+      new Request("http://localhost/whatsapp-web-management/sessions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ organization_id, history_days: 0 }),
+      }),
+    );
+    await response.body?.cancel();
+
+    deepStrictEqual([response.status, pairing], [200, {
+      contract: "2",
+      owner: organization_id,
+      webhook_url: `${
+        Deno.env.get("SUPABASE_URL")
+      }/functions/v1/whatsapp-web-webhook/${organization_id}`,
+      limit: 1,
+      no_history: true,
+    }]);
+  } finally {
+    await client.from("organizations").delete().eq("id", organization_id)
+      .throwOnError();
+    await client.auth.admin.deleteUser(id);
+  }
+});
 
 test("a pairing connects the number, and takes it from another organization", async () => {
   const { address, account, elsewhere } = await after([PAIRED], {
