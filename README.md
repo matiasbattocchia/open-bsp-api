@@ -1255,7 +1255,7 @@ and answers go out as the account.
    # docker-compose excerpt
    services:
      gotd-bridge:
-       image: ghcr.io/matiasbattocchia/open-bsp-gotd:v0.2.1
+       image: ghcr.io/matiasbattocchia/open-bsp-gotd:v0.3.0
        environment:
          PORT: 8082
          DATABASE_URL: postgres://postgres:postgres@db:5432/postgres
@@ -1277,9 +1277,10 @@ and answers go out as the account.
    The bridge posts what it receives to OpenBSP's `SUPABASE_URL`, so it has to
    reach that address.
 
-   The bridge has to be v0.3.0 or later. Earlier ones bring no messages from
-   before the pairing, and those before v0.2.1 deliver the login codes Telegram
-   sends the account: whoever reads its messages could sign in as it.
+   The bridge has to be v0.3.0 or later. With an earlier one, a member who pairs
+   a number while a colleague is pairing it gets the colleague's account; those
+   before v0.2.1 also deliver the login codes Telegram sends the account, and
+   whoever reads its messages could sign in as it.
 
    A session's keys are the account itself. To keep them encrypted in the
    database, set `SEALER`, as
