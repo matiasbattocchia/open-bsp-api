@@ -22,7 +22,8 @@ import * as log from "./logger.ts";
  * or an echo) and insert a status-only row of its own, and the function folds
  * that row's status into ours and deletes it. Our row survives, carrying the
  * authoritative content, the agent metadata and the id the UI/agent already
- * rendered. A webhook landing mid-merge waits for it and updates our row.
+ * rendered. A webhook landing mid-merge waits for it and updates our row; one
+ * mid-way when the merge starts makes it wait, and start again.
  *
  * The messages realtime/notify trigger fires on insert/update, not delete, so
  * removing the webhook's row is not pushed to clients: a UI that already
@@ -46,13 +47,25 @@ export async function commitDispatchedMessage({
   // armed can say so.
   const patch: Record<string, Json> = { pending: null, ...status };
 
-  const { data: merged } = await client
-    .rpc("commit_dispatched_message", {
-      message_id: messageId,
-      status: patch,
-      ...(externalId && { external_id: externalId }),
-    })
-    .throwOnError();
+  const commit = async () => {
+    const { data } = await client
+      .rpc("commit_dispatched_message", {
+        message_id: messageId,
+        status: patch,
+        ...(externalId && { external_id: externalId }),
+      })
+      .throwOnError();
+
+    return data;
+  };
+
+  // A webhook storing its row at this very moment takes the id between the
+  // function's delete, which doesn't see the row yet, and its update (23505).
+  // The row is there by then, so the second time folds it in.
+  const merged = await commit().catch((error) => {
+    if (error.code !== "23505") throw error;
+    return commit();
+  });
 
   if (merged) {
     log.warn("A webhook row already owned this external_id; merged it", {
