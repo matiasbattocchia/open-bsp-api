@@ -101,9 +101,11 @@ begin
     and r.status = 'delivered';
 
   -- Delivered, but the row changed while it was out: the newer data is a
-  -- change of its own, due at once.
+  -- change of its own, due at once. An update, whatever went out before it: the
+  -- endpoint has the row already.
   update public.webhook_deliveries d
   set
+    action = 'update',
     claimed_at = null,
     due_at = now(),
     armed_at = now(),
