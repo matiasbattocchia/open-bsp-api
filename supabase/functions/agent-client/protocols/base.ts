@@ -76,6 +76,19 @@ export interface ResponseContext {
 }
 
 /**
+ * What `respond` says of itself. An agent may have no instructions, so this is
+ * where a model learns whom it is talking to: without it, a comment under its
+ * post reads as something its owner shows it, and the contact gets notes on
+ * their own words. It holds on a local chat too, whose user is a member.
+ */
+export const RESPOND_DESCRIPTION = [
+  "Default tool. Always call this to send messages to the user, unless you need to call another tool first.",
+  "The user is the person this chat is with, and gets your messages at once, exactly as you write them: talk to them, not about them.",
+  "A <comment> is what the user wrote under one of your organization's posts (<on-post>): answer it as said to you, never describe it, translate it or offer replies to it.",
+  "Call with an empty messages array to skip responding.",
+].join(" ");
+
+/**
  * The tool name as the model meant it, not as the provider spelled it.
  * gpt-oss (harmony) leaks its own framing into the name it emits — a
  * `functions.` namespace prefix, or a trailing `<|channel|>commentary`

@@ -16,6 +16,7 @@ import {
   inContext,
   normalizeToolName,
   type RequestContext,
+  RESPOND_DESCRIPTION,
   type ResponseContext,
 } from "./base.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -58,8 +59,7 @@ const RESPOND_FUNCTION_NAME = "respond";
 const RESPOND_TOOL: ResponsesTool = {
   type: "function",
   name: RESPOND_FUNCTION_NAME,
-  description:
-    "Default tool. Always call this to send messages to the user, unless you need to call another tool first. Call with an empty messages array to skip responding.",
+  description: RESPOND_DESCRIPTION,
   strict: false,
   parameters: {
     type: "object",
