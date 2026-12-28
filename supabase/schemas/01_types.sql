@@ -7,7 +7,8 @@ create type public.service as enum (
   'discord',
   'teams',
   'whatsapp-web',
-  'tiktok'
+  'tiktok',
+  'telegram'
 );
 
 create type public.webhook_operation as enum ('insert', 'update');

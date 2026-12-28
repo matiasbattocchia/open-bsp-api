@@ -247,6 +247,10 @@ execute function public.local_message_to_agent();
 --
 -- A message's first read or typing has no earlier value: `is distinct from`
 -- counts null → value as a change, where `<>` yields null and never fires.
+--
+-- A read by who read it (an object, see Receipt) is what the service said, as
+-- the account read a group on its phone, and one mark can say it of hundreds
+-- of messages (generic-webhook): nothing is owed for it.
 create trigger handle_mark_as_read_to_dispatcher
 after update
 on public.messages
@@ -256,7 +260,10 @@ when (
   and new.service not in ('local'::public.service, 'slack'::public.service)
   and new.content ->> 'kind' is distinct from 'comment'
   and (
-    (old.status ->> 'read') is distinct from (new.status ->> 'read')
+    (
+      (old.status ->> 'read') is distinct from (new.status ->> 'read')
+      and jsonb_typeof(new.status -> 'read') is distinct from 'object'
+    )
     or (old.status ->> 'typing') is distinct from (new.status ->> 'typing')
   )
   and (new.status ->> 'pending') is not null

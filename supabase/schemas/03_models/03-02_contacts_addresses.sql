@@ -144,6 +144,14 @@ on public.contacts_addresses
 using btree ((extra->>'phone_number'))
 where service in ('whatsapp', 'whatsapp-web');
 
+-- Lookup by Telegram id: the contact a person is filed under when the account
+-- wrote to them first by their number or @handle, as telegram-dispatcher
+-- records it from the send's answer (generic-webhook).
+create index contacts_addresses_user_id_idx
+on public.contacts_addresses
+using btree (organization_id, organization_address, (extra->>'user_id'))
+where service = 'telegram' and extra->>'user_id' is not null;
+
 -- What changed since a time: a client syncing contacts asks for the rows
 -- updated since its last read, oldest first. Organization first, as in
 -- messages_org_updated_at_idx: a request that names no organization still

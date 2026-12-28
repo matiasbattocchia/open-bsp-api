@@ -30,6 +30,7 @@ as $$
       when 'tiktok' then 6000
       when 'slack' then 40000
       when 'whatsapp-web' then 65536
+      when 'telegram' then case type when 'file' then 1024 else 4096 end
     end
   end;
 $$;

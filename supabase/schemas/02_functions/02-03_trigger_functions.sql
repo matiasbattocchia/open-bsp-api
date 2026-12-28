@@ -674,8 +674,9 @@ $$;
 -- Whichever comes first is the row (the webhooks upsert an edit or a delete on
 -- its message's external_id), and the later word wins:
 --
---   an edit landing on its message changes the text and who it names, nothing
---     else, and an older edit than the row's changes nothing;
+--   an edit landing on its message changes the text and who it names, and the
+--     medium when it brings one (Telegram's), nothing else, and an older edit
+--     than the row's changes nothing;
 --   an edit landing on a row still without content (a receipt or a delete that
 --     came before its message) is kept whole, as one that comes first is;
 --   anything else landing on an edited message, as the message itself arriving
@@ -706,11 +707,27 @@ begin
       new.status := new.status - 'edited';
     elsif old.content <> '{}'::jsonb then
       -- An absent `mentions` is null, which the merge takes as removal: the
-      -- edit's mentions replace the message's.
+      -- edit's mentions replace the message's. So does its medium, whole: what
+      -- the old file said and the new one doesn't goes, and what was read from
+      -- the old one (`artifacts`) with it.
       new.content := jsonb_build_object(
         'text', new.content->'text',
         'mentions', new.content->'mentions'
-      );
+      ) || case
+        when new.content ? 'file' then jsonb_build_object(
+          'type', new.content->'type',
+          'kind', new.content->'kind',
+          'file', coalesce(
+            (
+              select jsonb_object_agg(k, null)
+              from jsonb_object_keys(old.content->'file') as k
+            ),
+            '{}'::jsonb
+          ) || (new.content->'file'),
+          'artifacts', null
+        )
+        else '{}'::jsonb
+      end;
     end if;
   elsif old.status ? 'edited' then
     new.content := new.content - 'text' - 'mentions';

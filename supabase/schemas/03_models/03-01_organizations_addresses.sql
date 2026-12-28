@@ -20,7 +20,7 @@ create table public.organizations_addresses (
   -- warns, and whoever can reconnect the account gets an email. null while
   -- the account works, and after a member disconnects it themselves.
   -- { reason, until?: ISO, detail?: text } — reason is one of:
-  --   logged_out  WhatsApp unlinked the device (WhatsApp Web)
+  --   logged_out  the linked device was unlinked (WhatsApp Web, Telegram)
   --   banned      the number or account was barred; a ban that says when it
   --               lifts carries `until`
   --   expired     the token died
@@ -30,7 +30,8 @@ create table public.organizations_addresses (
   --   deleted     the number or its account no longer exists
   --   violation   Meta reported a policy violation
   --   restricted  Meta limited what the account may do for a while
-  --               (`until`), e.g. starting conversations
+  --               (`until`), e.g. starting conversations; Telegram froze it:
+  --               it reads and cannot send
   --   locked      Meta refused to send because the account is locked
   --   moved       another organization connected the account since (see
   --               move_account)

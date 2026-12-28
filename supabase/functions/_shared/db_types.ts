@@ -2207,6 +2207,7 @@ export type Database = {
         | "teams"
         | "whatsapp-web"
         | "tiktok"
+        | "telegram"
       webhook_operation: "insert" | "update"
       webhook_table:
         | "messages"
@@ -3051,6 +3052,7 @@ export const Constants = {
         "teams",
         "whatsapp-web",
         "tiktok",
+        "telegram",
       ],
       webhook_operation: ["insert", "update"],
       webhook_table: [

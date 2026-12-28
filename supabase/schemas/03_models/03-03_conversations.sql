@@ -75,8 +75,8 @@ create table public.conversations (
   -- kind, and ensureConversation re-resolves precisely while it is null. Every
   -- other path fills it — before_insert_on_conversations defaults it to
   -- `direct`, which is what a conversation minted from an incoming message is
-  -- unless a connector said otherwise (generic-webhook states `group` for
-  -- whatsapp-web group JIDs before the message lands).
+  -- unless a connector said otherwise (generic-webhook states `group` for a
+  -- group of whatsapp-web or telegram before the message lands).
   type text,
   -- Holds ingestor-owned facts (is_bot_member, is_multiple, channel_archived,
   -- topic, purpose) as well as cosmetic ones. Safe together because 05-03 grants no
