@@ -27,9 +27,11 @@ function readText<T extends Said>({ entities, rich: _rich, ...said }: T) {
     ...said,
     ...(text && entities && { text: entitiesToMarkdown(text, entities) }),
     ...(mentions && {
-      mentions: mentions.map(({ address, name, username }) => ({
+      mentions: mentions.map(({ address, name = "", username = "" }) => ({
         ...(address && { address }),
-        name: (name || username || "").replace(/^@/, ""),
+        ...((name || username) && {
+          name: (name || username).replace(/^@/, ""),
+        }),
       })),
     }),
     ...(quote && {

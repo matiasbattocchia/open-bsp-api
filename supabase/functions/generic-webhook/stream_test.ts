@@ -304,6 +304,31 @@ test("a post's items land in their order, in the path's organization", () =>
     deepStrictEqual(await data!.text(), "a menu");
   }, { paired: false }));
 
+test("a mention is stored as WhatsApp says it, by its address alone", () =>
+  stream(async (post, rows) => {
+    const mentions = [{ address: "5550102" }, { address: "all", name: "all" }];
+    const named = text("m1", "@5550102 @all lunch");
+    (named.content as Row).mentions = mentions;
+    const edited = {
+      conversation_address: ANA,
+      sender_address: ANA,
+      text: "@5550102 @all dinner",
+      mentions,
+      timestamp: AT,
+    };
+
+    await post(
+      batch({ messages: [named, text("m2")] }),
+      batch({ edits: [{ original_message_id: "m2", ...edited }] }),
+    );
+
+    const { messages: { m1, m2 } } = await rows();
+    deepStrictEqual([m1.content.mentions, m2.content.mentions], [
+      mentions,
+      mentions,
+    ]);
+  }));
+
 test("a post cut short goes further when it comes again", () =>
   stream(async (post, rows) => {
     const ids = ["m1", "m2", "m3", "m4", "m5"];
