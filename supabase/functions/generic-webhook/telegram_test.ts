@@ -181,6 +181,56 @@ test("what a poll adds up to is nobody's message", () =>
     deepStrictEqual(await messages(), {});
   }));
 
+test("a pairing's history is stored as past, once", () =>
+  telegram(async ({ me, post, messages }) => {
+    const past = text("asked", ANA, { status: { read: at(0) } });
+    const history = {
+      history: true,
+      request: "a1b2c3d4e5f60718",
+      messages: [
+        past,
+        text("answered", undefined, { status: { read: at(1) } }),
+        text("file", ANA, {
+          content: {
+            version: "1",
+            type: "data",
+            kind: "media_placeholder",
+            data: {},
+            text: "Our menu",
+            file: { mime_type: "application/pdf", size: 6, name: "menu.pdf" },
+          },
+          status: { read: at(2), errors: ["media not imported"] },
+        }),
+      ],
+    };
+    // heard live, as the chat's history was on its way
+    const live = text("live", ANA, { timestamp: at(3) });
+    await post({ messages: [live] });
+    await post(history);
+    const once = await messages();
+    await post(history);
+    await post({ ...history, messages: [{ ...live, status: past.status }] });
+
+    const { live: heard, ...imported } = await messages();
+    const { live: _live, ...before } = once;
+    deepStrictEqual(imported, before);
+    deepStrictEqual(
+      Object.fromEntries(
+        Object.entries(imported).map(([id, { sender_address, status }]) => [
+          id,
+          [sender_address ?? me, status],
+        ]),
+      ),
+      {
+        asked: [ANA, { read: at(0) }],
+        answered: [me, { read: at(1) }],
+        file: [ANA, { read: at(2), errors: ["media not imported"] }],
+      },
+    );
+    // what wakes the agent is the live one alone, and it still does
+    deepStrictEqual("pending" in heard.status, true);
+  }));
+
 test("a text is stored with its formatting written in it", () =>
   telegram(async ({ post, messages }) => {
     await post({

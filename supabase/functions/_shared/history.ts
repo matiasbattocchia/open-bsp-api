@@ -1,5 +1,5 @@
-// How far back the messages of a WhatsApp number go when it connects: the
-// `history_days` of a signup (whatsapp) or a pairing (whatsapp-web).
+// How far back the messages of an account go when it connects: the
+// `history_days` of a signup (whatsapp) or a pairing (whatsapp-web, telegram).
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import type {
   WebhookValueHistory,

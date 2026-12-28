@@ -401,7 +401,7 @@ Template routes take a JSON body \`{"organization_id": "<uuid>", "organization_a
 
 | Path | Method | Description |
 |------|--------|-------------|
-| /functions/v1/telegram-management/sessions | POST | Link an account (signed in, not with an API key): \`{"organization_id": "<uuid>", "phone_number"?: "5491155551234"}\` answers a \`session_id\` and its \`status\`. With a number, Telegram sends it a code (\`needs_code\`, \`code\` says by which way); without one, \`qr_code\` is what to scan in Telegram's app |
+| /functions/v1/telegram-management/sessions | POST | Link an account (signed in, not with an API key): \`{"organization_id": "<uuid>", "phone_number"?: "5491155551234", "history_days"?: 30}\` answers a \`session_id\` and its \`status\`. With a number, Telegram sends it a code (\`needs_code\`, \`code\` says by which way); without one, \`qr_code\` is what to scan in Telegram's app. \`history_days\` is how many days of its past messages to bring, 0 (none) to 180; 30 when omitted |
 | /functions/v1/telegram-management/sessions/pending/<session_id> | GET | How the pairing goes: \`status\` (pending, needs_code, needs_password, paired, error), \`qr_code\`, which changes, \`code\`, \`password_hint\`, and \`reason\` on an error |
 | /functions/v1/telegram-management/sessions/pending/<session_id> | POST | Its next step: \`{"code": "<the code>"}\`, \`{"resend": true}\` for another one, or \`{"password": "<the account's two-step password>"}\` when it has one. A wrong one is a 422, \`cause.code\` being \`code_invalid\` or \`password_invalid\`; a resend too soon, a 429 with \`cause.retry_after\` in seconds |
 

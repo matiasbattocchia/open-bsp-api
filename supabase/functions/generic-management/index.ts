@@ -104,8 +104,8 @@ function routes(service: BridgedService) {
   // their own (see requireScope).
   //
   // history_days is how much of the past to bring, 0 (none) to 180, 30 by
-  // default. The phone hears the ask when it pairs, and not again. Only where
-  // the platform gives it then (WhatsApp): Telegram's bridge passes over it.
+  // default. It is asked for with the pairing, and not again: of the phone on
+  // WhatsApp, of the platform by the bridge itself on Telegram.
   app.post(
     "/sessions",
     requireRoles(["member", "admin", "owner"]),

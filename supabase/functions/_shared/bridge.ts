@@ -285,9 +285,9 @@ async function endStraySessions(
 export type SessionWord = {
   /**
    * Also `replaced`, another connection took the session over,
-   * `client_outdated`, WhatsApp refuses the bridge's client, and
-   * `profile`, what the platform shows of the account: words a newer bridge
-   * may add are taken and left.
+   * `client_outdated`, WhatsApp refuses the bridge's client, `profile`, what
+   * the platform shows of the account, and `history_done`, a chat's history
+   * came whole: words a newer bridge may add are taken and left.
    */
   event: string;
   /** The word's own id, and when it was said, to the second. Contract 1 tells
@@ -576,6 +576,9 @@ export async function takeSessionWord(
     // The contract's link-state word, which the bridge answers by reconnecting
     // on its own: nothing to read, and no news.
     log.info("Session disconnected, reconnecting", { address });
+  } else if (event === "history_done") {
+    // One chat's part of a pairing's history is all here (Telegram): nobody
+    // waits for it.
   } else {
     // One a newer bridge added: read nothing of, and said.
     log.warn("Session event not read", { event, address });

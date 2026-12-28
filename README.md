@@ -1277,9 +1277,9 @@ and answers go out as the account.
    The bridge posts what it receives to OpenBSP's `SUPABASE_URL`, so it has to
    reach that address.
 
-   The bridge has to be v0.2.1 or later: earlier ones deliver the login codes
-   Telegram sends the account, and whoever reads its messages could sign in as
-   it.
+   The bridge has to be v0.3.0 or later. Earlier ones bring no messages from
+   before the pairing, and those before v0.2.1 deliver the login codes Telegram
+   sends the account: whoever reads its messages could sign in as it.
 
    A session's keys are the account itself. To keep them encrypted in the
    database, set `SEALER`, as
@@ -1307,7 +1307,8 @@ Through the API, signed in as a member (an API key can't):
 
 1. `POST /telegram-management/sessions` with `{organization_id}` returns a
    `session_id` and a QR code string; add `phone_number` to have Telegram send a
-   code instead.
+   code instead, and `history_days` for another stretch of the past than 30 days
+   (0 for none).
 2. Poll
    `GET /telegram-management/sessions/pending/:session_id?organization_id=…`
    until its `status` is `paired`. The QR code changes, so show the latest.
@@ -1326,7 +1327,9 @@ like any other service. What is particular to it:
   had one with them already, which goes on there.
 - **Of the channels, only those the account runs arrive,** not the ones it
   follows.
-- **Messages from before the pairing are not brought.**
+- **The past is as much as you ask for when connecting:** from none to 180 days,
+  30 unless you say otherwise. It arrives the latest conversation first, and
+  counts as read. Its files are named, and not brought.
 - **The chats where Telegram hands out login codes never arrive.**
 - **A text takes up to 4096 characters,** a file's caption 1024.
 
