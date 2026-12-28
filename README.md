@@ -275,6 +275,13 @@ tools:
 - HTTP client
 - Calculator
 
+Once your organization has answered a contact, the agent stays quiet until they
+write again. An answer is anything that goes out from the organization, from the
+API or a companion device: a message, a file, a reaction, a campaign, an
+automatic greeting. That includes what the agent's own tools send through the
+API, unless the message carries the agent's id as its `agent_id` (MCP and HTTP
+tools get it in the `agent-id` header).
+
 > [!IMPORTANT]
 > This project prioritizes a decoupled architecture between communication and
 > agent logic. Advanced agents built with frameworks like the OpenAI SDK or

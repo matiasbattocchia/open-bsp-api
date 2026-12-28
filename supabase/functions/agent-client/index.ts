@@ -18,6 +18,7 @@ import {
   type MessageInsert,
   type MessageRow,
   type OutgoingMessage,
+  type OutgoingStatus,
   type Part,
   POST_KINDS,
   type TextPart,
@@ -37,7 +38,7 @@ import type {
 } from "./protocols/base.ts";
 import { getFileMetadata } from "../_shared/media.ts";
 import { splitText } from "../_shared/split_text.ts";
-import { chatOfComment, holdsComments, readChat } from "../_shared/chat.ts";
+import { chatOfComment, readChat } from "../_shared/chat.ts";
 import { readReach, type Send, unsendable } from "../_shared/inbox.ts";
 
 const sanitizeLabel = (label: string) => {
@@ -406,6 +407,46 @@ Deno.serve(async (req) => {
       ? m.agent_id !== null && m.agent_id !== dmAI?.id && !isInternal(m)
       : fromContact(m);
 
+  // WHETHER THE MESSAGE IS STILL TO BE ANSWERED
+  //
+  // Asked of the chat as it stands after the delay, before each request to the
+  // model and before its answer goes out. What settles it, if anything:
+  //
+  //  - a newer message of the peer's, by arrival: it has a run of its own,
+  //    which answers it with this one in view;
+  //  - an answer of the organization's: anything that went out from it after
+  //    the peer last wrote (a reaction writes nothing), save the agent's own.
+  //    By when things were said, as a message can reach us after the reply to
+  //    it. Once the peer writes again, the agent may answer.
+  const settledBy = (chat: MessageRow[]) => {
+    const newest = getNewestIncomingMessage(incoming, chat, fromPeer);
+
+    if (newest && newest.id !== incoming.id) return newest;
+
+    // WhatsApp says when in whole seconds. Within one, by arrival; and of two
+    // that arrived together, the organization's comes after: a greeting that
+    // goes out at once is stored with the message it greets.
+    const second = (m: MessageRow) => Math.floor(+new Date(m.timestamp) / 1000);
+    const inOrder = (a: MessageRow, b: MessageRow) =>
+      second(a) - second(b) ||
+      +new Date(a.created_at) - +new Date(b.created_at);
+    const last = chat
+      .filter((m) => fromPeer(m) && m.content.kind !== "reaction")
+      .sort(inOrder).at(-1);
+
+    // Not a note, nor a failed message, nor one the service put off, until then.
+    const wentOut = (m: MessageRow) => {
+      const { failed, pending, rescheduled } = m.status as OutgoingStatus;
+
+      return !isInternal(m) && !failed && !(pending && rescheduled);
+    };
+
+    return chat.find((m) =>
+      !fromPeer(m) && m.agent_id !== agent?.id && wentOut(m) &&
+      (!last || inOrder(m, last) >= 0)
+    );
+  };
+
   // WAIT FOR A NEWER MESSAGE
 
   const delay = (agent?.extra?.response_delay_seconds ?? RESPONSE_DELAY_SECS) *
@@ -419,45 +460,57 @@ Deno.serve(async (req) => {
 
   // RETRIEVE MESSAGES
 
-  // The chat: a contact's comments too.
-  const messagesMixedVersions = await readChat<MessageRow>(client, conv, "*", {
-    scope: (q) =>
-      q
-        .gt(
-          "timestamp",
-          new Date(+new Date() - MESSAGES_TIME_LIMIT).toISOString(),
-        ) // Time constraint for the conversation.
-        .lte("timestamp", new Date().toISOString()), // Scheduled messages have a future timestamp.
-    limit: MESSAGES_QUANTITY_LIMIT, // Size constraint for the conversation.
-  });
+  // The chat: a contact's comments too. `spoken` leaves out the record-only
+  // rows, which a run writes as it goes and could fill the limit with.
+  const readMessages = async ({ spoken = false } = {}) => {
+    const messagesMixedVersions = await readChat<MessageRow>(
+      client,
+      conv,
+      "*",
+      {
+        scope: (q) => {
+          const recent = q
+            .gt(
+              "timestamp",
+              new Date(+new Date() - MESSAGES_TIME_LIMIT).toISOString(),
+            ) // Time constraint for the conversation.
+            .lte("timestamp", new Date().toISOString()); // Scheduled messages have a future timestamp.
 
-  // v0 is out of support: rows that predate the v1 content schema are
-  // simply not part of the context window any more.
-  const messages = messagesMixedVersions
-    .filter((m) => m.content.version === "1") as MessageRow[];
+          return spoken ? recent.is("content->internal", null) : recent;
+        },
+        limit: MESSAGES_QUANTITY_LIMIT, // Size constraint for the conversation.
+      },
+    );
 
-  // Query was done in descending order to apply the limit.
-  // We need the messages in chronological order, though.
-  messages.reverse();
+    // v0 is out of support: rows that predate the v1 content schema are
+    // simply not part of the context window any more. Nor is a row that holds
+    // nothing yet, as a receipt or a delete that came before its message.
+    const messages = messagesMixedVersions
+      .filter((m) => m.content.version === "1") as MessageRow[];
 
-  // CHECK IF THERE IS A NEWER MESSAGE
-  const newestMessage = getNewestIncomingMessage(incoming, messages, fromPeer);
+    // Query was done in descending order to apply the limit.
+    // We need the messages in chronological order, though.
+    return messages.reverse();
+  };
 
-  // The incoming message can fall outside the context window — a timestamp
-  // older than it, as a backfill's has, or crowded out by newer ones — and
-  // with no newer peer message there is nothing in view to answer.
-  if (!newestMessage) {
+  const messages = await readMessages();
+
+  const settled = settledBy(messages);
+
+  if (settled) {
     log.info(
-      `Message ${incoming.id} is outside the context window of conversation ${conv.id}. Skipping response.`,
+      `Message ${settled.id} settles ${incoming.id} in conversation ${conv.id}. Skipping response.`,
     );
 
     return new Response("ok", { headers: corsHeaders });
   }
 
-  if (newestMessage.id !== incoming.id) {
-    // Then the newest message is not the incoming one that triggered this edge function.
+  // The incoming message can fall outside the context window — a timestamp
+  // older than it, as a backfill's has, or crowded out by newer ones — and
+  // with no newer peer message there is nothing in view to answer.
+  if (!messages.some((m) => m.id === incoming.id)) {
     log.info(
-      `Newer message ${newestMessage.id} found for conversation ${conv.id}. Skipping response.`,
+      `Message ${incoming.id} is outside the context window of conversation ${conv.id}. Skipping response.`,
     );
 
     return new Response("ok", { headers: corsHeaders });
@@ -751,50 +804,6 @@ Deno.serve(async (req) => {
    * context.tools -> tools + expanded mcp tools
    */
 
-  // A peer message newer than the incoming one. It has a run of its own,
-  // which answers it with this one in view: this run then stops, wherever it
-  // is.
-  const newerPeerMessage = async (): Promise<MessageRow | null> => {
-    // In the chat: a newer comment of the contact's counts too.
-    if (holdsComments(conv)) {
-      return (await readChat<MessageRow>(client, conv, "*", {
-        scope: (q) =>
-          q.not("sender_address", "is", null).gt(
-            "created_at",
-            incoming.created_at,
-          ),
-        limit: 1,
-      }))[0] ?? null;
-    }
-
-    // The organization is named for the index by arrival, which starts with it:
-    // without it a chat of tens of thousands of messages is read whole.
-    const newerQuery = client
-      .from("messages")
-      .select()
-      .eq("organization_id", organization_id)
-      .eq("conversation_id", conv.id)
-      .gt("created_at", incoming.created_at);
-
-    // The fromPeer predicate, expressed as filters the database can apply.
-    if (conv.service === "local") {
-      newerQuery
-        .not("agent_id", "is", null)
-        .neq("agent_id", agent.id)
-        .is("content->internal", null);
-    } else {
-      newerQuery.not("sender_address", "is", null);
-    }
-
-    const { data } = await newerQuery
-      .order("created_at", { ascending: true })
-      .limit(1)
-      .maybeSingle()
-      .throwOnError();
-
-    return data;
-  };
-
   const mcpServers: Map<string, MCPServer> = new Map();
 
   let iteration = 0;
@@ -864,13 +873,13 @@ Deno.serve(async (req) => {
         }
       }
 
-      // CHECK IF THERE IS A NEWER INCOMING MESSAGE (posterior to the incoming one)
+      // CHECK WHETHER THE MESSAGE IS STILL TO BE ANSWERED
 
-      const new_message = await newerPeerMessage();
+      const settled = settledBy(await readMessages({ spoken: true }));
 
-      if (new_message) {
+      if (settled) {
         log.info(
-          `Newer message ${new_message.id} for conversation ${conv.id} found while processing tool use messages and/or waiting for pending preprocessing. Skipping response.`,
+          `Message ${settled.id} settled ${incoming.id} in conversation ${conv.id} while processing tool use messages and/or waiting for pending preprocessing. Skipping response.`,
         );
 
         // The one exit that bypasses the clearInterval below — without this,
@@ -1217,14 +1226,14 @@ Deno.serve(async (req) => {
         shouldContinue = false;
 
         // The answer is in, and the model took seconds to write it: often
-        // more than the peer takes to write again. What they wrote meanwhile
-        // has its own run, which answers both; this answer would be a first
-        // reply to half of it.
-        const newer = await newerPeerMessage();
+        // more than the peer takes to write again, or a member to answer.
+        // After the peer's, this one would be a first reply to half of what
+        // they said; after the organization's, a second one.
+        const settled = settledBy(await readMessages({ spoken: true }));
 
-        if (newer) {
+        if (settled) {
           log.info(
-            `Newer message ${newer.id} for conversation ${conv.id} came in while the agent was answering. Dropping its answer.`,
+            `Message ${settled.id} settled ${incoming.id} in conversation ${conv.id} while the agent was answering. Dropping its answer.`,
           );
 
           clearInterval(typingInterval);
