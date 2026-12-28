@@ -356,9 +356,15 @@ export type WebhookPhoneNumberNameValue = {
 
 // Value type for security webhooks: a number's PIN changed, or turning off its
 // two-step verification was requested or done. Named by the display number.
+// PIN_RESET_SUCCESS, which Meta's reference leaves out, follows each
+// registration of a number: Meta clears the PIN it had.
 export type WebhookSecurityValue = {
   display_phone_number: string;
-  event: "PIN_CHANGED" | "PIN_RESET_REQUEST" | "PIN_REQUEST_SUCCESS";
+  event:
+    | "PIN_CHANGED"
+    | "PIN_RESET_REQUEST"
+    | "PIN_REQUEST_SUCCESS"
+    | "PIN_RESET_SUCCESS";
   requester?: string; // Meta Business Suite user, on a reset request
 };
 

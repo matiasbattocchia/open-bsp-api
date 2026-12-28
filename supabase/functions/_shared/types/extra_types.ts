@@ -66,7 +66,12 @@ export type WhatsAppOrganizationAddressExtra = {
   };
   // The last PIN or two-step verification event.
   security?: {
-    event?: "PIN_CHANGED" | "PIN_RESET_REQUEST" | "PIN_REQUEST_SUCCESS" | null;
+    event?:
+      | "PIN_CHANGED"
+      | "PIN_RESET_REQUEST"
+      | "PIN_REQUEST_SUCCESS"
+      | "PIN_RESET_SUCCESS"
+      | null;
     requester?: string | null;
     timestamp: string;
   };

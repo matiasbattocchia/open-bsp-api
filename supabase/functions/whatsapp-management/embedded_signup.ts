@@ -277,6 +277,20 @@ async function getWabaPhoneNumberId(
   return data[0].id;
 }
 
+/**
+ * Whether Meta refused an import because the number's was asked for before, as
+ * when it connects again: each can be requested once. The code, 4, is any rate
+ * limit's; the details tell this one, spelled "synchronization" or
+ * "synchronisation".
+ */
+function alreadyRequested(cause: unknown): boolean {
+  const details = (cause as {
+    error?: { error_data?: { details?: string } };
+  } | undefined)?.error?.error_data?.details;
+
+  return /synchroni[sz]ation request limit exceeded/i.test(details ?? "");
+}
+
 async function postInitDataSync(
   business_access_token: string,
   phone_number_id: string,
@@ -477,6 +491,8 @@ export async function performEmbeddedSignup(
     log.info("Coexistence flow: Skipping step 3", ctx);
   } else {
     log.info("Step 3: Register the customer's phone number", ctx);
+    // Meta takes six digits here, and neither checks nor keeps them: a
+    // registration clears the number's PIN and sets none.
     const pin = "123456";
     await postRegisterPhoneNumber(
       business_access_token,
@@ -615,52 +631,32 @@ export async function performEmbeddedSignup(
   // continue. The two syncs are independent, so one failing must not skip the
   // other.
   if (payload.flow_type === "existing_phone_number") {
-    try {
-      log.info("Step 4: Initiating contacts sync", ctx);
-      await postInitDataSync(
-        business_access_token,
-        payload.phone_number_id,
-        "contacts",
-      );
-    } catch (error) {
-      const cause = error instanceof HTTPException ? error.cause : error;
-      log.warn(
-        "Contacts sync failed (non-fatal): number connected, but historical contacts were not imported",
-        { ...ctx, cause },
-      );
-      await client.from("logs").insert({
-        organization_id: payload.organization_id,
-        organization_address: payload.phone_number_id,
-        category: "signup",
-        service: "whatsapp",
-        level: "warning",
-        message: "Historical contacts were not imported (sync did not run)",
-        metadata: cause as Json,
-      });
-    }
+    for (const what of ["contacts", "messages"] as const) {
+      try {
+        log.info(`Step 4: Initiating ${what} sync`, ctx);
+        await postInitDataSync(
+          business_access_token,
+          payload.phone_number_id,
+          what,
+        );
+      } catch (error) {
+        const cause = error instanceof HTTPException ? error.cause : error;
+        const requested = alreadyRequested(cause);
+        const message = requested
+          ? `The import of historical ${what} had already been requested`
+          : `Historical ${what} were not imported (sync did not run)`;
 
-    try {
-      log.info("Step 5: Initiating messages sync", ctx);
-      await postInitDataSync(
-        business_access_token,
-        payload.phone_number_id,
-        "messages",
-      );
-    } catch (error) {
-      const cause = error instanceof HTTPException ? error.cause : error;
-      log.warn(
-        "Messages sync failed (non-fatal): number connected, but historical messages were not imported",
-        { ...ctx, cause },
-      );
-      await client.from("logs").insert({
-        organization_id: payload.organization_id,
-        organization_address: payload.phone_number_id,
-        category: "signup",
-        service: "whatsapp",
-        level: "warning",
-        message: "Historical messages were not imported (sync did not run)",
-        metadata: cause as Json,
-      });
+        log[requested ? "info" : "warn"](message, { ...ctx, cause });
+        await client.from("logs").insert({
+          organization_id: payload.organization_id,
+          organization_address: payload.phone_number_id,
+          category: "signup",
+          service: "whatsapp",
+          level: requested ? "info" : "warning",
+          message,
+          metadata: cause as Json,
+        });
+      }
     }
   }
 
