@@ -14,10 +14,13 @@ import {
   contextHeaders,
   failedTurnNote,
   inContext,
+  isRespondCall,
   normalizeToolName,
   phoneOf,
   type RequestContext,
   RESPOND_DESCRIPTION,
+  RESPOND_FUNCTION_NAME,
+  respondMessages,
   type ResponseContext,
   splitToolName,
 } from "./base.ts";
@@ -55,8 +58,6 @@ type ResponsesResponse = OpenAI.Responses.Response;
 // turn) or in plain text (one). Opt out per agent — see AIAgentExtra.
 const multiMessageResponse = (agent: AgentRowWithExtra): boolean =>
   agent.extra.multi_message_response ?? true;
-
-const RESPOND_FUNCTION_NAME = "respond";
 
 const RESPOND_TOOL: ResponsesTool = {
   type: "function",
@@ -544,18 +545,7 @@ export class ResponsesHandler
   ): Promise<MessageInsert[]> {
     const { agent, conversation } = this.context;
 
-    const args = JSON.parse(respondCall.arguments) as {
-      messages: Array<
-        | { type: "text"; text: string }
-        | { type: "file"; uri: string; name?: string; text?: string }
-      >;
-    };
-
-    // A text with nothing in it has nothing to send: dropped, and a call left
-    // with none is the empty list, no reply.
-    const messages = (args.messages ?? []).filter(
-      (msg) => msg.type !== "text" || msg.text?.trim(),
-    );
+    const messages = respondMessages(respondCall.arguments);
 
     if (!messages.length) {
       log.info("Respond called with empty messages. No response to user.");
@@ -625,7 +615,7 @@ export class ResponsesHandler
     if (functionCalls.length) {
       // The virtual respond tool call, if present.
       const respondCall = functionCalls.find(
-        (fc) => normalizeToolName(fc.name) === RESPOND_FUNCTION_NAME,
+        (fc) => isRespondCall(fc.name, this.tools),
       );
 
       if (respondCall) {

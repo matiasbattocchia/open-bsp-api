@@ -8,6 +8,7 @@ import type {
   Part,
 } from "../../_shared/supabase.ts";
 import { isInternal, isToolTrace } from "../../_shared/supabase.ts";
+import type { AgentTool } from "../index.ts";
 
 // The peer as the protocol handlers care about it: a display name resolved
 // from the conversation's contacts_addresses row (or the author agent on a
@@ -136,6 +137,43 @@ export function splitToolName(name: string): [label: string, name: string] {
  */
 export function normalizeToolName(name: string): string {
   return name.split("<|")[0].trim().replace(/^functions\./, "");
+}
+
+export const RESPOND_FUNCTION_NAME = "respond";
+
+/**
+ * Whether the model called `respond`. It may put the label of one of the
+ * agent's servers before the name, as every other tool has one: that is still
+ * its answer, unless that server does have a `respond`.
+ */
+export function isRespondCall(called: string, tools: AgentTool[]): boolean {
+  const name = normalizeToolName(called);
+  if (name === RESPOND_FUNCTION_NAME) return true;
+
+  const [label, unlabeled] = splitToolName(name);
+
+  return unlabeled.replace(/^_+/, "") === RESPOND_FUNCTION_NAME &&
+    !tools.some((tool) => tool.label === label && tool.name === unlabeled);
+}
+
+export type RespondMessage =
+  | { type: "text"; text: string }
+  | { type: "file"; uri: string; name?: string; text?: string };
+
+/**
+ * The messages a call to `respond` carries. A model may write the list as
+ * text, JSON within the JSON. A text with nothing in it has nothing to send:
+ * dropped, and a call left with none is the empty list, no reply.
+ */
+export function respondMessages(input: string): RespondMessage[] {
+  const { messages } = JSON.parse(input) as {
+    messages?: RespondMessage[] | string;
+  };
+  const list: RespondMessage[] = typeof messages === "string"
+    ? JSON.parse(messages)
+    : messages ?? [];
+
+  return list.filter((msg) => msg.type !== "text" || msg.text?.trim());
 }
 
 /**

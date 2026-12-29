@@ -33,9 +33,9 @@ const context = {
 
 const client = {} as SupabaseClient;
 
-/** What each protocol records of a call to `called`. */
-async function recorded(tools: AgentTool[], called: string) {
-  const answers = await Promise.all([
+/** What each protocol makes of a call to `called`. */
+function processed(tools: AgentTool[], called: string, input = "{}") {
+  return Promise.all([
     new ChatCompletionsHandler(tools, context, client).processResponse({
       finish_reason: "tool_calls",
       message: {
@@ -44,7 +44,7 @@ async function recorded(tools: AgentTool[], called: string) {
         tool_calls: [{
           id: "call",
           type: "function",
-          function: { name: called, arguments: "{}" },
+          function: { name: called, arguments: input },
         }],
       },
     } as unknown as ChatCompletionsResponse),
@@ -53,10 +53,15 @@ async function recorded(tools: AgentTool[], called: string) {
         type: "function_call",
         call_id: "call",
         name: called,
-        arguments: "{}",
+        arguments: input,
       }],
     } as unknown as ResponsesResponseWrapper),
   ]);
+}
+
+/** What each protocol records of a call to `called`. */
+async function recorded(tools: AgentTool[], called: string) {
+  const answers = await processed(tools, called);
 
   return answers.map(({ messages }) => {
     const { tool } = messages![0].content as { tool: Record<string, string> };
@@ -84,4 +89,46 @@ Deno.test("a tool is found by the name it is offered under", async () => {
       );
     }
   }
+});
+
+const inbox = {
+  provider: "local",
+  type: "mcp",
+  label: "crm",
+  name: "inbox",
+} as unknown as AgentTool;
+
+Deno.test("respond is the answer, with a server's label before it or its list written as text", async () => {
+  const said = [
+    { type: "text", text: "Hi" },
+    { type: "text", text: " " },
+    { type: "text", text: "We open at 9" },
+  ];
+
+  for (const called of ["respond", "crm__respond", "crm___respond"]) {
+    for (const messages of [said, JSON.stringify(said)]) {
+      const input = JSON.stringify({ messages });
+      const answers = await processed([inbox], called, input);
+
+      deepStrictEqual(
+        answers.map(({ messages }) => messages!.map(({ content }) => content)),
+        Array(2).fill(["Hi", "We open at 9"].map((text) => ({
+          version: "1",
+          type: "text",
+          kind: "text",
+          text,
+        }))),
+        `${called}: ${input}`,
+      );
+    }
+  }
+});
+
+Deno.test("a server's own respond is a tool like any other", async () => {
+  const respond = { ...inbox, name: "respond" } as AgentTool;
+
+  deepStrictEqual(
+    await recorded([inbox, respond], "crm__respond"),
+    Array(2).fill({ type: "mcp", label: "crm", name: "respond" }),
+  );
 });

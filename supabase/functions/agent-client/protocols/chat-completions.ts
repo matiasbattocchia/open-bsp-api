@@ -23,10 +23,13 @@ import {
   contextHeaders,
   failedTurnNote,
   inContext,
+  isRespondCall,
   normalizeToolName,
   phoneOf,
   type RequestContext,
   RESPOND_DESCRIPTION,
+  RESPOND_FUNCTION_NAME,
+  respondMessages,
   type ResponseContext,
   splitToolName,
 } from "./base.ts";
@@ -74,8 +77,6 @@ class ChatClient extends OpenAI {
     );
   }
 }
-
-const RESPOND_FUNCTION_NAME = "respond";
 
 const RESPOND_TOOL: ChatCompletionTool = {
   type: "function",
@@ -738,18 +739,7 @@ export class ChatCompletionsHandler
       return [];
     }
 
-    const args = JSON.parse(respondCall.function.arguments) as {
-      messages: Array<
-        | { type: "text"; text: string }
-        | { type: "file"; uri: string; name?: string; text?: string }
-      >;
-    };
-
-    // A text with nothing in it has nothing to send: dropped, and a call left
-    // with none is the empty list, no reply.
-    const messages = (args.messages ?? []).filter(
-      (msg) => msg.type !== "text" || msg.text?.trim(),
-    );
+    const messages = respondMessages(respondCall.function.arguments);
 
     if (!messages.length) {
       log.info("Respond called with empty messages. No response to user.");
@@ -818,7 +808,7 @@ export class ChatCompletionsHandler
       const respondCall = message.tool_calls.find(
         (tc) =>
           tc.type === "function" &&
-          normalizeToolName(tc.function.name) === RESPOND_FUNCTION_NAME,
+          isRespondCall(tc.function.name, this.tools),
       );
 
       if (respondCall) {
