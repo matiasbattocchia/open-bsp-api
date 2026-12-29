@@ -319,9 +319,13 @@ export type ConversationExtra = {
    * VISIBILITY, so members write that table on `local` alone (05-12), while a
    * preference must be settable on anything you can see. They need a table of
    * their own.
+   *
+   * `archived` is when a member did it; true or false, as `muted` is, where a
+   * bridge says how the account has the chat on its phone.
    */
-  archived?: string;
+  archived?: string | boolean;
   pinned?: string;
+  muted?: boolean;
   /**
    * A member-defined room (`type` = 'direct') with more than two people —
    * Slack's mpim. The arity a mirror service's opaque channel id cannot show;

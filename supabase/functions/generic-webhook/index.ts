@@ -92,6 +92,7 @@ import * as log from "../_shared/logger.ts";
 import { timingSafeEqual } from "../_shared/crypto.ts";
 import {
   type ContactAddressInsert,
+  type ConversationUpdate,
   createUnsecureClient,
   type IncomingMessage,
   type IncomingStatus,
@@ -892,7 +893,7 @@ async function storeBatch(
 
   const patchConversation = async (
     address: string,
-    patch: Record<string, Json>,
+    patch: ConversationUpdate,
   ) => {
     if (Object.keys(patch).length === 0) return;
 
@@ -906,7 +907,7 @@ async function storeBatch(
   };
 
   for (const [address, facts] of conversationFacts) {
-    const patch: Record<string, Json> = {};
+    const patch: ConversationUpdate = {};
 
     if (facts.name) patch.name = facts.name;
     if (facts.muted !== undefined) {
@@ -921,7 +922,7 @@ async function storeBatch(
   // authoritative word — wins within a batch; a line for a chat with no
   // conversation yet matches no rows, which is fine.
   for (const room of batch.rooms ?? []) {
-    const patch: Record<string, Json> = {};
+    const patch: ConversationUpdate = {};
 
     if (room.name) patch.name = room.name;
 

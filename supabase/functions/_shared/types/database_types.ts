@@ -163,9 +163,14 @@ export type MessageUpdate = Database["public"]["Tables"]["messages"]["Update"];
 
 export type ConversationRow =
   Database["public"]["Tables"]["conversations"]["Row"];
+export type ConversationUpdate =
+  Database["public"]["Tables"]["conversations"]["Update"];
 
-export type OrganizationRow =
-  Database["public"]["Tables"]["organizations"]["Row"];
+/** As `select()` gives it: the vault's secrets come only when asked for. */
+export type OrganizationRow = Omit<
+  Database["public"]["Tables"]["organizations"]["Row"],
+  "decrypted_vault"
+>;
 
 export type ContactAddressRow =
   Database["public"]["Tables"]["contacts_addresses"]["Row"];
@@ -177,4 +182,8 @@ export type AgentRow = Database["public"]["Tables"]["agents"]["Row"];
 export type OrganizationAddressRow =
   Database["public"]["Tables"]["organizations_addresses"]["Row"];
 
-export type ApiKeyRow = Database["public"]["Tables"]["api_keys"]["Row"];
+/** As `select()` gives it, as OrganizationRow. */
+export type ApiKeyRow = Omit<
+  Database["public"]["Tables"]["api_keys"]["Row"],
+  "decrypted_vault"
+>;

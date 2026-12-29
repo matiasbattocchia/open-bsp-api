@@ -14,6 +14,7 @@ export type {
   ContactAddressInsert,
   ContactAddressRow,
   ConversationRow,
+  ConversationUpdate,
   Database,
   Json,
   MessageInsert,
