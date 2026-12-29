@@ -350,9 +350,9 @@ insert into public.organizations_addresses (organization_id, service, address, e
 -- one Telegram froze, which receives and cannot send.
 insert into public.organizations_addresses (organization_id, service, address, extra, status, issue) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'telegram', '700000001',
-   '{"device": "1234567890", "phone_number": "5492604237120"}', 'connected', null),
+   '{"device": "1234567890", "phone_number": "542604237120", "name": "Mountain Peaks", "username": "mountainpeaks", "profile": {"about": "Maps, carpets and jungle tours", "birthday": "--11-18"}}', 'connected', null),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', 'telegram', '700000002',
-   '{"device": "1234567891", "phone_number": "5492604237121"}', 'connected',
+   '{"device": "1234567891", "phone_number": "542604237121"}', 'connected',
    '{"reason": "restricted"}')
 ;
 
