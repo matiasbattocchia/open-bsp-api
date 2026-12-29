@@ -1040,8 +1040,8 @@ begin
   end loop;
 end $$;
 
--- A sticker under the ender pearl video: its comment comes from TikTok with
--- no text, nor anything else that says what it was.
+-- A sticker under the ender pearl video, whose comment comes from TikTok with
+-- no text, nor anything else that says what it was, and then a picture.
 insert into public.contacts_addresses (organization_id, organization_address, service, address, extra) values
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '-000mountainpeaks00000000000000000000', 'tiktok', 'tt-seed-phantom', '{"username": "phantom.nights", "name": "Phantom"}')
 ;
@@ -1053,7 +1053,11 @@ insert into public.conversations (organization_id, organization_address, address
 insert into public.messages (conversation_id, sender_address, external_id, content, status, timestamp) values
   (md5('seed-post-7450000000000000011')::uuid, 'tt-seed-phantom', '7450000000000000021',
    '{"version": "1", "type": "data", "kind": "comment", "data": {}, "text": ""}',
-   '{}', now() - interval '35 minutes')
+   '{}', now() - interval '35 minutes'),
+  (md5('seed-post-7450000000000000011')::uuid, 'tt-seed-phantom', '7450000000000000022',
+   '{"version": "1", "type": "file", "kind": "comment", "text": "Traded mine for this",
+     "file": {"mime_type": "image/png", "uri": "https://minecraft.wiki/images/Emerald_JE3_BE3.png"}}',
+   '{}', now() - interval '34 minutes')
 ;
 
 -- Phantom's comment under the book and quill video, liked by Goat.

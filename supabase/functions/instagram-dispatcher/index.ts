@@ -128,6 +128,10 @@ async function replyInPublic({
     throw new InstagramError("A comment needs a text");
   }
 
+  if (content.type === "file") {
+    throw new InstagramError("A comment goes out as text, without a file");
+  }
+
   if (!content.re_message_id) {
     const { data: publication } = await client
       .from("conversations")

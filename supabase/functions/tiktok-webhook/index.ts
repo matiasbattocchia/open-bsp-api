@@ -5,6 +5,7 @@ import {
   type ContactAddressInsert,
   createUnsecureClient,
   type Database,
+  type FilePart,
   type IncomingMessage,
   type MessageInsert,
   type OrganizationAddressRow,
@@ -35,7 +36,7 @@ import {
   logUnstored,
   MAX_STORAGE_UPLOAD_SIZE,
   storePicture,
-  storePostThumbnail,
+  storePostImage,
   uploadToStorage,
   withoutMedia,
 } from "../_shared/media.ts";
@@ -705,10 +706,11 @@ async function describeVideo(
   video_id: string,
   video: TikTokVideo | undefined,
 ): Promise<PostSeen> {
-  const cover = await storePostThumbnail(
+  const cover = await storePostImage(
     client,
     account.organization_id,
     "tiktok",
+    "cover",
     video_id,
     video?.thumbnail_url,
   );
@@ -909,14 +911,26 @@ async function persistComment(client: Client, payload: TikTokWebhookPayload) {
   const parent_id = [event.parent_comment_id, comment?.parent_comment_id]
     .find((id) => id && id !== "0");
 
+  const picture = await storePostImage(
+    client,
+    account.organization_id,
+    "tiktok",
+    "comment",
+    comment_id,
+    comment?.image_url,
+  );
+  const text = comment?.text ?? event.text ?? "";
+
   const content = {
     version: "1",
-    type: "data",
-    kind: "comment",
-    data: {},
-    text: comment?.text ?? event.text ?? "",
+    ...(picture
+      ? { type: "file", kind: "comment", file: picture, ...(text && { text }) }
+      : { type: "data", kind: "comment", data: {}, text }),
     ...(parent_id && { re_message_id: parent_id }),
-  } satisfies CommentPart & { version: "1"; re_message_id?: string };
+  } satisfies (CommentPart | FilePart) & {
+    version: "1";
+    re_message_id?: string;
+  };
 
   const addressing = {
     organization_id: account.organization_id,

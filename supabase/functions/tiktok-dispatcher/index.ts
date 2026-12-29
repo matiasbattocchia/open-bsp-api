@@ -181,6 +181,10 @@ async function replyInPublic({
     throw new UnsendableError("A comment needs a text");
   }
 
+  if (content.type === "file") {
+    throw new UnsendableError("A comment goes out as text, without a file");
+  }
+
   if (!content.re_message_id) {
     const video_id = await postOf(client, message.conversation_id);
 

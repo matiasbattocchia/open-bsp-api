@@ -33,7 +33,7 @@ import {
   partWithoutMedia,
   retrying,
   storePicture,
-  storePostThumbnail,
+  storePostImage,
   uploadToStorage,
   withoutMedia,
 } from "../_shared/media.ts";
@@ -768,10 +768,11 @@ async function describePost(
   const read = await readPost(mediaId, accessToken);
   const { url, caption, timestamp } = read;
 
-  const cover = await storePostThumbnail(
+  const cover = await storePostImage(
     client,
     account.organization_id,
     "instagram",
+    "cover",
     mediaId,
     read.cover ?? said.cover,
   );

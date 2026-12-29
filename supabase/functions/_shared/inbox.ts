@@ -1019,6 +1019,9 @@ function formatPart(content: Content): string {
         ? `(reaction: ${content.text})`
         : content.text ?? "(empty text)";
     case "file": {
+      if (content.kind === "comment") {
+        return `(comment, a picture) ${content.text ?? ""}`.trimEnd();
+      }
       const name = content.file?.name ?? content.kind ?? "file";
       return content.text
         ? `[${content.kind}: ${name}] ${content.text}`

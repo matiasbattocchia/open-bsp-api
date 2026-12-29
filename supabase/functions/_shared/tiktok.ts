@@ -549,6 +549,8 @@ export type TikTokComment = {
   unique_identifier?: string;
   create_time?: string; // seconds
   text?: string;
+  /** Its picture, when it is one. A sticker comes without it, or any text. */
+  image_url?: string;
   /** Whether the account itself wrote it. */
   owner?: boolean;
   status?: "PUBLIC" | "HIDDEN";

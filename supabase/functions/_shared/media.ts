@@ -147,24 +147,26 @@ async function downloadImage(
 }
 
 /**
- * A post's cover, as a stored file. The services link it at a URL that
- * expires, so the post's publication keeps a copy when it is made, named
- * after its bytes like every stored file. Best effort: undefined when there
- * is no cover to keep (no link, or not an image a browser shows) or it could
- * not be stored, and the post goes without one.
+ * A post's cover, or a comment's picture, as a stored file: a copy of what the
+ * service links, named after its bytes like every stored file, kept when the
+ * row is made (a cover's link expires). Best effort: undefined when there is
+ * none to keep (no link, or not an image a browser shows) or it could not be
+ * stored, and the post or the comment goes without it.
  */
-export async function storePostThumbnail(
+export async function storePostImage(
   client: SupabaseClient,
   organization_id: string,
   service: "instagram" | "tiktok",
+  what: "cover" | "comment",
   item_id: string,
   url: string | undefined,
 ): Promise<{ uri: string; mime_type: string; size: number } | undefined> {
   if (!url) return;
   const details = { organization_id, service, item_id };
+  const name = what === "cover" ? "a post's cover" : "a comment's picture";
 
   try {
-    const file = await downloadImage(url, "a post's cover", details);
+    const file = await downloadImage(url, name, details);
     if (!file) return;
 
     const uri = await uploadToStorage(
@@ -175,7 +177,7 @@ export async function storePostThumbnail(
     );
     return { uri, mime_type: file.type, size: file.size };
   } catch (error) {
-    logUnstored("A post's cover was not stored", error, details);
+    logUnstored(`Could not store ${name}`, error, details);
   }
 }
 
