@@ -27,6 +27,7 @@ import {
   type RequestContext,
   RESPOND_DESCRIPTION,
   type ResponseContext,
+  splitToolName,
 } from "./base.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AgentTool } from "../index.ts";
@@ -846,7 +847,7 @@ export class ChatCompletionsHandler
         }
 
         if (name.includes(this.FUNCTION_NAME_SEPARATOR)) {
-          const [label, _name] = name.split(this.FUNCTION_NAME_SEPARATOR);
+          const [label, _name] = splitToolName(name);
 
           const toolInfo = this.tools.find(
             (t) => t.label === label && t.name === _name,

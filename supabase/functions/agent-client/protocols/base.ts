@@ -89,6 +89,26 @@ export const RESPOND_DESCRIPTION = [
 ].join(" ");
 
 /**
+ * A tool's label as it goes in the name the model calls, `<label>__<name>`.
+ * It has no two underscores in a row and none at its ends, so the first `__`
+ * of the name is always where the label stops.
+ */
+export function sanitizeLabel(label: string): string {
+  return label
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9-]+/g, "_")
+    .replace(/^_|_$/g, "");
+}
+
+/** The label and the name in `<label>__<name>`: the name may hold a `__` too. */
+export function splitToolName(name: string): [label: string, name: string] {
+  const [label, ...rest] = name.split("__");
+  return [label, rest.join("__")];
+}
+
+/**
  * The tool name as the model meant it, not as the provider spelled it.
  * gpt-oss (harmony) leaks its own framing into the name it emits — a
  * `functions.` namespace prefix, or a trailing `<|channel|>commentary`

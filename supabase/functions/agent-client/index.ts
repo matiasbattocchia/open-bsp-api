@@ -31,23 +31,16 @@ import { callTool, initMCP, type MCPServer } from "./tools/mcp.ts";
 import { Toolbox } from "./tools/index.ts";
 import { z } from "zod";
 import Ajv2020 from "ajv";
-import type {
-  AgentRowWithExtra,
-  ContactInfo,
-  ResponseContext,
+import {
+  type AgentRowWithExtra,
+  type ContactInfo,
+  type ResponseContext,
+  sanitizeLabel,
 } from "./protocols/base.ts";
 import { type FileMetadata, getFileMetadata } from "../_shared/media.ts";
 import { splitText } from "../_shared/split_text.ts";
 import { chatOfComment, readChat } from "../_shared/chat.ts";
 import { readReach, type Send, unsendable } from "../_shared/inbox.ts";
-
-const sanitizeLabel = (label: string) => {
-  return label
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9_-]/g, "_");
-};
 
 // An agent's tools as they run: each with the secrets the agent's vault keeps
 // under its label (headers, password, token).
