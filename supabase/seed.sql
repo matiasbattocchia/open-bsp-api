@@ -400,15 +400,21 @@ insert into public.conversations (id, organization_id, organization_address, add
   ('b9d1e2f3-a4b5-4c6d-9e7f-8a9b0c1d2e3f', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '@llama', 'telegram', 'Llama')
 ;
 
-insert into public.messages (conversation_id, organization_id, organization_address, conversation_address, sender_address, service, content, status, timestamp) values
-  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', '700000101', 'telegram',
+insert into public.messages (conversation_id, organization_id, organization_address, conversation_address, sender_address, service, external_id, content, status, timestamp) values
+  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', '700000101', 'telegram', 'tgd.700000001.700000101.1',
    '{"kind": "text", "text": "Is the **jungle** tour still on for tomorrow?", "type": "text", "version": "1"}', '{"edited": "2026-12-01T10:00:00Z"}', now() - interval '9 minutes'),
-  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', null, 'telegram',
+  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', null, 'telegram', 'tgd.700000001.700000101.2',
    '{"kind": "text", "text": "It is, at nine.", "type": "text", "version": "1"}', '{"sent": "2026-12-01T10:00:00Z", "read": "2026-12-01T10:00:02Z"}', now() - interval '8 minutes'),
-  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', '700000101', 'telegram',
+  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', '700000101', 'telegram', 'tgd.700000001.700000101.3',
    '{"kind": "text", "text": "Can I bring the ocelot?", "type": "text", "version": "1"}', '{"read": "2026-12-01T10:00:00Z", "deleted": "2026-12-01T10:05:00Z"}', now() - interval '7 minutes 30 seconds'),
-  ('b9d1e2f3-a4b5-4c6d-9e7f-8a9b0c1d2e3f', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '@llama', null, 'telegram',
-   '{"kind": "text", "text": "Hi! Your carpets are ready.", "type": "text", "version": "1"}', '{"sent": "2026-12-01T10:00:00Z"}', now() - interval '7 minutes')
+  ('b9d1e2f3-a4b5-4c6d-9e7f-8a9b0c1d2e3f', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '@llama', null, 'telegram', 'tgd.700000001.700000102.4',
+   '{"kind": "text", "text": "Hi! Your carpets are ready.", "type": "text", "version": "1"}', '{"sent": "2026-12-01T10:00:00Z"}', now() - interval '7 minutes'),
+  -- A heart from each side: Telegram's comes bare, without the selector that
+  -- makes it an emoji, and both show as one.
+  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', '700000101', 'telegram', null,
+   '{"version": "1", "type": "data", "kind": "reaction", "re_message_id": "tgd.700000001.700000101.2", "data": {"action": "added", "name": "❤", "unicode": "❤"}}', '{}', now() - interval '6 minutes'),
+  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', null, 'telegram', null,
+   '{"version": "1", "type": "data", "kind": "reaction", "re_message_id": "tgd.700000001.700000101.2", "data": {"action": "added", "unicode": "❤️"}}', '{"sent": "2026-12-01T10:00:00Z"}', now() - interval '5 minutes 30 seconds')
 ;
 
 -- ============================================================================
