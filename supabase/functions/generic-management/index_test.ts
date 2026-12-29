@@ -676,6 +676,39 @@ test("a ban says when it lifts", async () => {
   deepStrictEqual(minutes, 60);
 });
 
+test("each read of the account's profile replaces the one before", async () => {
+  const first = {
+    name: "Ana Pérez",
+    username: "ana",
+    profile: {
+      about: "Open from nine",
+      birthday: "--05-17",
+      picture_id: "1",
+      visibility: { personal: false },
+    },
+  };
+  // its username, birthday, about and picture were taken off
+  const profile = { about: "", picture_id: "" };
+  const second = { name: "Ana", username: null, profile };
+  // a bridge that doesn't read names
+  const nameless = { profile };
+
+  for (
+    const [reads, kept] of [
+      [[first], first],
+      [[first, second], { name: "Ana", profile }],
+      [[first, nameless], { name: "Ana Pérez", username: "ana", profile }],
+      [[nameless], { profile }],
+    ] as const
+  ) {
+    const { account } = await after(
+      reads.map((extra) => ({ event: "profile", extra })),
+      { account: { status: "connected" } },
+    );
+    deepStrictEqual(account!.extra, kept);
+  }
+});
+
 test("the account's profile is kept, and other words change nothing", async () => {
   const profile = { about: "Open from nine", picture_id: "1" };
 

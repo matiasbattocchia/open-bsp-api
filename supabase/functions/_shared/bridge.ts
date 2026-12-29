@@ -308,7 +308,8 @@ export type SessionWord = {
    * nothing on a reconnect;
    * logged_out: { reason, cause }; banned: { reason };
    * temporary_ban: { code, expire } — expire in seconds, when WhatsApp says;
-   * profile: { profile }, every field of it.
+   * profile: { name, username, profile }, every field of the profile; a name
+   * and a username when the platform gives them.
    */
   extra?: Record<string, Json>;
 };
@@ -562,12 +563,25 @@ export async function takeSessionWord(
       SESSION_LOGS.restricted(SERVICE_NAME[service]),
     );
   } else if (event === "profile" && extra?.profile) {
-    // The account's own about, picture and the rest, as the bridge read them:
-    // when the session connects, daily, and when the platform says the picture
-    // or the about changed. Each read is whole and replaces the one before.
+    // The account's own name, about, picture and the rest, as the bridge read
+    // them: when the session connects, daily, and when the platform says the
+    // picture or the about changed. Each profile is whole and replaces the one
+    // before. The name and the username are the bridge's to say: null when the
+    // account has none, absent (which leaves them as they are) when it doesn't
+    // read them.
     await client
       .from("organizations_addresses")
-      .update({ extra: { profile: extra.profile as BridgeProfile } })
+      .update({
+        extra: {
+          name: extra.name,
+          username: extra.username,
+          profile: {
+            birthday: null,
+            visibility: null,
+            ...(extra.profile as BridgeProfile),
+          },
+        },
+      })
       .eq("organization_id", organization_id)
       .eq("service", service)
       .eq("address", address)

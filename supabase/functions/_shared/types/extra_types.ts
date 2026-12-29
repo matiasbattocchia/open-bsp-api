@@ -52,6 +52,8 @@ export type WhatsAppOrganizationAddressExtra = {
   // whatsapp-web (also when WhatsApp says the account's picture or about
   // changed).
   profile?: WhatsAppBusinessProfile | WhatsAppWebProfile;
+  // whatsapp-web only: the name its person goes by, read with the profile.
+  name?: string;
   // Where the number stands with Meta, as the daily read or a webhook says it,
   // and since when (see _shared/whatsapp_standing.ts): its quality rating (GREEN,
   // YELLOW, RED, UNKNOWN), its throughput (STANDARD, HIGH) and its business
@@ -224,6 +226,8 @@ export type TelegramOrganizationAddressExtra = {
   phone_number?: string; // digits, without the +
   // What Telegram shows of the account, as the bridge reads it when it
   // connects, daily since, and when Telegram says it changed.
+  name?: string;
+  username?: string; // without the @
   profile?: TelegramProfile;
 };
 
@@ -389,6 +393,8 @@ export type WhatsAppWebProfile = {
 // A person's profile as the Telegram bridge posts it, whole at each read.
 export type TelegramProfile = {
   about: string;
+  // "YYYY-MM-DD", or "--MM-DD" when it says no year; only on an account's own.
+  birthday?: string;
   picture_id: string; // Telegram's id of the picture
   picture: string; // the picture as stored (internal://)
   // Telegram's flags of the picture, when there is one: whether the account
