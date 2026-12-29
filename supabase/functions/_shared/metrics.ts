@@ -9,6 +9,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { publishingAccount, type Reader, stamp } from "./inbox.ts";
+import { startOf } from "./split_text.ts";
 
 /** How many days back the day-by-day values and the posts go by default. */
 export const METRICS_DAYS = 7;
@@ -196,7 +197,7 @@ function caption(post: Post): string {
   if (!line) return "";
   return ` ${
     JSON.stringify(
-      line.length > CAPTION_CLIP ? `${line.slice(0, CAPTION_CLIP)}…` : line,
+      line.length > CAPTION_CLIP ? `${startOf(line, CAPTION_CLIP)}…` : line,
     )
   }`;
 }

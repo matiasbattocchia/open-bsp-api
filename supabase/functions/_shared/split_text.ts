@@ -22,3 +22,10 @@ export function splitText(text: string, limit: number): string[] {
 
   return pieces.filter(Boolean);
 }
+
+/**
+ * The first `length` characters of a text, one less when the last would be
+ * half an emoji: Postgres refuses a text that has one.
+ */
+export const startOf = (text: string, length: number): string =>
+  text.slice(0, length).replace(/[\uD800-\uDBFF]$/, "");

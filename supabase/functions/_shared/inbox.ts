@@ -16,6 +16,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Issue } from "./account_issue.ts";
 import { type ChatConversation, chatOfComment, readChat } from "./chat.ts";
+import { startOf } from "./split_text.ts";
 import {
   foreignPostOptions,
   POST_KINDS,
@@ -942,7 +943,7 @@ export async function postFileFromUrl(url: string): Promise<PostFile> {
 // ── Message content ─────────────────────────────────────────────────────
 
 const clip = (text: string, max: number) =>
-  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+  text.length > max ? `${startOf(text, max - 1)}…` : text;
 
 /** What a file or message carries besides itself: a transcription, a description. */
 function artifacts(content: Content): string {

@@ -4,6 +4,7 @@
 // reads through and ask before each change.
 import { type Caller, workspace } from "./caller.ts";
 import { type ApiCall, inOrganization } from "../_shared/organizations.ts";
+import { startOf } from "../_shared/split_text.ts";
 
 const PREFIXES = ["/rest/v1/", "/functions/v1/"];
 
@@ -109,7 +110,7 @@ export async function callApi(
   let text = JSON.stringify(ok ? data : { status, error: data }, null, 2);
   if (text.length > MAX_RESULT) {
     text = `${
-      text.slice(0, MAX_RESULT)
+      startOf(text, MAX_RESULT)
     }\n… cut at ${MAX_RESULT} characters of ${text.length}: ask for less (select, limit).`;
   }
   return { text, isError: !ok };

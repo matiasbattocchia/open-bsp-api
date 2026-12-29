@@ -11,6 +11,7 @@ import { activeIssue } from "./inbox.ts";
 import { describeIssue, type IssueRow } from "./account_issue.ts";
 import { type Invitation, listInvitations } from "./organizations.ts";
 import { describeQuota, type Product, quotaLevel } from "./quota.ts";
+import { startOf } from "./split_text.ts";
 
 export type Notice = {
   /** What it is about, the same for as long as that stands. */
@@ -54,7 +55,7 @@ const CONNECTABLE = ["whatsapp", "whatsapp-web", "instagram", "tiktok"];
  */
 function quoted(name: string): string {
   const line = name.replace(/\s+/g, " ").replaceAll('"', "'").trim();
-  return `"${line.length > 60 ? `${line.slice(0, 60)}…` : line}"`;
+  return `"${line.length > 60 ? `${startOf(line, 60)}…` : line}"`;
 }
 
 async function invitationNotices(reader: NoticeReader): Promise<Notice[]> {
