@@ -1034,6 +1034,22 @@ begin
   end loop;
 end $$;
 
+-- A sticker under the ender pearl video: its comment comes from TikTok with
+-- no text, nor anything else that says what it was.
+insert into public.contacts_addresses (organization_id, organization_address, service, address, extra) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '-000mountainpeaks00000000000000000000', 'tiktok', 'tt-seed-phantom', '{"username": "phantom.nights", "name": "Phantom"}')
+;
+
+insert into public.conversations (organization_id, organization_address, address, service, type) values
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '-000mountainpeaks00000000000000000000', 'tt-seed-phantom', 'tiktok', 'direct')
+;
+
+insert into public.messages (conversation_id, sender_address, external_id, content, status, timestamp) values
+  (md5('seed-post-7450000000000000011')::uuid, 'tt-seed-phantom', '7450000000000000021',
+   '{"version": "1", "type": "data", "kind": "comment", "data": {}, "text": ""}',
+   '{}', now() - interval '35 minutes')
+;
+
 -- ============================================================================
 -- SCHEDULED (for Mountain Peaks): messages written through the API to go out
 -- later, a timestamp ahead of now. They wait pending, queued for their time:

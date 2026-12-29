@@ -694,9 +694,10 @@ function postAccount(account: OrganizationAddressRow): PostAccount {
 }
 
 /**
- * One of the account's posts for its publication, as TikTok describes it: its
- * caption, its link and its cover, stored as the post's file (TikTok's link to
- * it expires). With no cover, the post is known by its id alone.
+ * One of the account's posts for its publication, as TikTok describes it: when
+ * it was published, its caption, its link and its cover, stored as the post's
+ * file (TikTok's link to it expires). With no cover, the post is known by its
+ * id alone.
  */
 async function describeVideo(
   client: Client,
@@ -714,6 +715,7 @@ async function describeVideo(
 
   const url = video?.share_url;
   const text = video?.caption ? { text: video.caption } : {};
+  const seconds = Number(video?.create_time);
 
   return {
     content: cover
@@ -725,6 +727,7 @@ async function describeVideo(
         ...text,
       }
       : { type: "data", kind: "post", data: { ...(url && { url }) }, ...text },
+    ...(seconds && { timestamp: new Date(seconds * 1000).toISOString() }),
   };
 }
 

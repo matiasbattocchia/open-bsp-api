@@ -25,8 +25,9 @@ const APP_SECRET = Deno.env.get("TIKTOK_APP_SECRET") ?? "";
 /**
  * Scopes requested on authorize. The developer portal's "TikTok account holder
  * authorization URL" shows which ones the app was granted; one it lacks goes in
- * TIKTOK_TEST_SCOPES, which leaves it to test accounts. Business Messaging has
- * no scope of its own; the approved product grants it.
+ * TIKTOK_TEST_SCOPES, which leaves it to test accounts. Business Messaging's
+ * own (message.list.read, message.list.send, message.list.manage) aren't here:
+ * our app has no approval for it.
  */
 export const { scopes: SCOPES, test_scopes: TEST_SCOPES } = splitScopes(
   [
@@ -577,6 +578,7 @@ export async function getComment(
 /** A post of the account's, as /business/video/list/ has it. */
 export type TikTokVideo = {
   item_id?: string;
+  create_time?: string | number; // seconds
   share_url?: string;
   caption?: string;
   thumbnail_url?: string; // expires
@@ -594,7 +596,13 @@ export async function getVideo(
       access_token,
       query: {
         business_id,
-        fields: ["item_id", "share_url", "caption", "thumbnail_url"],
+        fields: [
+          "item_id",
+          "create_time",
+          "share_url",
+          "caption",
+          "thumbnail_url",
+        ],
         filters: { video_ids: [video_id] },
       },
     },
