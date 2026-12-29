@@ -54,7 +54,13 @@ export interface RequestContext {
    * answers without their tools, and is told so.
    */
   unavailable?: string[];
+  /** The turn's last step: the agent is offered `respond` alone. */
+  last_step?: boolean;
 }
+
+/** What the agent is told on the last step. */
+export const LAST_STEP =
+  "you have no more tools in this turn, only respond: answer with what you have, and say nothing is done that isn't";
 
 /**
  * What a row says in context, before its own words: the post a comment is on

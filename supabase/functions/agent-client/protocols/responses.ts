@@ -15,6 +15,7 @@ import {
   failedTurnNote,
   inContext,
   isRespondCall,
+  LAST_STEP,
   normalizeToolName,
   phoneOf,
   type RequestContext,
@@ -336,6 +337,7 @@ export class ResponsesHandler
           ),
         }
         : {}),
+      ...(this.context.last_step && { last_step: LAST_STEP }),
     };
 
     let instructions = inspect(contextInfo, {
@@ -358,7 +360,7 @@ export class ResponsesHandler
       parameters: tool.inputSchema as Record<string, unknown>,
     }));
 
-    if (multiMessageResponse(agent)) {
+    if (multiMessageResponse(agent) || this.context.last_step) {
       tools.push(RESPOND_TOOL);
     }
 

@@ -24,6 +24,7 @@ import {
   failedTurnNote,
   inContext,
   isRespondCall,
+  LAST_STEP,
   normalizeToolName,
   phoneOf,
   type RequestContext,
@@ -447,6 +448,7 @@ export class ChatCompletionsHandler
           ),
         }
         : {}),
+      ...(this.context.last_step && { last_step: LAST_STEP }),
     };
 
     let content = inspect(context, {
@@ -485,7 +487,7 @@ export class ChatCompletionsHandler
       },
     }));
 
-    if (multiMessageResponse(agent)) {
+    if (multiMessageResponse(agent) || this.context.last_step) {
       chatCompletionTools.push(RESPOND_TOOL);
     }
 

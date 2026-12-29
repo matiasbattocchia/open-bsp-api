@@ -131,6 +131,7 @@ type Options = {
   together?: boolean;
   meanwhile?: Line[];
   tools?: number;
+  tireless?: boolean;
   replies?: Reply[];
   unreadable?: { code: string; message: string };
   protocol?: "chat_completions" | "responses";
@@ -140,7 +141,8 @@ type Options = {
  * What the model was asked each time, and the agent's rows, when the lines
  * came in turn, or `together` in one batch, and the peer's last to come woke
  * the agent. `meanwhile` comes while the model writes for the first time, and
- * it asks for so many `tools` then, before it answers. With `replies`, it
+ * it asks for so many `tools` then, before it answers; a `tireless` one asks
+ * for one as long as it is offered any but `respond`. With `replies`, it
  * calls `respond` with one each time; the organization's only file is
  * menu.jpg, and `unreadable` is what looking for one fails with.
  */
@@ -151,6 +153,7 @@ async function run(
     together = false,
     meanwhile = [],
     tools = 0,
+    tireless = false,
     replies,
     unreadable,
     protocol = "chat_completions",
@@ -224,19 +227,24 @@ async function run(
     if (asked.length === 1) {
       for (const line of meanwhile) await write(chat, line);
     }
-    if (replies) {
-      const call = respond(replies[asked.length - 1]);
+    if (replies || tireless) {
+      const call = replies
+        ? respond(replies[asked.length - 1])
+        : offered(asked.at(-1)!).includes("calculator")
+        ? { name: "calculator", arguments: '{"expression":"1+1"}' }
+        : respond([ANSWER]);
+      const id = `call-${asked.length}`;
       return {
         finish_reason: "tool_calls",
         message: {
           role: "assistant",
           content: null,
-          tool_calls: [{ id: "call", type: "function", function: call }],
+          tool_calls: [{ id, type: "function", function: call }],
         },
         // the same, as the Responses API has it
         ...call,
         type: "function_call",
-        call_id: "call",
+        call_id: id,
       };
     }
     if (asked.length > 1 || !tools) {
@@ -382,6 +390,14 @@ async function run(
       .throwOnError();
     await client.auth.admin.deleteUser(user!.id);
   }
+}
+
+/** The names of the tools a request offers the model, in either protocol. */
+function offered(request: string): string[] {
+  const { tools = [] } = JSON.parse(request) as {
+    tools?: { name?: string; function?: { name: string } }[];
+  };
+  return tools.map((tool) => (tool.function?.name ?? tool.name)!);
 }
 
 /** How often the model was asked, and how many answers went out. */
@@ -555,6 +571,29 @@ test("it writes again, once, an answer with a file that isn't there", async () =
     await replying([gone, gone]),
     { sent: [], kept: [why, why], asked: 2, told: true },
   );
+});
+
+test("on its last step it can only answer", async () => {
+  for (const protocol of ["chat_completions", "responses"] as const) {
+    const { asked, said } = await run(
+      [["contact", 0]],
+      { tireless: true, protocol },
+    );
+
+    deepStrictEqual(
+      {
+        offered: asked.map(offered),
+        told: asked.map((request) => request.includes("last_step")),
+        sent: said.filter(({ internal }) => !internal).map(({ text }) => text),
+      },
+      {
+        offered: [...Array(9).fill(["calculator"]), ["respond"]],
+        told: [...Array(9).fill(false), true],
+        sent: [ANSWER],
+      },
+      protocol,
+    );
+  }
 });
 
 test("a file that can't be looked for is not one that isn't there", async () => {

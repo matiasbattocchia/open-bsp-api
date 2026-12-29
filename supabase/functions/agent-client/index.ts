@@ -780,6 +780,7 @@ async function answer(incoming: MessageRow): Promise<void> {
     contact,
     agent: agent as AgentRowWithExtra,
     unavailable: [] as string[],
+    last_step: false,
   };
 
   if (agent.extra.tools) {
@@ -935,7 +936,12 @@ async function answer(incoming: MessageRow): Promise<void> {
        */
       const tools: AgentTool[] = [];
 
-      for (const toolConfig of agent.extra.tools || []) {
+      // On the last step it can only answer: a turn that ends on a tool leaves
+      // whoever wrote without a word.
+      context.last_step = iteration === max_iterations;
+      const configs = context.last_step ? [] : agent.extra.tools || [];
+
+      for (const toolConfig of configs) {
         if (toolConfig.provider !== "local") {
           continue;
         }
