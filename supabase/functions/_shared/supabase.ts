@@ -103,6 +103,7 @@ export type {
   PostKind,
   PostOptions,
   PostPart,
+  ReactionPart,
   TaskInfo,
   TextPart,
   ToolEventInfo,

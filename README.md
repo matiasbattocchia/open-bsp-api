@@ -1079,9 +1079,9 @@ OpenBSP connects TikTok Business Accounts through TikTok's Business Messaging
 API, part of TikTok API for Business: customers' direct messages arrive in the
 inbox, and the team or an AI agent answers them. Comments on the account's posts
 arrive too, each in its post's publication and in the commenter's chat, and the
-team answers them in public, under the comment, or comments on the post; AI
-agents leave comments alone. The account also publishes videos and photos, now
-or scheduled.
+team likes them and answers them in public, under the comment, or comments on
+the post; AI agents leave comments alone. The account also publishes videos and
+photos, now or scheduled.
 
 > [!IMPORTANT]
 > TikTok reviews the Business Messaging API separately from the app itself. Only

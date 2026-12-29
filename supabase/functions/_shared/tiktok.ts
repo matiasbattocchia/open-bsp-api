@@ -649,6 +649,22 @@ export async function commentOnPost(
 }
 
 /**
+ * Likes a comment, or a reply, on one of the account's posts, or takes the
+ * like back.
+ */
+export async function likeComment(
+  business_id: string,
+  comment_id: string,
+  action: "LIKE" | "UNLIKE",
+  access_token: string,
+): Promise<void> {
+  await tiktokApi(
+    "/business/comment/like/",
+    { access_token, body: { business_id, comment_id, action } },
+  );
+}
+
+/**
  * The app's webhook subscriptions: DMs (DIRECT_MESSAGE) and comments on the
  * accounts' posts (COMMENT). Each is one per app, not per account: every
  * authorized account's events go there.

@@ -6,6 +6,7 @@ import {
   type IncomingStatus,
   type MessageRow,
   type OutgoingMessage,
+  type ReactionPart,
   type TikTokOrganizationAddressExtra,
 } from "../_shared/supabase.ts";
 import { downloadFromStorage, fetchMedia } from "../_shared/media.ts";
@@ -20,6 +21,7 @@ import {
   isDeadToken,
   isRateLimited,
   isTransient,
+  likeComment,
   replyToComment,
   sendMessage,
   TikTokError,
@@ -53,8 +55,8 @@ async function readImage(client: Client, uri: string): Promise<Blob> {
 /**
  * The sends an outgoing message takes, in order. An image with a caption is
  * two: TikTok's images have no caption, so it follows as text. TikTok sends
- * text, images and the account's own posts; it sends no reactions, audio,
- * video or documents.
+ * text, images and the account's own posts; it sends no audio, video or
+ * documents, nor reactions but a comment's like (see likeOf).
  */
 async function toSends({
   client,
@@ -120,7 +122,9 @@ async function toSends({
       }];
     }
     case "reaction":
-      throw new UnsendableError("TikTok can't send reactions");
+      throw new UnsendableError(
+        "TikTok can't send reactions, only like a comment",
+      );
     case "audio":
     case "video":
     case "document":
@@ -243,6 +247,24 @@ async function namesComment(
   return !!data?.length;
 }
 
+/** A reaction to a comment, as TikTok takes it: a heart is its like, the only
+ * one it has. */
+function likeOf(content: OutgoingMessage): "LIKE" | "UNLIKE" {
+  const { action, unicode }: Partial<ReactionPart["data"]> =
+    (content as ReactionPart).data ?? {};
+
+  if (action === "removed") return "UNLIKE";
+
+  // With the variation selector or without it.
+  if (action === "added" && unicode?.replace("\uFE0F", "") === "\u2764") {
+    return "LIKE";
+  }
+
+  throw new UnsendableError(
+    "TikTok only likes a comment: its reaction is ❤️, added or removed",
+  );
+}
+
 async function dispatch(
   client: Client,
   message: MessageRow,
@@ -305,18 +327,20 @@ async function dispatch(
         }
       }
 
-      // A message quoting a comment would go out as a DM quoting an id TikTok
-      // knows as no message.
-      if (
-        content.kind !== "comment" &&
-        await namesComment(client, message, content)
-      ) {
+      // Of what names a comment, only its like and an answer under it go out:
+      // anything else would be a DM quoting an id TikTok knows as no message.
+      const onComment = content.kind !== "comment" &&
+        await namesComment(client, message, content);
+
+      if (onComment && content.kind !== "reaction") {
         throw new UnsendableError(
           "TikTok answers a comment only in public, under it: as a comment (kind comment) naming it in re_message_id",
         );
       }
 
-      if (content.kind !== "comment" && !conversation_id) {
+      const like = onComment ? likeOf(content) : undefined;
+
+      if (content.kind !== "comment" && !like && !conversation_id) {
         throw new UnsendableError(
           "The conversation has no TikTok conversation id: TikTok only lets a business answer a customer who wrote first",
         );
@@ -329,6 +353,24 @@ async function dispatch(
             : new UnsendableError(error.message);
         },
       );
+
+      if (like) {
+        await likeComment(
+          business_id,
+          content.re_message_id!,
+          like,
+          access_token,
+        );
+
+        // Done once TikTok answers: a like has no id, nor a later status.
+        await commitDispatchedMessage({
+          client,
+          messageId: message.id,
+          status: { sent: new Date().toISOString() },
+        });
+
+        return;
+      }
 
       if (content.kind === "comment") {
         // Posted once TikTok answers with its id; no later status follows.

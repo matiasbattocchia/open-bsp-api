@@ -1056,6 +1056,17 @@ insert into public.messages (conversation_id, sender_address, external_id, conte
    '{}', now() - interval '35 minutes')
 ;
 
+-- Phantom's comment under the book and quill video, liked by Goat.
+insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+  (md5('seed-post-7450000000000000012')::uuid, 'tt-seed-phantom', null, '7450000000000000031',
+   '{"version": "1", "type": "data", "kind": "comment", "data": {}, "text": "Mine burned in the Nether. Starting over with this one 📖"}',
+   '{}', now() - interval '50 minutes'),
+  (md5('seed-post-7450000000000000012')::uuid, null,
+   (select id from public.agents where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c' and name = 'Goat'), null,
+   '{"version": "1", "type": "data", "kind": "reaction", "re_message_id": "7450000000000000031", "data": {"action": "added", "unicode": "❤️"}}',
+   jsonb_build_object('sent', now()), now() - interval '48 minutes')
+;
+
 -- ============================================================================
 -- SCHEDULED (for Mountain Peaks): messages written through the API to go out
 -- later, a timestamp ahead of now. They wait pending, queued for their time:
