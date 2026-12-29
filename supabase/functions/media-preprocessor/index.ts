@@ -15,6 +15,7 @@ import {
 import { downloadFromStorage, uploadToStorage } from "../_shared/media.ts";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
 import * as log from "../_shared/logger.ts";
+import { inBackground } from "../_shared/background.ts";
 import { stringify } from "jsr:@std/csv/stringify";
 import { Json } from "../_shared/db_types.ts";
 
@@ -471,16 +472,11 @@ async function analyzeFile(
   return artifacts;
 }
 
-Deno.serve(async (req) => {
-  if (!isServiceRole(req.headers.get("Authorization"))) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
+/** Describes a message's files on its row. */
+async function preprocess(incoming: MessageRow): Promise<void> {
   const client = createUnsecureClient();
 
-  const incoming = ((await req.json()) as WebhookPayload<MessageRow>).record!;
-
-  const log_update_and_respond = async (
+  const logAndUpdate = async (
     logLevel: "error" | "warn" | "info",
     logMessage: string,
   ) => {
@@ -491,8 +487,6 @@ Deno.serve(async (req) => {
       .update({ status: { preprocessed: new Date().toISOString() } })
       .eq("id", incoming.id)
       .throwOnError();
-
-    return new Response();
   };
 
   const { data: conv } = await client
@@ -515,7 +509,7 @@ Deno.serve(async (req) => {
   const config = org.extra.media_preprocessing || {};
 
   if (config.mode !== "active") {
-    return log_update_and_respond(
+    return logAndUpdate(
       "info",
       "Media preprocessing mode is not active. Skipping preprocessing.",
     );
@@ -531,7 +525,7 @@ Deno.serve(async (req) => {
   const apiKey = ownKey || Deno.env.get("GOOGLE_API_KEY");
 
   if (!apiKey) {
-    return log_update_and_respond(
+    return logAndUpdate(
       "warn",
       "GOOGLE_API_KEY not set. Skipping preprocessing.",
     );
@@ -553,7 +547,7 @@ Deno.serve(async (req) => {
     : [];
 
   if (!files.length) {
-    return log_update_and_respond(
+    return logAndUpdate(
       "error",
       "Incoming message has no file. Skipping preprocessing.",
     );
@@ -568,8 +562,8 @@ Deno.serve(async (req) => {
   if (!supported.length) {
     const skip = fileSkip(files[0])!;
     return content.type === "file"
-      ? log_update_and_respond(skip.level, skip.message)
-      : log_update_and_respond(
+      ? logAndUpdate(skip.level, skip.message)
+      : logAndUpdate(
         "info",
         "No file in the bundle can be preprocessed. Skipping preprocessing.",
       );
@@ -595,7 +589,7 @@ Deno.serve(async (req) => {
 
   if (billable) {
     if (!costs) {
-      return log_update_and_respond(
+      return logAndUpdate(
         "warn",
         `No pricing found for google/${model}`,
       );
@@ -610,7 +604,7 @@ Deno.serve(async (req) => {
       });
 
     if (error) {
-      return log_update_and_respond(
+      return logAndUpdate(
         "warn",
         `AI credits check failed: ${error.message}`,
       );
@@ -638,7 +632,7 @@ Deno.serve(async (req) => {
     const result = await analyzeFile(analysis, supported[0]);
 
     if (!Array.isArray(result)) {
-      return log_update_and_respond(result.level, result.message);
+      return logAndUpdate(result.level, result.message);
     }
 
     // Content and status merge, so the patch carries only what preprocessing
@@ -653,7 +647,7 @@ Deno.serve(async (req) => {
       .eq("id", incoming.id)
       .throwOnError();
 
-    return new Response();
+    return;
   }
 
   // A bundle: each file analyzed on its own, in parallel, its artifacts on
@@ -688,6 +682,32 @@ Deno.serve(async (req) => {
     })
     .eq("id", incoming.id)
     .throwOnError();
+}
 
+Deno.serve(async (req) => {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
+  const incoming = ((await req.json()) as WebhookPayload<MessageRow>).record!;
+
+  // Answered at once, as agent-client is: pg_net's next requests wait for the
+  // slowest of these.
+  const work = preprocess(incoming);
+
+  if (
+    inBackground(
+      work.catch((error) =>
+        log.error("Could not preprocess the message", {
+          message_id: incoming.id,
+          error: error instanceof Error ? error.stack : error,
+        })
+      ),
+    )
+  ) {
+    return new Response(null, { status: 202 });
+  }
+
+  await work;
   return new Response();
 });

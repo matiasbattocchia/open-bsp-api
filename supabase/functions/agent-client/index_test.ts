@@ -87,9 +87,16 @@ type Chat = {
   member: string;
 };
 
+/** What the function left for after its answer, as on the deployed runtime. */
+let background: Promise<unknown> | undefined;
+(globalThis as Record<string, unknown>).EdgeRuntime = {
+  waitUntil: (work: Promise<unknown>) => background = work,
+};
+
 let handler: (request: Request) => Promise<Response>;
 
-/** The function's handler, which it gives to Deno.serve as it loads. */
+/** The function's handler, which it gives to Deno.serve as it loads. It answers
+ * its caller first, whatever the agent takes. */
 async function agentClient(record: MessageRow) {
   if (!handler) {
     const serve = Deno.serve;
@@ -109,8 +116,8 @@ async function agentClient(record: MessageRow) {
       body: JSON.stringify({ record }),
     }),
   );
-  await response.body?.cancel();
-  deepStrictEqual(response.status, 200);
+  deepStrictEqual(response.status, 202);
+  await background;
 }
 
 /** What the model calls `respond` with: texts, and the organization's files. */

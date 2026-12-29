@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import * as log from "../_shared/logger.ts";
-import { corsHeaders } from "../_shared/cors.ts";
+import { inBackground } from "../_shared/background.ts";
 import {
   type AgentVault,
   type AIAgentExtra,
@@ -217,14 +217,9 @@ async function reportUnreachable(
   }
 }
 
-Deno.serve(async (req) => {
-  if (!isServiceRole(req.headers.get("Authorization"))) {
-    return new Response("Unauthorized", { status: 401 });
-  }
-
+/** Has the organization's agent answer a message, where it is to. */
+async function answer(incoming: MessageRow): Promise<void> {
   const client = createUnsecureClient();
-
-  const incoming = ((await req.json()) as WebhookPayload<MessageRow>).record!;
 
   // NO AI ANSWER TO A TIKTOK COMMENT
   //
@@ -235,7 +230,7 @@ Deno.serve(async (req) => {
   if (incoming.service === "tiktok" && incoming.content.kind === "comment") {
     log.info(`Message ${incoming.id} is a TikTok comment. Skipping response.`);
 
-    return new Response("ok", { headers: corsHeaders });
+    return;
   }
 
   // RETRIEVE CONVERSATION + ORGANIZATION + AGENTS (via organization, one-hop join)
@@ -270,7 +265,7 @@ Deno.serve(async (req) => {
       `Message ${incoming.id} is in a publication, with no chat to answer it in. Skipping response.`,
     );
 
-    return new Response("ok", { headers: corsHeaders });
+    return;
   }
 
   const conv = chat === filedIn.id ? filedIn : await loadConversation(chat);
@@ -333,7 +328,7 @@ Deno.serve(async (req) => {
   if (TEAM_CHAT_SERVICES.has(conv.service) && !dmAI) {
     log.info(`Conversation ${conv.id} is team chat. Skipping response.`);
 
-    return new Response("ok", { headers: corsHeaders });
+    return;
   }
 
   // RETRIEVE CONTACT (external services only)
@@ -497,7 +492,7 @@ Deno.serve(async (req) => {
       `Message ${settled.id} settles ${incoming.id} in conversation ${conv.id}. Skipping response.`,
     );
 
-    return new Response("ok", { headers: corsHeaders });
+    return;
   }
 
   // The incoming message can fall outside the context window — a timestamp
@@ -508,7 +503,7 @@ Deno.serve(async (req) => {
       `Message ${incoming.id} is outside the context window of conversation ${conv.id}. Skipping response.`,
     );
 
-    return new Response("ok", { headers: corsHeaders });
+    return;
   }
 
   // SESSION RESTART if /new is found — USEFUL FOR WHATSAPP TESTING
@@ -555,7 +550,7 @@ Deno.serve(async (req) => {
     log.info(
       `No active AI agents found for conversation ${conv.id}. Skipping response.`,
     );
-    return new Response("ok", { headers: corsHeaders });
+    return;
   }
 
   // TEXT LIMITS
@@ -702,7 +697,7 @@ Deno.serve(async (req) => {
         })))
         .throwOnError();
 
-      return new Response("ok", { headers: corsHeaders });
+      return;
     }
   }
 
@@ -890,7 +885,7 @@ Deno.serve(async (req) => {
         // the keep-alive goes on stamping `typing` until the isolate dies.
         clearInterval(typingInterval);
 
-        return new Response("ok", { headers: corsHeaders });
+        return;
       }
 
       // MCP SERVERS INITIALIZATION
@@ -1242,7 +1237,7 @@ Deno.serve(async (req) => {
 
           clearInterval(typingInterval);
 
-          return new Response("ok", { headers: corsHeaders });
+          return;
         }
       }
     } catch (error) {
@@ -1378,8 +1373,34 @@ Deno.serve(async (req) => {
     }
   }
   */
+}
 
-  // The caller is pg_net, which discards the body — don't serialize the
-  // whole conversation into it.
-  return new Response("ok", { headers: corsHeaders });
+Deno.serve(async (req) => {
+  if (!isServiceRole(req.headers.get("Authorization"))) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+
+  const incoming = ((await req.json()) as WebhookPayload<MessageRow>).record!;
+
+  // The caller is pg_net, which starts its next requests, every organization's
+  // sends among them, once the slowest of these has its answer: it isn't kept
+  // waiting for the agent's.
+  const work = answer(incoming);
+
+  if (
+    inBackground(
+      work.catch((error) =>
+        log.error("Could not answer the message", {
+          message_id: incoming.id,
+          conversation_id: incoming.conversation_id,
+          error: error instanceof Error ? error.stack : error,
+        })
+      ),
+    )
+  ) {
+    return new Response(null, { status: 202 });
+  }
+
+  await work;
+  return new Response("ok");
 });
