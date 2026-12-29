@@ -405,6 +405,8 @@ insert into public.messages (conversation_id, organization_id, organization_addr
    '{"kind": "text", "text": "Is the **jungle** tour still on for tomorrow?", "type": "text", "version": "1"}', '{"edited": "2026-12-01T10:00:00Z"}', now() - interval '9 minutes'),
   ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', null, 'telegram',
    '{"kind": "text", "text": "It is, at nine.", "type": "text", "version": "1"}', '{"sent": "2026-12-01T10:00:00Z", "read": "2026-12-01T10:00:02Z"}', now() - interval '8 minutes'),
+  ('a8c0d1e2-f3a4-4b5c-8d6e-7f8a9b0c1d2e', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '700000101', '700000101', 'telegram',
+   '{"kind": "text", "text": "Can I bring the ocelot?", "type": "text", "version": "1"}', '{"read": "2026-12-01T10:00:00Z", "deleted": "2026-12-01T10:05:00Z"}', now() - interval '7 minutes 30 seconds'),
   ('b9d1e2f3-a4b5-4c6d-9e7f-8a9b0c1d2e3f', '3a182d8d-d6d8-44bd-b021-029915476b8c', '700000001', '@llama', null, 'telegram',
    '{"kind": "text", "text": "Hi! Your carpets are ready.", "type": "text", "version": "1"}', '{"sent": "2026-12-01T10:00:00Z"}', now() - interval '7 minutes')
 ;
