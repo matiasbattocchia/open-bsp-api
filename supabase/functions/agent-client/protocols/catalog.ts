@@ -8,6 +8,19 @@ type Row = {
 };
 
 /**
+ * The provider of an agent on Chat Completions: the one it names in `api_url`.
+ * One that names none, nor a model, nor has a key of its own, runs on
+ * Anthropic, as the app's new agents do. With only a key or a model it is
+ * undefined, which is OpenAI.
+ */
+export function agentProvider(
+  { api_url, model }: { api_url?: string; model?: string },
+  ownKey: string | undefined,
+): string | undefined {
+  return api_url || (ownKey || model ? undefined : "anthropic");
+}
+
+/**
  * The model an agent with none set answers with: its provider's first model
  * offered to agents on credits, cheapest input first, as the app picks it when
  * a provider is chosen (useCreditModels in the UI). A model leaves the list as

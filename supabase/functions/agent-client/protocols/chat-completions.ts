@@ -33,7 +33,7 @@ import {
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { AgentTool } from "../index.ts";
 import * as log from "../../_shared/logger.ts";
-import { defaultModel } from "./catalog.ts";
+import { agentProvider, defaultModel } from "./catalog.ts";
 import { getFileMetadata } from "../../_shared/media.ts";
 import { serializePartAsXML } from "./serializer.ts";
 import dayjs from "dayjs";
@@ -530,10 +530,10 @@ export class ChatCompletionsHandler
   ): Promise<ChatCompletionsResponse> {
     const { agent, organization } = this.context;
 
-    let provider = agent.extra.api_url;
-    let baseURL = agent.extra.api_url;
     // The customer's own key, kept in the agent's vault.
     const ownKey = agent.decrypted_vault?.api_key;
+    let provider = agentProvider(agent.extra, ownKey);
+    let baseURL = provider;
     let apiKey = ownKey;
     let model = agent.extra.model;
 

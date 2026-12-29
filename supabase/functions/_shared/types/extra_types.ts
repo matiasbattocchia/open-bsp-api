@@ -574,7 +574,13 @@ export type AIAgentExtra = {
    */
   welcome_message?: string;
   description?: string;
+  /**
+   * `anthropic`, `openai`, `google`, `groq`, or the URL of another provider.
+   * On Chat Completions, an agent with none, no `model` and no key of its own
+   * runs on Anthropic; any other with none runs on OpenAI.
+   */
   api_url?: string;
+  /** None: the provider's cheapest one offered on credits. */
   model?: string;
   protocol?: "chat_completions" | "responses";
   max_messages?: number;
