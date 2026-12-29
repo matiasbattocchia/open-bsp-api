@@ -26,7 +26,8 @@
 | **Comments to DM**<br>Auto-DM every commenter       |           —           |     ✅      |      —      |
 | **Ads**<br>Run paid campaigns                       | ✅ Marketing messages | Coming soon | Coming soon |
 
-On the hosted version, posting and metrics are under app review.
+On the hosted version, Instagram posting and metrics wait for Meta's approval,
+and TikTok messages for TikTok's.
 
 > [!NOTE]
 > OpenBSP is designed for both individual businesses and service providers. You
@@ -217,9 +218,9 @@ The official n8n community node package for OpenBSP.
 
 ## Claude Code plugin
 
-With the OpenBSP plugin, Claude Code reads and answers your WhatsApp, Instagram,
-TikTok and Slack messages — asking you before each answer goes out, or answering
-on its own — and reaches the whole API through its `query` tool.
+With the OpenBSP plugin, Claude Code reads and answers your WhatsApp, Instagram
+and Slack messages — asking you before each answer goes out, or answering on its
+own — and reaches the whole API through its `query` tool.
 
 ```bash
 claude plugin install openbsp --marketplace matiasbattocchia/open-bsp-api
@@ -302,8 +303,8 @@ Interpret and extract information from media and document files, including:
 
 The `mcp` Edge Function exposes an [MCP](https://modelcontextprotocol.io) server
 over Streamable HTTP: Claude, ChatGPT, Cursor or any other MCP client reads and
-answers your WhatsApp, Instagram, TikTok and Slack messages, and reaches the
-whole OpenBSP API. It reads messages the way the
+answers your WhatsApp, Instagram and Slack messages, and reaches the whole
+OpenBSP API. It reads messages the way the
 [Claude Code plugin](#claude-code-plugin) does; the plugin adds what a local
 server can, such as setup questions in Claude Code's own menus and a permission
 mode.
