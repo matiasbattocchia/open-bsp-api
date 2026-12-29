@@ -854,8 +854,12 @@ begin
       insert into public.conversations (id, organization_id, organization_address, address, service, type, external_id)
       values (_id, _org, _post.account, '', _post.service::public.service, 'publication', _post.external_id);
 
+      -- The diamonds' went out from here, by Spider: its bubble names them.
       insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp)
-      values (_id, null, null, _post.external_id,
+      values (_id, null,
+        case _post.external_id when '18040000000000011' then
+          (select id from public.agents where organization_id = _org and name = 'Spider') end,
+        _post.external_id,
         jsonb_strip_nulls(jsonb_build_object(
           'version', '1', 'type', 'file', 'kind', _post.kind,
           'file', jsonb_build_object('mime_type', 'image/png', 'uri', 'https://minecraft.wiki/images/' || _post.cover),
