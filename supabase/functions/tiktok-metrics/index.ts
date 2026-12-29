@@ -15,7 +15,8 @@ import {
 /**
  * Reads what TikTok tells of an account or of one of its posts into the
  * metrics table, as the metrics crons ask (04-06_metrics.sql): an account
- * once a day, a post at 2 and 7 days. The values keep TikTok's names.
+ * once a day, a post at 2 and 7 days. An account that connects is read then
+ * too, further back (readFirstMetrics). The values keep TikTok's names.
  */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -169,18 +170,19 @@ async function ask<T>(
   });
 }
 
-/** The account's totals now, and its last days. */
+/** The account's totals now, and its last `days`. */
 async function readAccount(
   client: Client,
   account: Account,
+  days = DAYS_READ,
 ): Promise<MetricRow[]> {
   const day = (ago: number) =>
     new Date(Date.now() - ago * DAY_MS).toISOString().slice(0, 10);
 
-  const { metrics: days = [], ...totals } = await ask<
+  const { metrics: daily = [], ...totals } = await ask<
     Answer & { metrics?: (Answer & { date: string })[] }
   >(client, account, "/business/get/", {
-    start_date: day(DAYS_READ),
+    start_date: day(days),
     end_date: day(1),
     fields: ACCOUNT_FIELDS,
   });
@@ -199,7 +201,7 @@ async function readAccount(
       period: "lifetime",
       timestamp: now,
     })),
-    ...days.flatMap(({ date, ...values }) =>
+    ...daily.flatMap(({ date, ...values }) =>
       valuesOf(values).map((value) => ({
         ...row,
         ...value,
@@ -268,9 +270,11 @@ Deno.serve(async (req) => {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const { publication, account } = (await req.json()) as {
+  const { publication, account, days } = (await req.json()) as {
     publication?: string;
     account?: Account;
+    /** How many days back an account is read; the last ones when absent. */
+    days?: number;
   };
 
   if (!publication && !account) {
@@ -282,7 +286,7 @@ Deno.serve(async (req) => {
   try {
     const rows = publication
       ? await readPost(client, publication)
-      : await readAccount(client, account!);
+      : await readAccount(client, account!, days);
 
     if (rows.length) {
       await client.from("metrics").insert(rows).throwOnError();

@@ -5,6 +5,7 @@ import {
   canConnect,
   isQuotaError,
   markNewScopes,
+  readFirstMetrics,
   recordRefusedConnection,
   sameExcept,
 } from "../_shared/connections.ts";
@@ -192,6 +193,10 @@ export async function performTikTokLogin(
     level: "info",
     message: "TikTok account connected",
   });
+
+  if (extra.scopes?.includes("user.insights")) {
+    await readFirstMetrics(client, "tiktok", payload.organization_id, open_id);
+  }
 
   return data;
 }

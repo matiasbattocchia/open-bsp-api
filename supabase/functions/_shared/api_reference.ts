@@ -259,7 +259,7 @@ Who a campaign goes to (insert in batches of up to 1,000): added while it is a d
 | updated_at | timestamptz | default: now() |
 
 ### metrics
-Read only: what the service tells of an account and of its posts (Instagram, TikTok), one value per row. A post is read 2 and 7 days after it went out (an Instagram story at 23 hours), an account once a day. A day the service still revises is read again into a new row: the newest \`created_at\` is the current value. A post's values: \`GET /rest/v1/metrics?conversation_id=eq.<publication id>&order=created_at.desc\`.
+Read only: what the service tells of an account and of its posts (Instagram, TikTok), one value per row. A post is read 2 and 7 days after it went out (an Instagram story at 23 hours), an account when it connects, with its last 30 days, and once a day from then on. A day the service still revises is read again into a new row: the newest \`created_at\` is the current value. A post's values: \`GET /rest/v1/metrics?conversation_id=eq.<publication id>&order=created_at.desc\`.
 | Column | Type | Notes |
 |--------|------|-------|
 | id | bigint | PK |

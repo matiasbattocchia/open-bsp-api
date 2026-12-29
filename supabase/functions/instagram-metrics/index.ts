@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
+import { allSettledLimited } from "../_shared/concurrency.ts";
 import {
   createUnsecureClient,
   type Database,
@@ -13,7 +14,8 @@ import { type Insight, type Value, valuesOf } from "./insights.ts";
 /**
  * Reads what Instagram tells of an account or of one of its posts into the
  * metrics table, as the metrics crons ask (04-06_metrics.sql): an account
- * once a day, a post at 2 and 7 days, a story at 23 hours. The values keep
+ * once a day, a post at 2 and 7 days, a story at 23 hours. An account that
+ * connects is read then too, further back (readFirstMetrics). The values keep
  * Instagram's names. Needs instagram_business_manage_insights.
  */
 
@@ -22,6 +24,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // Instagram settles a day over up to 48 hours: each run reads the last ones
 // again.
 const DAYS_READ = 3;
+
+// Each day is several requests: a longer read takes a few days at a time.
+const DAYS_AT_ONCE = 5;
 
 /** What a post is asked for: each kind takes its own metrics. */
 const POST_METRICS: Record<string, string[]> = {
@@ -164,14 +169,15 @@ async function besides(read: Promise<Value[]>): Promise<Value[]> {
   });
 }
 
-/** The account's totals now, its last days, and who follows it. */
+/** The account's totals now, its last `days`, and who follows it. */
 async function readAccount(
   account: Account,
+  days = DAYS_READ,
 ): Promise<MetricRow[]> {
   const now = new Date().toISOString();
   const today = Date.parse(now.slice(0, 10));
-  const days = Array.from(
-    { length: DAYS_READ },
+  const starts = Array.from(
+    { length: days },
     (_, i) => today - (i + 1) * DAY_MS,
   );
 
@@ -206,7 +212,7 @@ async function readAccount(
   );
 
   // Each day on its own: Instagram sums what since..until spans.
-  const daily = await Promise.all(days.map(async (start) => {
+  const readDay = async (start: number): Promise<MetricRow[]> => {
     const range = {
       period: "day",
       metric_type: "total_value",
@@ -235,7 +241,27 @@ async function readAccount(
       period: "day",
       timestamp,
     }));
-  }));
+  };
+
+  const daily = await Promise.all(starts.slice(0, DAYS_READ).map(readDay));
+
+  // Instagram may have nothing that far back, as of an account that turned
+  // professional since: a day it refuses is left out.
+  const earlier = await allSettledLimited(
+    starts.slice(DAYS_READ),
+    DAYS_AT_ONCE,
+    readDay,
+  );
+  const refused = earlier.filter((day) => day.status === "rejected");
+
+  if (refused.length) {
+    const { reason } = refused[0];
+    log.warn("Instagram refused some of an account's earlier days", {
+      address: account.address,
+      days: refused.length,
+      error: reason instanceof InstagramError ? reason.cause : String(reason),
+    });
+  }
 
   const followers = await Promise.all(
     DEMOGRAPHICS.map((breakdown) =>
@@ -249,7 +275,12 @@ async function readAccount(
     ),
   );
 
-  return [...lifetime(totals), ...daily.flat(), ...lifetime(followers.flat())];
+  return [
+    ...lifetime(totals),
+    ...daily.flat(),
+    ...earlier.flatMap((day) => day.status === "fulfilled" ? day.value : []),
+    ...lifetime(followers.flat()),
+  ];
 }
 
 /** A publication's post: its account, its media id, what it went out as. */
@@ -333,9 +364,11 @@ Deno.serve(async (req) => {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const { publication, account } = (await req.json()) as {
+  const { publication, account, days } = (await req.json()) as {
     publication?: string;
     account?: { organization_id: string; address: string };
+    /** How many days back an account is read; the last ones when absent. */
+    days?: number;
   };
 
   if (!publication && !account) {
@@ -352,7 +385,9 @@ Deno.serve(async (req) => {
     owner = post ?? account!;
 
     const read = await accountOf(client, owner.organization_id, owner.address);
-    const rows = post ? await readPost(read, post) : await readAccount(read);
+    const rows = post
+      ? await readPost(read, post)
+      : await readAccount(read, days);
 
     if (rows.length) {
       await client.from("metrics").insert(rows).throwOnError();

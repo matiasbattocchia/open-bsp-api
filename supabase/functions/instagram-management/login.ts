@@ -11,6 +11,7 @@ import {
   clearDeadToken,
   isQuotaError,
   markNewScopes,
+  readFirstMetrics,
   recordRefusedConnection,
   sameExcept,
 } from "../_shared/connections.ts";
@@ -41,10 +42,11 @@ const MESSAGING_FIELDS = [
   "messaging_referral",
 ];
 const COMMENTS_SCOPE = "instagram_business_manage_comments";
+const INSIGHTS_SCOPE = "instagram_business_manage_insights";
 
 // OAuth scopes requested during Instagram Business Login. COMMENTS_SCOPE hears
 // of comments and answers them in public or in private; content_publish
-// publishes posts, reels and stories; manage_insights reads their metrics and
+// publishes posts, reels and stories; INSIGHTS_SCOPE reads their metrics and
 // the account's. INSTAGRAM_TEST_SCOPES leaves some to test accounts: Meta
 // grants one the app isn't approved for only to accounts with a role on it.
 const { scopes: SCOPES, test_scopes: TEST_SCOPES } = splitScopes(
@@ -53,7 +55,7 @@ const { scopes: SCOPES, test_scopes: TEST_SCOPES } = splitScopes(
     "instagram_business_manage_messages",
     COMMENTS_SCOPE,
     "instagram_business_content_publish",
-    "instagram_business_manage_insights",
+    INSIGHTS_SCOPE,
   ],
   Deno.env.get("INSTAGRAM_TEST_SCOPES"),
 );
@@ -514,6 +516,15 @@ export async function performInstagramLogin(
     level: "info",
     message: "Instagram account connected",
   });
+
+  if (extra.scopes?.includes(INSIGHTS_SCOPE)) {
+    await readFirstMetrics(
+      client,
+      "instagram",
+      payload.organization_id,
+      ig_user_id,
+    );
+  }
 
   return data;
 }

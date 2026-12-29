@@ -1,11 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "./supabase.ts";
 import * as log from "./logger.ts";
+import { inBackground } from "./background.ts";
 import type { OrganizationAddressIssue } from "./types/extra_types.ts";
 
 type Service = Database["public"]["Enums"]["service"];
 
 const PRODUCT = "organizations_addresses";
+
+// How far back the metrics of an account that connects are read.
+const FIRST_METRICS_DAYS = 30;
 
 /** A billing-cap rejection. billing.check_limit raises SQLSTATE PT402 —
  * PostgREST maps that to HTTP 402 by itself, so callers see the code
@@ -301,4 +305,34 @@ export async function markNewScopes(
   }
 
   return changed;
+}
+
+/**
+ * Has the service's metrics function read an account that just connected, its
+ * last days with it: the metrics cron reads it from then on, once a day.
+ * Beside the login, which stands whether or not this can be read.
+ */
+export async function readFirstMetrics(
+  client: SupabaseClient<Database>,
+  service: "instagram" | "tiktok",
+  organization_id: string,
+  address: string,
+): Promise<void> {
+  const account = { organization_id, address };
+
+  const work = client.functions
+    .invoke(`${service}-metrics`, {
+      body: { account, days: FIRST_METRICS_DAYS },
+    })
+    .then(({ error }) => {
+      if (error) {
+        log.warn("Could not read a new account's metrics", {
+          service,
+          ...account,
+          error: String(error),
+        });
+      }
+    });
+
+  if (!inBackground(work)) await work;
 }
