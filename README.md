@@ -1038,6 +1038,39 @@ https://github.com/user-attachments/assets/b7232324-8769-4914-87c2-8b8db804147a
 
 </details>
 
+<details>
+<summary>
+instagram_business_content_publish
+</summary>
+
+#### Description
+
+We request this permission to publish posts, reels and stories on a business's
+Instagram account from its inbox, now or scheduled.
+
+#### Screen recording
+
+https://github.com/user-attachments/assets/8c07c344-5039-4b8d-80a2-ca9eb81163d7
+
+</details>
+
+<details>
+<summary>
+instagram_business_manage_insights
+</summary>
+
+#### Description
+
+We request this permission to show a business how its Instagram account and its
+posts do: followers, views, reach and interactions, day by day and post by post,
+and who follows it.
+
+#### Screen recording
+
+https://github.com/user-attachments/assets/f57c6280-2fb9-4e6a-ba56-68b1e8c0f456
+
+</details>
+
 ## TikTok integration
 
 OpenBSP connects TikTok Business Accounts through TikTok's Business Messaging
