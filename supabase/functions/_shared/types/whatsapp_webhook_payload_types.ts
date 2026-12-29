@@ -103,13 +103,9 @@ export type WebhookHistoryMetadata = {
   progress: number;
 };
 
+// `from` is the business's phone number in a message it sent, which names no
+// recipient (the thread does); `from_user_id` is in the user's only.
 export type WebhookHistoryMessage = WebhookMessageBase & {
-  // SMB message echoes only. The threaded-history docs show just `to`, but the
-  // BSUID identifiers are likely omitted there by mistake (every other echo
-  // webhook carries them), so we accept them defensively.
-  to?: string; // recipient phone number
-  to_user_id?: string; // recipient BSUID
-  to_parent_user_id?: string; // recipient parent BSUID
   history_context: {
     status: "DELIVERED" | "ERROR" | "PENDING" | "PLAYED" | "READ" | "SENT";
   };

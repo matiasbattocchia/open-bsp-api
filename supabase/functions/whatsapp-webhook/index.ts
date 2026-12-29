@@ -1181,10 +1181,12 @@ async function processMessage(request: Request): Promise<Response> {
               });
 
               for (const webhookMessage of thread.messages) {
-                // Echoes (business → user) carry a recipient; incoming messages
-                // (user → business) do not.
-                const isEcho = "to" in webhookMessage ||
-                  "to_user_id" in webhookMessage;
+                // A message names no recipient, only who wrote it: the contact
+                // by their BSUID and their phone, when there is one, or the
+                // business by its own.
+                const isEcho = !!webhookMessage.from &&
+                  !webhookMessage.from_user_id &&
+                  webhookMessage.from !== thread.context.wa_id;
 
                 if (webhookMessage.type === "errors") {
                   errors.push(...webhookMessage.errors);

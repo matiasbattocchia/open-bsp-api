@@ -284,8 +284,9 @@ export type WebhookMessageBase =
   & {
     from?: string; // Sender phone number (wa_id). Omitted for username-only
     // users outside the 30-day interaction window / not in the contact book.
-    from_user_id: string; // Sender business-scoped user ID (BSUID). Always
-    // present since April 2026, regardless of username adoption.
+    from_user_id?: string; // Sender business-scoped user ID (BSUID). Always
+    // present in a user's message since April 2026, regardless of username
+    // adoption; a business has none.
     from_parent_user_id?: string; // Sender parent BSUID; only if parent BSUIDs
     // are enabled.
     group_id?: string;

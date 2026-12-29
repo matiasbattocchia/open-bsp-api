@@ -29,7 +29,8 @@ const EDITED = "Our new menu";
 /** What a channel can say of a message: that it came (`message`, `picture`),
  * and what became of it; that it was said long ago (`history`, and its `asset`
  * when the file comes apart); or, of one the account wrote on its phone
- * (`reply`), that it reached the contact (`delivered`). */
+ * (`reply`), that it reached the contact (`delivered`), or that it was long ago
+ * (`replied`). */
 type Word =
   | "message"
   | "picture"
@@ -39,7 +40,8 @@ type Word =
   | "history"
   | "asset"
   | "reply"
-  | "delivered";
+  | "delivered"
+  | "replied";
 
 type Account = { organization_id: string; address: string };
 
@@ -164,6 +166,28 @@ const fromAna = (
   },
 });
 
+/** Meta's WhatsApp: a message of the chat's past, by whoever is said. */
+const past = (id: string, by: { from?: string; from_user_id?: string }) => ({
+  field: "history",
+  value: {
+    history: [{
+      metadata: { phase: 0, chunk_order: 1, progress: 100 },
+      threads: [{
+        id: ANA,
+        context: { wa_id: ANA, user_id: "US.ana" },
+        messages: [{
+          ...by,
+          id,
+          timestamp: seconds(AT),
+          type: "text",
+          text: { body: WRITTEN },
+          history_context: { status: "READ" },
+        }],
+      }],
+    }],
+  },
+});
+
 const menu = {
   type: "image",
   image: { id: "a-file", mime_type: "image/jpeg", caption: WRITTEN },
@@ -261,26 +285,8 @@ const CHANNELS: Record<string, Channel> = {
           timestamp: seconds(LATER),
           revoke: { original_message_id: id },
         }),
-      history: (id) => ({
-        field: "history",
-        value: {
-          history: [{
-            metadata: { phase: 0, chunk_order: 1, progress: 100 },
-            threads: [{
-              id: ANA,
-              context: { wa_id: ANA },
-              messages: [{
-                from: ANA,
-                id,
-                timestamp: seconds(AT),
-                type: "text",
-                text: { body: WRITTEN },
-                history_context: { status: "READ" },
-              }],
-            }],
-          }],
-        },
-      }),
+      history: (id) => past(id, { from: ANA, from_user_id: "US.ana" }),
+      replied: (id, { address }) => past(id, { from: address }),
       reply: (id, { address }) => ({
         field: "smb_message_echoes",
         value: {
@@ -511,7 +517,7 @@ function after(channel: Channel, ...words: (Word | [Word, string])[]) {
 
       const { data: messages } = await client
         .from("messages")
-        .select("external_id, content, status")
+        .select("external_id, sender_address, content, status")
         .eq("organization_id", account.organization_id)
         .order("created_at")
         .throwOnError();
@@ -519,6 +525,7 @@ function after(channel: Channel, ...words: (Word | [Word, string])[]) {
 
       return {
         calls: await calls(),
+        by: m1.sender_address,
         text: (m1.content as { text?: string }).text,
         armed: !!(m1.status as { pending?: string }).pending,
         arrived: messages.map((row) => row.external_id),
@@ -575,6 +582,7 @@ for (const [name, channel] of Object.entries(CHANNELS)) {
         // the agent reads the edited text, whenever the edit came
         deepStrictEqual(came, {
           calls: { agent: 1, media: message === "picture" ? 1 : 0, queued: 0 },
+          by: ANA,
           text: before.includes("edit") ? EDITED : WRITTEN,
           armed: true,
           arrived: ["m1"],
@@ -635,6 +643,31 @@ for (const [name, channel] of Object.entries(CHANNELS)) {
       deepStrictEqual(
         { calls, armed },
         { calls: { agent: 0, media: 0, queued: 0 }, armed: false },
+        words.join(", "),
+      );
+    }
+  });
+
+  test(`${name}: what the account wrote is its own, and is not sent`, async () => {
+    for (
+      const words of said(
+        ["reply"],
+        ["replied"],
+        ["delivered", "replied"],
+        // recent enough to come both ways
+        ["reply", "replied"],
+        ["replied", "reply"],
+      )
+    ) {
+      const { by, calls, armed } = await after(channel, ...words);
+
+      deepStrictEqual(
+        { by, calls, armed },
+        {
+          by: null,
+          calls: { agent: 0, media: 0, queued: 0 },
+          armed: false,
+        },
         words.join(", "),
       );
     }
