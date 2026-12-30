@@ -24,7 +24,8 @@ insert into billing.products (id, name, unit, kind) values
   ('conversations', 'Conversations', 'count', 'counter'),
   ('storage',       'Storage',       'gb',    'gauge'),
   ('organizations_addresses', 'Connections', 'count', 'gauge'),
-  ('ai_credits',    'AI Credits',    'usd',   'balance');
+  ('agents',        'Agents',        'count', 'gauge'),
+  ('ai_credits',    'AI Credits',   'usd',   'balance');
 
 -- Tiers (levels of trust: 0 = free, 1 = pro), one per plan: taking a plan
 -- raises the organization to the plan's min_tier.
@@ -42,12 +43,14 @@ insert into billing.tiers_products (tier_id, product_id, interval, cap) values
   ('free', 'storage',                 'lifetime', 1),
   ('free', 'ai_credits',              'lifetime', 0),
   ('free', 'organizations_addresses', 'lifetime', 3),
+  ('free', 'agents',                  'lifetime', null),
 
   ('pro',  'messages',                'cycle',    1000000),
   ('pro',  'conversations',           'cycle',    null),
   ('pro',  'storage',                 'lifetime', 100),
   ('pro',  'ai_credits',              'lifetime', 0),
-  ('pro',  'organizations_addresses', 'lifetime', null);
+  ('pro',  'organizations_addresses', 'lifetime', null),
+  ('pro',  'agents',                  'lifetime', null);
 
 -- Plans (min_tier: minimum tier level required)
 insert into billing.plans (id, min_tier, price, billing_cycle, is_default) values

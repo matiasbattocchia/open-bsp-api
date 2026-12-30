@@ -371,6 +371,45 @@ begin
 end;
 $$;
 
+-- Trigger: track agents, a gauge: every row counts, a member's as an AI
+-- agent's, until it is removed. Removing one marks it (mark_agent_deleted), so
+-- the gauge follows deleted_at, not only inserts and deletes.
+create function billing.update_agent_usage() returns trigger
+language plpgsql
+security definer
+set search_path to ''
+as $$
+declare
+  _org_id uuid := coalesce(new.organization_id, old.organization_id);
+  _old int := 0;
+  _new int := 0;
+begin
+  if tg_op <> 'INSERT' then
+    _old := (old.deleted_at is null)::int;
+  end if;
+
+  if tg_op <> 'DELETE' then
+    _new := (new.deleted_at is null)::int;
+  end if;
+
+  if _new = _old then
+    return null;
+  end if;
+
+  -- Cascade from an organization delete, as in update_account_usage.
+  if not exists (select 1 from public.organizations where id = _org_id) then
+    return null;
+  end if;
+
+  if _new > _old then
+    perform billing.check_limit(_org_id, tg_table_name);
+  end if;
+
+  perform billing.update_usage(_org_id, tg_table_name, _new - _old);
+  return null;
+end;
+$$;
+
 -- How close a quantity is to its cap, as the UI's quotaStatus reads it:
 -- 'capped' at the cap, 'near' from 80% of it, else 'ok'. A balance runs the
 -- other way — its cap is a floor — and is near once 80% of the plan's grant

@@ -81,6 +81,13 @@ on public.organizations_addresses
 for each row
 execute function billing.update_account_usage();
 
+-- Track agents: members and AI agents
+create trigger update_billing_agent_usage
+after insert or update of deleted_at or delete
+on public.agents
+for each row
+execute function billing.update_agent_usage();
+
 -- Skip ledger insert if product doesn't exist (no billing)
 -- Named "a_guard" to sort before "update_billing" (alphabetical trigger execution)
 create trigger a_guard_billing_ledger_product
