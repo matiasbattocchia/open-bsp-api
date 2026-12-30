@@ -850,6 +850,28 @@ export type Database = {
   }
   public: {
     Tables: {
+      agent_calls: {
+        Row: {
+          attempts: number
+          called_at: string
+          message_id: string
+          request_id: number
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          called_at?: string
+          message_id: string
+          request_id: number
+        }
+        Update: {
+          attempts?: number
+          called_at?: string
+          message_id?: string
+          request_id?: number
+        }
+        Relationships: []
+      }
       agents: {
         Row: {
           created_at: string
@@ -1949,6 +1971,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      call_agent: { Args: { message: Json }; Returns: number }
       campaign_message_content: {
         Args: {
           campaign: Omit<
@@ -2113,6 +2136,10 @@ export type Database = {
       reap_data: { Args: { budget?: number }; Returns: number }
       recipient_address: { Args: { typed: string }; Returns: string }
       reject_invitation: { Args: { invitation_id: string }; Returns: undefined }
+      retry_agent_calls: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       rotate_webhook_secret: { Args: { webhook_id: string }; Returns: string }
       run_campaign: {
         Args: {

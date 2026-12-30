@@ -97,7 +97,7 @@ let handler: (request: Request) => Promise<Response>;
 
 /** The function's handler, which it gives to Deno.serve as it loads. It answers
  * its caller first, whatever the agent takes. */
-async function agentClient(record: MessageRow) {
+async function agentClient(record: MessageRow, attempt?: number) {
   if (!handler) {
     const serve = Deno.serve;
     Deno.serve = ((given: typeof handler) => {
@@ -113,7 +113,7 @@ async function agentClient(record: MessageRow) {
       headers: {
         Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`,
       },
-      body: JSON.stringify({ record }),
+      body: JSON.stringify({ record, attempt }),
     }),
   );
   deepStrictEqual(response.status, 202);
@@ -135,6 +135,7 @@ type Options = {
   replies?: Reply[];
   unreadable?: { code: string; message: string };
   protocol?: "chat_completions" | "responses";
+  calls?: number[];
 };
 
 /**
@@ -144,7 +145,8 @@ type Options = {
  * it asks for so many `tools` then, before it answers; a `tireless` one asks
  * for one as long as it is offered any but `respond`. With `replies`, it
  * calls `respond` with one each time; the organization's only file is
- * menu.jpg, and `unreadable` is what looking for one fails with.
+ * menu.jpg, and `unreadable` is what looking for one fails with. `calls` are
+ * the database's for that message, each by its attempt.
  */
 async function run(
   lines: Line[],
@@ -157,6 +159,7 @@ async function run(
     replies,
     unreadable,
     protocol = "chat_completions",
+    calls,
   }: Options = {},
 ) {
   const client = createUnsecureClient();
@@ -358,11 +361,21 @@ async function run(
           : fetch(input, init);
     }
 
-    await agentClient(
-      rows.findLast((row) =>
-        local ? row.agent_id === member.id : row.sender_address === ANA
-      )!,
-    );
+    const incoming = rows.findLast((row) =>
+      local ? row.agent_id === member.id : row.sender_address === ANA
+    )!;
+
+    if (calls) {
+      // armed, which puts its call on record
+      await client
+        .from("messages")
+        .update({ status: { pending: new Date().toISOString() } })
+        .eq("id", incoming.id)
+        .throwOnError();
+    }
+    for (const attempt of calls ?? [undefined]) {
+      await agentClient(incoming, attempt);
+    }
 
     const { data: said } = await client
       .from("messages")
@@ -485,6 +498,15 @@ test("it answers while the contact has the last word", async () => {
     ] as Line[][]
   ) {
     deepStrictEqual(await after(lines), { asked: 1, answers: 1 }, says(lines));
+  }
+});
+
+test("it answers a message once, however many of its calls arrive", async () => {
+  const lines: Line[] = [["contact", 0]];
+
+  // both; and only the second, the first being lost
+  for (const calls of [[1, 2], [2]]) {
+    deepStrictEqual(await after(lines, { calls }), { asked: 1, answers: 1 });
   }
 });
 

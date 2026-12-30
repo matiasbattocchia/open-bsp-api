@@ -1433,7 +1433,8 @@ The system uses a reactive, function-based architecture:
 2. `whatsapp-webhook` processes the incoming message and stores it in the
    `messages` table.
 3. An insert trigger on the `messages` table forwards the message to the
-   `agent-client` function (incoming trigger).
+   `agent-client` function (incoming trigger). A call that doesn't reach it is
+   repeated every minute, up to ten times.
 4. `agent-client` builds the conversation context and sends a request to an
    agent API using the
    [Chat Completions](https://platform.openai.com/docs/api-reference/chat)

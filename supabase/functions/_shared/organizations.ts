@@ -19,7 +19,7 @@ const NO_ORGANIZATION: Record<
       : T;
   }[keyof Tables],
   true
-> = { organizations: true, messages_media: true };
+> = { organizations: true, messages_media: true, agent_calls: true };
 
 export type ApiCall = {
   method: string;

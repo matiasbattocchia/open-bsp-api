@@ -1381,12 +1381,44 @@ async function answer(incoming: MessageRow): Promise<void> {
   */
 }
 
+/**
+ * Takes the call for a message off the record the database keeps of it
+ * (agent_calls), which repeats the ones still there. False when another call
+ * of the same message took it.
+ */
+async function takeCall(message_id: string): Promise<boolean> {
+  const { data } = await createUnsecureClient()
+    .from("agent_calls")
+    .delete()
+    .eq("message_id", message_id)
+    .select("message_id")
+    .throwOnError();
+
+  return data.length > 0;
+}
+
 Deno.serve(async (req) => {
   if (!isServiceRole(req.headers.get("Authorization"))) {
     return new Response("Unauthorized", { status: 401 });
   }
 
-  const incoming = ((await req.json()) as WebhookPayload<MessageRow>).record!;
+  const { record, attempt } = (await req.json()) as
+    & WebhookPayload<MessageRow>
+    & { attempt?: number };
+  const incoming = record!;
+
+  // Before the answer, which says the message is in hand: when it can't be
+  // taken, the call fails and comes again.
+  if (attempt && !(await takeCall(incoming.id))) {
+    return new Response(null, { status: 202 });
+  }
+
+  if (attempt && attempt > 1) {
+    log.warn("The agent got the message late: its earlier calls were lost", {
+      message_id: incoming.id,
+      attempt,
+    });
+  }
 
   // The caller is pg_net, which starts its next requests, every organization's
   // sends among them, once the slowest of these has its answer: it isn't kept

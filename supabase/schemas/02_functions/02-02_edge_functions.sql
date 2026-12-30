@@ -46,6 +46,58 @@ begin
 end;
 $$;
 
+-- Hands a message to agent-client, on record until it takes it (agent_calls):
+-- `attempt` says which call of the message this is. Returns pg_net's request.
+create function public.call_agent(message jsonb) returns bigint
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  _message_id uuid := message ->> 'id';
+  _attempt integer := 1 + coalesce(
+    (select c.attempts from public.agent_calls c where c.message_id = _message_id),
+    0
+  );
+  _base_url text;
+  _auth_token text;
+  _request_id bigint;
+begin
+  select decrypted_secret into _base_url
+  from vault.decrypted_secrets where name = 'edge_functions_url';
+  select decrypted_secret into _auth_token
+  from vault.decrypted_secrets where name = 'edge_functions_token';
+
+  select http_post into _request_id from net.http_post(
+    _base_url || '/agent-client',
+    jsonb_build_object(
+      'type', 'INSERT',
+      'table', 'messages',
+      'schema', 'public',
+      'record', message,
+      'old_record', null,
+      'attempt', _attempt
+    ),
+    '{}'::jsonb,
+    jsonb_build_object(
+      'content-type', 'application/json',
+      'authorization', 'Bearer ' || _auth_token
+    ),
+    10000
+  );
+
+  insert into public.agent_calls (message_id, request_id, attempts)
+  values (_message_id, _request_id, _attempt)
+  on conflict (message_id) do update
+  set
+    request_id = excluded.request_id,
+    called_at = excluded.called_at,
+    attempts = excluded.attempts;
+
+  return _request_id;
+end;
+$$;
+
 create function public.edge_function() returns trigger
 language plpgsql
 security definer
@@ -68,6 +120,15 @@ begin
 
   if method is null or method = 'null' then
     raise exception 'method argument is missing';
+  end if;
+
+  if path = '/agent-client' then
+    insert into supabase_functions.hooks
+      (hook_table_id, hook_name, request_id)
+    values
+      (tg_relid, tg_name, public.call_agent(to_jsonb(new)));
+
+    return new;
   end if;
 
   if tg_argv[2] is null or tg_argv[2] = 'null' then
@@ -146,9 +207,6 @@ set search_path = ''
 as $$
 declare
   segments text[] := string_to_array(new.conversation_address, ':');
-  base_url text;
-  auth_token text;
-  request_id bigint;
 begin
   -- Two-member rosters only, for now: deleting this guard is the entire
   -- multi-party extension. Group/channel addresses are a single uuid and fail
@@ -168,32 +226,10 @@ begin
     return new;
   end if;
 
-  select decrypted_secret into base_url
-  from vault.decrypted_secrets where name = 'edge_functions_url';
-  select decrypted_secret into auth_token
-  from vault.decrypted_secrets where name = 'edge_functions_token';
-
-  select http_post into request_id from net.http_post(
-    base_url || '/agent-client',
-    jsonb_build_object(
-      'old_record', old,
-      'record', new,
-      'type', tg_op,
-      'table', tg_table_name,
-      'schema', tg_table_schema
-    ),
-    '{}'::jsonb,
-    jsonb_build_object(
-      'content-type', 'application/json',
-      'authorization', 'Bearer ' || auth_token
-    ),
-    10000
-  );
-
   insert into supabase_functions.hooks
     (hook_table_id, hook_name, request_id)
   values
-    (tg_relid, tg_name, request_id);
+    (tg_relid, tg_name, public.call_agent(to_jsonb(new)));
 
   return new;
 end
