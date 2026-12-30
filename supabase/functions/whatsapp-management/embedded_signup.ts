@@ -814,7 +814,9 @@ export async function deleteSignup(
  * finish the page knows: the step the user left at, Meta's own error, or an
  * event name the page does not handle. Nothing of it reaches the signup
  * route, so it is the only record of an attempt that Meta stopped — a
- * coexistence option Meta did not offer, a number it refused.
+ * coexistence option Meta did not offer, a number it refused. `CLOSED` is the
+ * page's own word: the popup closed with neither the code nor a reason, and
+ * the data is what Meta said it had finished, if it did.
  */
 export type SignupPopupEvent = {
   organization_id: string;
@@ -873,6 +875,16 @@ export async function recordSignupPopupEvent(
       level: "warning" as const,
       message: `Signup abandoned at step ${metadata.current_step ?? "unknown"}`,
     }
+    : event === "CLOSED"
+    ? metadata.waba_id
+      ? {
+        level: "error" as const,
+        message: "Meta finished the signup without giving its code",
+      }
+      : {
+        level: "warning" as const,
+        message: "Signup window closed without a result",
+      }
     : {
       level: "warning" as const,
       message: `Unhandled signup event ${event}`,

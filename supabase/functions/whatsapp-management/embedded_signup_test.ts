@@ -1,21 +1,62 @@
-// What disconnecting a WhatsApp number asks Meta, and what it leaves.
+// What is recorded of a signup that ended without connecting; and what
+// disconnecting a WhatsApp number asks Meta, and what it leaves.
 //
-// It runs on a real database, Meta being answers of the test's. With the local
-// stack up (`npx supabase start`):
+// The second runs on a real database, Meta being answers of the test's. With
+// the local stack up (`npx supabase start`):
 //
 //   cd supabase/functions
 //   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=<its key> \
 //     deno test --allow-env --allow-net whatsapp-management
 //
-// Without them the tests are skipped.
+// Without them those tests are skipped.
 import { deepStrictEqual, rejects } from "node:assert/strict";
 import {
   createUnsecureClient,
   type WhatsAppOrganizationAddressExtra,
 } from "../_shared/supabase.ts";
-import { deleteSignup } from "./embedded_signup.ts";
+import { deleteSignup, recordSignupPopupEvent } from "./embedded_signup.ts";
 
 const WABA = "a-waba-of-the-tests";
+
+/** What is logged of how a signup's popup ended. */
+async function recorded(event: string, data?: unknown) {
+  const rows: { level: string; message: string }[] = [];
+  const client = {
+    from: () => ({
+      insert: (row: { level: string; message: string }) => {
+        rows.push(row);
+        return { throwOnError: () => Promise.resolve() };
+      },
+    }),
+  };
+
+  await recordSignupPopupEvent(
+    client as unknown as Parameters<typeof recordSignupPopupEvent>[0],
+    { organization_id: "an-organization", event, data },
+  );
+  return rows.map(({ level, message }) => [level, message]);
+}
+
+Deno.test("a signup that ended without connecting says how", async () => {
+  deepStrictEqual(
+    await recorded("CANCEL", { current_step: "ASSET_CREATION" }),
+    [
+      ["warning", "Signup abandoned at step ASSET_CREATION"],
+    ],
+  );
+  deepStrictEqual(await recorded("CANCEL", { error_message: "Not this one" }), [
+    ["error", "Meta signup error: Not this one"],
+  ]);
+  deepStrictEqual(await recorded("CLOSED", { waba_id: WABA }), [
+    ["error", "Meta finished the signup without giving its code"],
+  ]);
+  deepStrictEqual(await recorded("CLOSED"), [
+    ["warning", "Signup window closed without a result"],
+  ]);
+  deepStrictEqual(await recorded("SOMETHING_NEW"), [
+    ["warning", "Unhandled signup event SOMETHING_NEW"],
+  ]);
+});
 
 /** Disconnects a connected number, Meta answering its deregistration with this
  * status, and says what Meta was asked and how the account was left. */
