@@ -21,7 +21,7 @@ function day(time: number): string {
   });
 }
 
-/** What a line charges, with its days: "Starter plan (Dec 1 – Dec 31)". */
+/** What a line charges, with its days: "Pro plan (Dec 1 – Dec 31)". */
 function lineName(line: InvoiceLine): string {
   const { type, plan_id, product_id, period_start, period_end } = line;
   const name = type === "plan"

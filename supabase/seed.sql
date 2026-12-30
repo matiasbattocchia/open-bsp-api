@@ -26,73 +26,46 @@ insert into billing.products (id, name, unit, kind) values
   ('organizations_addresses', 'Connections', 'count', 'gauge'),
   ('ai_credits',    'AI Credits',    'usd',   'balance');
 
--- Tiers (levels of trust: 0 = free, 1 = starter, ...), one per plan: taking
--- a plan raises the organization to the plan's min_tier.
+-- Tiers (levels of trust: 0 = free, 1 = pro), one per plan: taking a plan
+-- raises the organization to the plan's min_tier.
 insert into billing.tiers (id, name, level) values
-  ('free',     'Free',     0),
-  ('starter',  'Starter',  1),
-  ('pro',      'Pro',      2),
-  ('business', 'Business', 3);
+  ('free', 'Free', 0),
+  ('pro',  'Pro',  1);
 
 -- Tier limits (no row = no limit, and the UI shows no quota for it)
 -- cap: ceiling for counter/gauge, floor for balance; null = unlimited
--- A paid tier's caps sit past the point where its plan's overage costs as much
--- as the next plan (so a customer can grow into the upgrade), and bound the
--- worst-case overage bill to ~5-7x the plan's price (what an unpaid account
--- can run up). Free's caps are its allowances: there is no overage to pay.
+-- Pro's caps bound the extras a cycle can be charged: $90 of messages, $9 of
+-- storage. Free's are its allowances: there is nothing extra to pay.
 insert into billing.tiers_products (tier_id, product_id, interval, cap) values
-  ('free',     'messages',   'cycle',    5000),
-  ('free',     'conversations', 'cycle', null),
-  ('free',     'storage',    'lifetime', 1),
-  ('free',     'ai_credits', 'lifetime', 0),
-  ('free',     'organizations_addresses', 'lifetime', 3),
+  ('free', 'messages',                'cycle',    5000),
+  ('free', 'conversations',           'cycle',    null),
+  ('free', 'storage',                 'lifetime', 1),
+  ('free', 'ai_credits',              'lifetime', 0),
+  ('free', 'organizations_addresses', 'lifetime', 3),
 
-  ('starter',  'messages',   'cycle',    50000),   -- upgrade pays at 30k; max overage $35
-  ('starter',  'conversations', 'cycle', null),
-  ('starter',  'storage',    'lifetime', 25),
-  ('starter',  'ai_credits', 'lifetime', 0),
-  ('starter',  'organizations_addresses', 'lifetime', null),
-
-  ('pro',      'messages',   'cycle',    300000),  -- upgrade pays at ~232k; max overage $120
-  ('pro',      'conversations', 'cycle', null),
-  ('pro',      'storage',    'lifetime', 250),
-  ('pro',      'ai_credits', 'lifetime', 0),
-  ('pro',      'organizations_addresses', 'lifetime', null),
-
-  ('business', 'messages',   'cycle',    2000000), -- max overage $500
-  ('business', 'conversations', 'cycle', null),
-  ('business', 'storage',    'lifetime', 1000),
-  ('business', 'ai_credits', 'lifetime', 0),
-  ('business', 'organizations_addresses', 'lifetime', null);
+  ('pro',  'messages',                'cycle',    1000000),
+  ('pro',  'conversations',           'cycle',    null),
+  ('pro',  'storage',                 'lifetime', 100),
+  ('pro',  'ai_credits',              'lifetime', 0),
+  ('pro',  'organizations_addresses', 'lifetime', null);
 
 -- Plans (min_tier: minimum tier level required)
 insert into billing.plans (id, min_tier, price, billing_cycle, is_default) values
-  ('free',     0, 0,  null,    true),
-  ('starter',  1, 5,  'month', false),
-  ('pro',      2, 20, 'month', false),
-  ('business', 3, 99, 'month', false);
+  ('free', 0, 0, null,    true),
+  ('pro',  1, 9, 'month', false);
 
 -- Plan product allowances and overage pricing
--- no rows for conversations (metered only, no limits or charges); connections
--- are unlimited on every plan
--- Going up a plan, a message costs less: the bundle's price per message falls
--- ($0.33, $0.20, $0.13 per 1k), and overage is 3x the plan's own rate, so past
--- a point (30% into the next plan's allowance) upgrading is cheaper than
--- paying overage. Storage falls the same way.
--- AI credits: $1 once, granted on Free; paid plans grant none.
+-- no rows for conversations (metered only, no limits or charges) nor for
+-- connections (only Free's tier limits them)
+-- Pro's extra messages are $1 per 10,000.
+-- AI credits: $1 once, granted on Free; Pro grants none.
 insert into billing.plans_products (plan_id, product_id, interval, included, unit_price) values
-  ('free',     'messages',   'cycle',    5000,   null),
-  ('free',     'storage',    'lifetime', 1,      null),
-  ('free',     'ai_credits', 'lifetime', 1.00,   null),
+  ('free', 'messages',   'cycle',    5000,   null),
+  ('free', 'storage',    'lifetime', 1,      null),
+  ('free', 'ai_credits', 'lifetime', 1.00,   null),
 
-  ('starter',  'messages',   'cycle',    15000,  0.001),
-  ('starter',  'storage',    'lifetime', 10,     0.10),
-
-  ('pro',      'messages',   'cycle',    100000, 0.0006),
-  ('pro',      'storage',    'lifetime', 50,     0.06),
-
-  ('business', 'messages',   'cycle',    750000, 0.0004),
-  ('business', 'storage',    'lifetime', 250,    0.04);
+  ('pro',  'messages',   'cycle',    100000, 0.0001),
+  ('pro',  'storage',    'lifetime', 10,     0.10);
 
 -- Costs (provider-specific pricing structures)
 -- Google: https://ai.google.dev/gemini-api/docs/pricing
@@ -271,12 +244,12 @@ insert into public.agents (id, name, user_id, organization_id, extra) values
    '{"api_url": "groq", "protocol": "chat_completions", "instructions": "You are a Cartographer villager. You trade emeralds for maps.", "mode": "active", "response_delay_seconds": 0, "tools": [{"name": "calculator", "type": "function", "provider": "local"}, {"type": "http", "label": "Fetch", "config": {"methods": ["GET"], "url": "https://www.wikiloc.com"}, "provider": "local"}]}')
 ;
 
--- Mountain Peaks connected its accounts while on starter, and is back on free
--- now (see the billing history below): still connected, five of them count
--- against Free's three, as after any downgrade, so the connect buttons show
--- locked. Raised here for the inserts, its tier goes back after them.
+-- Mountain Peaks connected its accounts while on pro, and is back on free now
+-- (see the billing history below): still connected, five of them count against
+-- Free's three, as after any downgrade, so the connect buttons show locked.
+-- Raised here for the inserts, its tier goes back after them.
 update billing.subscriptions
-set tier_id = 'starter'
+set tier_id = 'pro'
 where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c';
 
 -- Organization Addresses - WhatsApp Integration (for Mountain Peaks)
@@ -1328,12 +1301,12 @@ where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c'
 on conflict (organization_id, product_id, interval, period)
 do update set quantity = excluded.quantity;
 
--- Plains has paid for starter since Nov 11, so its cycles run from the 11th of
+-- Plains has paid for pro since Nov 11, so its cycles run from the 11th of
 -- each month to the 10th of the next, and its quotas and usage view follow
 -- them rather than calendar months. Sixty days of messages up to today, in
 -- day, month, cycle and lifetime rows, as billing.update_usage writes them.
 update billing.subscriptions
-set plan_id = 'starter', tier_id = 'starter', cycle_anchor = '2026-11-11'
+set plan_id = 'pro', tier_id = 'pro', cycle_anchor = '2026-11-11'
 where organization_id = '4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e';
 
 -- Its billing account, as moving to a paid plan gives it: Settings → Billing
@@ -1358,9 +1331,9 @@ group by interval, period
 on conflict (organization_id, product_id, interval, period)
 do update set quantity = billing.usage.quantity + excluded.quantity;
 
--- Dark Forest is on starter since Nov 5.
+-- Dark Forest is on pro since Nov 5.
 update billing.subscriptions
-set plan_id = 'starter', tier_id = 'starter', cycle_anchor = '2026-11-05'
+set plan_id = 'pro', tier_id = 'pro', cycle_anchor = '2026-11-05'
 where organization_id = '5c3a4f0f-6e5b-6c8d-0e1f-2a3b4c5d6e7f';
 
 insert into billing.accounts (organization_id, name, email, country) values
@@ -1381,7 +1354,7 @@ join (values
   ('5c3a4f0f-6e5b-6c8d-0e1f-2a3b4c5d6e7f'::uuid, 'pending')
 ) as v (organization_id, status) using (organization_id);
 
--- Mountain Peaks pays for starter since the 1st two months ago: its billing
+-- Mountain Peaks pays for pro since the 1st two months ago: its billing
 -- account, the plan change and its invoices, as billing.issue_change_invoice
 -- and billing.issue_cycle_invoice write them, two of them paid. The last one
 -- was refused and its last day to pay went by, which moves the organization
@@ -1393,19 +1366,19 @@ insert into billing.accounts (organization_id, name, email, tax_id, country, cre
    date_trunc('month', current_date) - interval '2 months' + interval '10 hours');
 
 update billing.subscriptions
-set plan_id = 'starter', tier_id = 'starter',
+set plan_id = 'pro', tier_id = 'pro',
     cycle_anchor = (date_trunc('month', current_date) - interval '2 months')::date
 where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c';
 
 with m as (select date_trunc('month', current_date)::date as m)
 insert into billing.subscription_changes (id, organization_id, from_plan_id, to_plan_id, status, effective_at, amount, applied_at)
-select 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80', '3a182d8d-d6d8-44bd-b021-029915476b8c', 'free', 'starter', 'applied',
-  m - interval '2 months' + interval '10 hours', 5, m - interval '2 months' + interval '10 hours'
+select 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80', '3a182d8d-d6d8-44bd-b021-029915476b8c', 'free', 'pro', 'applied',
+  m - interval '2 months' + interval '10 hours', 9, m - interval '2 months' + interval '10 hours'
 from m;
 
 -- Before the invoices: giving a discount reissues the unpaid ones it covers.
 insert into billing.discounts (id, organization_id, plan_id, percent, starts_on, ends_on, description)
-select 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', '3a182d8d-d6d8-44bd-b021-029915476b8c', 'starter', 20,
+select 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b', '3a182d8d-d6d8-44bd-b021-029915476b8c', 'pro', 20,
   (date_trunc('month', current_date) - interval '1 month')::date, date_trunc('month', current_date)::date,
   'Bonificación de lanzamiento';
 
@@ -1419,9 +1392,9 @@ select v.id, '3a182d8d-d6d8-44bd-b021-029915476b8c', v.number, v.change_id,
   least((m - v.start_months * interval '1 month' + v.issued_after)::date + 14, current_date - 1),
   v.bill_to_name, v.bill_to_tax_id, 'AR'
 from m, (values
-  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 1, 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80'::uuid, 2, 1, 'paid', 5.00, interval '10 hours 30 minutes', 'Mountain Peaks', null),
-  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2, null, 2, 1, 'paid', 7.12, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8'),
-  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 3, null, 1, 0, 'issued', 6.45, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8')
+  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 1, 'd5e6f7a8-b9c0-4d1e-8f2a-3b4c5d6e7f80'::uuid, 2, 1, 'paid', 9.00, interval '10 hours 30 minutes', 'Mountain Peaks', null),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2, null, 2, 1, 'paid', 10.32, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8'),
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 3, null, 1, 0, 'issued', 10.45, interval '1 month 15 minutes', 'Mountain Peaks S.A.', '30-71234567-8')
 ) as v (id, number, change_id, start_months, end_months, status, subtotal, issued_after, bill_to_name, bill_to_tax_id);
 
 with m as (select date_trunc('month', current_date)::date as m)
@@ -1429,18 +1402,18 @@ insert into billing.invoices_items (invoice_id, type, plan_id, product_id, quant
 select v.invoice_id, v.type, v.plan_id, v.product_id, v.quantity, v.unit_price, v.amount,
   (m - v.start_months * interval '1 month')::date, (m - v.end_months * interval '1 month')::date
 from m, (values
-  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 'plan', 'starter', null, 1, 5, 5.00, 2, 1),
-  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 'plan', 'starter', null, 1, 5, 5.00, 1, 0),
-  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 'overage', 'starter', 'messages', 3120, 0.001, 3.12, 2, 1),
-  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'plan', 'starter', null, 1, 5, 5.00, 0, -1),
-  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'overage', 'starter', 'messages', 1400, 0.001, 1.40, 1, 0),
-  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'overage', 'starter', 'storage', 0.5, 0.10, 0.05, 1, 0)
+  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 'plan', 'pro', null, 1, 9, 9.00, 2, 1),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 'plan', 'pro', null, 1, 9, 9.00, 1, 0),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 'overage', 'pro', 'messages', 31200, 0.0001, 3.12, 2, 1),
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'plan', 'pro', null, 1, 9, 9.00, 0, -1),
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'overage', 'pro', 'messages', 14000, 0.0001, 1.40, 1, 0),
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4'::uuid, 'overage', 'pro', 'storage', 0.5, 0.10, 0.05, 1, 0)
 ) as v (invoice_id, type, plan_id, product_id, quantity, unit_price, amount, start_months, end_months);
 
 with m as (select date_trunc('month', current_date)::date as m)
 insert into billing.invoices_items (invoice_id, type, plan_id, discount_id, description, quantity, unit_price, amount, period_start, period_end)
-select 'a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3', 'discount', 'starter', 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b',
-  'Bonificación de lanzamiento', 0.2, -5, -1.00,
+select 'a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3', 'discount', 'pro', 'e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b',
+  'Bonificación de lanzamiento', 0.2, -9, -1.80,
   (m - interval '1 month')::date, m
 from m;
 
@@ -1449,16 +1422,16 @@ with m as (select date_trunc('month', current_date)::date as m)
 insert into billing.payments (invoice_id, organization_id, amount, method, status, external_id, created_at)
 select v.invoice_id, '3a182d8d-d6d8-44bd-b021-029915476b8c', v.amount, 'bank_transfer', 'succeeded', v.external_id, m + v.paid_at
 from m, (values
-  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 5.00, 'TRX-1042', interval '-2 months 2 days'),
-  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 5.00, 'TRX-1107', interval '-1 month 3 days'),
-  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 2.12, 'TRX-1131', interval '-1 month 10 days')
+  ('f7a8b9c0-d1e2-4f3a-8b4c-5d6e7f8091a2'::uuid, 9.00, 'TRX-1042', interval '-2 months 2 days'),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 6.00, 'TRX-1107', interval '-1 month 3 days'),
+  ('a8b9c0d1-e2f3-4a4b-9c5d-6e7f8091a2b3'::uuid, 4.32, 'TRX-1131', interval '-1 month 10 days')
 ) as v (invoice_id, amount, external_id, paid_at);
 
 -- The third one's charge was refused, and nobody paid it: Mountain Peaks moves
--- to free, and the invoice is replaced by one for the days it had starter. A
+-- to free, and the invoice is replaced by one for the days it had pro. A
 -- card over its chats says so, and Goat, its owner, can pay it or go back.
 insert into billing.payments (invoice_id, organization_id, amount, method, status, created_at) values
-  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4', '3a182d8d-d6d8-44bd-b021-029915476b8c', 6.45, 'card', 'failed',
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4', '3a182d8d-d6d8-44bd-b021-029915476b8c', 10.45, 'card', 'failed',
    date_trunc('month', current_date) + interval '12 hours');
 
 select billing.apply_due_dates();

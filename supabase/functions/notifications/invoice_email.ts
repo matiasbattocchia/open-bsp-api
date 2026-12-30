@@ -31,7 +31,7 @@ function day(date: string) {
   });
 }
 
-/** A plan by its id, as the app shows it: "Starter". */
+/** A plan by its id, as the app shows it: "Pro". */
 function planName(id: string) {
   return `${id[0].toUpperCase()}${id.slice(1)}`;
 }

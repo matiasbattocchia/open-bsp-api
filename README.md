@@ -397,24 +397,24 @@ Partner**.
 
 ### Plans
 
-|                          | Free             | Starter            | Pro                | Business           |
-| ------------------------ | ---------------- | ------------------ | ------------------ | ------------------ |
-| Price                    | $0               | $5 / month         | $20 / month        | $99 / month        |
-| Messages                 | 5k / month       | 15k / month        | 100k / month       | 750k / month       |
-| Extra messages           | —                | $0.001 each        | $0.0006 each       | $0.0004 each       |
-| Messages, up to          | 5k / month       | 50k / month        | 300k / month       | 2M / month         |
-| Storage                  | 1 GB             | 10 GB              | 50 GB              | 250 GB             |
-| Extra storage            | —                | $0.10 / GB a month | $0.06 / GB a month | $0.04 / GB a month |
-| Storage, up to           | 1 GB             | 25 GB              | 250 GB             | 1 TB               |
-| Conversations (Contacts) | Unlimited        | Unlimited          | Unlimited          | Unlimited          |
-| Connections (Accounts)   | 3                | Unlimited          | Unlimited          | Unlimited          |
-| Seats                    | Unlimited        | Unlimited          | Unlimited          | Unlimited          |
-| AI Credits               | $1.00 (one-time) | —                  | —                  | —                  |
+|                          | Free             | Pro                |
+| ------------------------ | ---------------- | ------------------ |
+| Price                    | $0               | $9 / month         |
+| Messages                 | 5k / month       | 100k / month       |
+| Extra messages           | —                | $1 / 10k           |
+| Messages, up to          | 5k / month       | 1M / month         |
+| Storage                  | 1 GB             | 10 GB              |
+| Extra storage            | —                | $0.10 / GB a month |
+| Storage, up to           | 1 GB             | 100 GB             |
+| Conversations (Contacts) | Unlimited        | Unlimited          |
+| Connections (Accounts)   | 3                | Unlimited          |
+| Seats                    | Unlimited        | Unlimited          |
+| AI Credits               | $1.00 (one-time) | —                  |
 
 Messages count both ways: sent and received, on any channel, including those
-sent from the phone or a linked device. On Free, once the billing period's
-messages run out, sending stops until the next period; received messages keep
-arriving.
+sent from the phone or a linked device. Once a billing period reaches the most
+messages its plan allows, sending stops until the next period; received messages
+keep arriving. Extra messages are charged one by one ($0.0001 each).
 
 Extra storage is charged on the period's average: the storage kept at the end of
 each day, above the plan's included storage, averaged over the period's days.
