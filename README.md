@@ -26,8 +26,9 @@
 | **Comments to DM**<br>Auto-DM every commenter       |           —           |     ✅      |      —      |
 | **Ads**<br>Run paid campaigns                       | ✅ Marketing messages | Coming soon | Coming soon |
 
-On the hosted version, Instagram posting and metrics wait for Meta's approval,
-and TikTok messages for TikTok's.
+> [!IMPORTANT]
+> On the hosted version, Instagram posting and metrics wait for Meta's approval,
+> and TikTok messages for TikTok's.
 
 > [!NOTE]
 > OpenBSP is designed for both individual businesses and service providers. You
@@ -408,7 +409,7 @@ Partner**.
 | Storage, up to           | 1 GB             | 100 GB             |
 | Conversations (Contacts) | Unlimited        | Unlimited          |
 | Connections (Accounts)   | 3                | Unlimited          |
-| Seats                    | Unlimited        | Unlimited          |
+| Agents (Seats)           | Unlimited        | Unlimited          |
 | AI Credits               | $1.00 (one-time) | —                  |
 
 Messages count both ways: sent and received, on any channel, including those
