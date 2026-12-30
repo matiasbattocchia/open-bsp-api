@@ -603,26 +603,42 @@ test("an account its member disconnected takes nothing, and its session ends", (
       .eq("organization_id", id)
       .throwOnError();
 
-    // the bridge is back: what it owed, and the session's reconnect
-    asked = [];
-    session = { paired_at: "2026-01-05T10:00:00.500Z" };
+    // it could not be ended then: it is with a message, up as it was, and with
+    // its reconnect, the bridge back
     const back = word("connected", undefined, "10:05");
-    deepStrictEqual(await post(says("m2"), back), 200);
+    for (const paired_at of ["2026-01-05T10:00:00.500Z", null]) {
+      session = { paired_at };
+      for (const item of [says("m2"), back]) {
+        asked = [];
+        deepStrictEqual(await post(item), 200);
+        deepStrictEqual(asked, [held, ended]);
+      }
+    }
     deepStrictEqual(await stored(), ["m1"]);
     deepStrictEqual((await rows()).account?.status, "disconnected");
-    deepStrictEqual(asked, [held, ended]);
 
-    // paired again before that word came: the session is the new one
+    // paired again before these came: the session is the new one
     asked = [];
     session = { paired_at: "2026-01-05T10:10:00.500Z" };
-    deepStrictEqual(await post(back), 200);
-    deepStrictEqual(asked, [held]);
+    deepStrictEqual(await post(says("m2"), back), 200);
+    deepStrictEqual(asked, [held, held]);
     deepStrictEqual(await post(paired("10:10"), says("m3")), 200);
     deepStrictEqual(await stored(), ["m1", "m3"]);
 
     // one that went down on its own takes what the bridge owed
     await post(word("logged_out", {}, "10:15"), says("m4"));
     deepStrictEqual(await stored(), ["m1", "m3", "m4"]);
+
+    // and nothing once it is deleted
+    await createUnsecureClient()
+      .from("organizations_addresses")
+      .update({ deleted_at: AT })
+      .eq("organization_id", id)
+      .throwOnError();
+    asked = [];
+    deepStrictEqual(await post(says("m5")), 200);
+    deepStrictEqual(await stored(), ["m1", "m3", "m4"]);
+    deepStrictEqual(asked, [held, ended]);
     session = {};
   }, { paired: false }));
 

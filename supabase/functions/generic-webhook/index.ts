@@ -109,6 +109,7 @@ import {
   type BridgedService,
   bridgeOf,
   containerType,
+  endLeftSession,
   isBridged,
   isLeft,
   isPhone,
@@ -578,6 +579,16 @@ async function takeStream(
           organization_id,
           organization_address,
         });
+        // Its session can be linked still, and up: it would say no word.
+        if (account) {
+          await endLeftSession(
+            client,
+            service,
+            organization_address,
+            organization_id,
+            Date.parse(account.paired_at ?? "") || 0,
+          );
+        }
       }
     } else {
       const { type } = item as { type: string }; // one a newer bridge added
@@ -594,11 +605,12 @@ async function readAccount(
 ) {
   const { data } = await client
     .from("organizations_addresses")
-    .select("status, reason:issue->>reason, extra")
+    .select(
+      "status, deleted_at, reason:issue->>reason, paired_at:extra->>paired_at, extra",
+    )
     .eq("organization_id", organization_id)
     .eq("service", service)
     .eq("address", address)
-    .is("deleted_at", null)
     .maybeSingle()
     .throwOnError();
   return data;

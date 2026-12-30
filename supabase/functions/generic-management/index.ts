@@ -238,8 +238,8 @@ function routes(service: BridgedService) {
   // The bridge logs the organization's device out, whoever else has one of the
   // account, and deletes it from its session store: after the row, so the
   // logged_out it may post meanwhile finds it no longer connected. One that
-  // cannot be logged out, with the bridge down, is when it reconnects
-  // (takeSessionWord), and nothing it brings until then is stored.
+  // cannot be logged out, with the bridge down, is with the next thing it
+  // brings (endLeftSession), which is not stored.
   app.delete(
     "/sessions/:address",
     requireRolesOrOwnAddress(service, requireRoles(["admin", "owner"])),

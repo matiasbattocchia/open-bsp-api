@@ -212,9 +212,11 @@ async function hasSession(
 /** Whether a member disconnected an account, or deleted it: one that went down
  * otherwise says why (issue). Its session is to end, and what it brings until
  * then is not the organization's. */
-export const isLeft = (
-  { status, reason }: { status: string; reason: string | null },
-): boolean => status === "disconnected" && !reason;
+export const isLeft = ({ status, reason, deleted_at }: {
+  status: string;
+  reason: string | null;
+  deleted_at: string | null;
+}): boolean => !!deleted_at || (status === "disconnected" && !reason);
 
 /** Logs a session out. One the bridge does not have is out already. */
 async function endSession(
@@ -278,11 +280,11 @@ async function endStraySession(
  * that they disconnected. Each is another device of the account's, which would
  * go on relaying its messages. The word being taken is answered meanwhile: when
  * it is one of these sessions that said it, the bridge ends it only once it has
- * the answer. One that cannot be ended is when it reconnects, if by then
- * another organization has the number connected or this one still has it
- * disconnected (takeSessionWord), and is not tried again before: by then the
- * session can be one its organization just paired, whose word is still to
- * come. */
+ * the answer. One that cannot be ended is when it reconnects, if another
+ * organization has the number connected by then (takeSessionWord), or with
+ * whatever it brings, if its member disconnected it (endLeftSession). It is not
+ * tried again before: by then the session can be one its organization just
+ * paired, whose word is still to come. */
 export async function endStraySessions(
   client: ReturnType<typeof createUnsecureClient>,
   service: BridgedService,
@@ -297,6 +299,35 @@ export async function endStraySessions(
   );
 
   if (!inBackground(work)) await work;
+}
+
+/** Ends the session of an account its member left (isLeft), which could not be as
+ * they did, with the bridge or the way to it down. Not one paired since `known`,
+ * a time in ms when the session was the one they left: it is the new one, whose
+ * word is still to come. */
+export async function endLeftSession(
+  client: ReturnType<typeof createUnsecureClient>,
+  service: BridgedService,
+  address: string,
+  organization_id: string,
+  known: number,
+): Promise<void> {
+  try {
+    const session = await readSession(service, address, organization_id);
+    const paired = Date.parse(session?.paired_at ?? "") || 0;
+    // to the second, as what is known of it
+    if (!session || Math.floor(paired / 1000) * 1000 > known) return;
+  } catch (error) {
+    // The next thing it brings asks again.
+    log.warn("Could not ask for the session of an account that was left", {
+      organization_id,
+      address,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return;
+  }
+
+  await endStraySessions(client, service, address, [organization_id]);
 }
 
 /** What the bridge says of a session. */
@@ -380,7 +411,7 @@ export async function takeSessionWord(
   const { data: accounts } = await client
     .from("organizations_addresses")
     .select(
-      "organization_id, status, reason:issue->>reason, last_word_id:extra->>last_word_id, last_word_at:extra->>last_word_at, paired_at:extra->>paired_at",
+      "organization_id, status, deleted_at, reason:issue->>reason, last_word_id:extra->>last_word_id, last_word_at:extra->>last_word_at, paired_at:extra->>paired_at",
     )
     .eq("service", service)
     .eq("address", address)
@@ -440,10 +471,8 @@ export async function takeSessionWord(
     // without any. Nor when the word comes late: this one can have paired the
     // number again since, and the session that would end is the new one.
     //
-    // The session of an account a member disconnected ends too: it could not be
-    // as they did, with the bridge down. The word can be hours late here, behind
-    // what the bridge owed, so it is the session's pairing that tells it from a
-    // new one, whose word is still to come.
+    // The session of an account a member disconnected ends too, however late the
+    // word comes, behind what the bridge owed.
     const elsewhere = accounts.find((row) =>
       row !== own && row.status === "connected"
     );
@@ -457,10 +486,7 @@ export async function takeSessionWord(
         await endStraySessions(client, service, address, [organization_id]);
       }
     } else if (own && isLeft(own)) {
-      const session = await readSession(service, address, organization_id);
-      if (session && (Date.parse(session.paired_at ?? "") || 0) <= at) {
-        await endStraySessions(client, service, address, [organization_id]);
-      }
+      await endLeftSession(client, service, address, organization_id, at);
     } else if (own?.status === "connected" && own.reason === "restricted") {
       // It is how the bridge says that the platform lifted a restriction, and
       // what a session says of itself after a drop, restricted or not.
