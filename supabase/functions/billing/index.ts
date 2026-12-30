@@ -82,16 +82,20 @@ app.post("/billing/plan", async (c) => {
   return c.json({ change });
 });
 
-// Opens a payment at Paddle for one invoice of the organization: an unpaid one
-// (`invoice_id`), or the one of its upgrade to a plan (`plan_id`), which takes
-// in every unpaid one (billing.upgrade_invoice). Answers what the browser opens
-// it with; the plan moves when the payment lands (paddle-webhook).
+// Has one invoice of the organization paid: an unpaid one (`invoice_id`), or
+// the one of its upgrade to a plan (`plan_id`), which takes in every unpaid one
+// (billing.upgrade_invoice). Answers where to pay it, at Dodo Payments and in
+// the app's `language` and `theme`, or that the saved payment method is paying
+// it; the plan moves when the payment lands.
 app.post("/billing/checkout", async (c) => {
-  const { organization_id, plan_id, invoice_id } = await c.req.json<{
-    organization_id?: string;
-    plan_id?: string;
-    invoice_id?: string;
-  }>();
+  const { organization_id, plan_id, invoice_id, language, theme } = await c.req
+    .json<{
+      organization_id?: string;
+      plan_id?: string;
+      invoice_id?: string;
+      language?: string;
+      theme?: "dark" | "light";
+    }>();
 
   if (!organization_id || !plan_id === !invoice_id) {
     throw new HTTPException(400, {
@@ -106,20 +110,24 @@ app.post("/billing/checkout", async (c) => {
     plan_id: plan_id ?? null,
     invoice_id: invoice_id ?? null,
     agent_id: service ? null : await getOwnAgentId(c, organization_id),
+    email: c.get("user")?.email,
+    language,
+    theme,
   });
 
   log.info(`Checkout for organization ${organization_id}`, {
-    transaction_id: checkout.transaction_id,
     plan_id,
     invoice_id,
+    saved: !checkout.checkout_url,
+    declined: checkout.declined,
   });
 
   return c.json(checkout);
 });
 
-// Collects the invoices of the organizations with a subscription at Paddle,
-// and ends the subscriptions of those that left: the hourly collect-invoices
-// job.
+// Charges the unpaid invoices of the organizations with a saved payment
+// method, and lets go of the ones of those that left their plan: the hourly
+// collect-invoices job.
 app.post("/billing/collect", async (c) => {
   if (!isServiceRole(c.req.header("Authorization"))) {
     throw new HTTPException(403, { message: "For the service role only" });

@@ -25,7 +25,7 @@ create table billing.subscription_changes (
   amount numeric not null default 0,
   -- The checkout that paid for it, whose invoice it takes; null when an
   -- operator makes it, and its invoice is calculated then.
-  checkout_id text,
+  checkout_id uuid,
   -- Who asked: a member's agent, or null for the service role (a payment, an
   -- operator).
   agent_id uuid,

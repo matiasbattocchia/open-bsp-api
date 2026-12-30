@@ -443,15 +443,16 @@ not paid. It takes in the invoices left unpaid, which are voided once it is
 paid, with the plan charged only for the days it was in use. One with a charge
 on its way, or paid in part, is settled before upgrading.
 
-Payments are made at [Paddle](https://www.paddle.com), the seller of record,
-which adds the tax and emails the receipt. An invoice can have many payments,
-and each payment is of one invoice. The invoices that follow an upgrade are
-charged to the same payment method, at noon UTC of the day they are issued; one
-that could not be charged is paid by an owner in Settings → Billing, with
-another method if need be. An upgrade between paid plans can't be charged to the
-saved payment method yet. A move to Free, a cancellation at Paddle or the
-deletion of the organization ends the charges, after what was used is paid. For
-higher limits or a special feature, [get in touch](#community).
+Payments are made at [Dodo Payments](https://dodopayments.com), the seller of
+record, which adds the tax and emails the receipt. An invoice can have many
+payments, and each payment is of one invoice. The last payment method used is
+saved: the invoices that follow are charged to it when they are issued, and so
+is an upgrade, which an owner confirms in the app. An invoice that could not be
+charged is paid by an owner in Settings → Billing, with another method if need
+be, which is the one saved from then on. A move to Free, a cancellation at Dodo
+Payments or the deletion of the organization ends the charges, after what was
+used is paid. For higher limits or a special feature,
+[get in touch](#community).
 
 An invoice can be paid for 14 days, its last one included (`due_on`). Its owners
 get an email when it is theirs to pay (its charge was refused, or there is no
@@ -629,25 +630,24 @@ their data. To keep them, unschedule it:
 select cron.unschedule('delete-inactive-organizations');
 ```
 
-**Payments (optional).** Plans are paid through [Paddle](https://www.paddle.com)
-once the edge functions have these secrets. Without them, the app says that
-there are no online payments, and an operator changes plans with the service
-role (`POST /functions/v1/billing/plan`).
+**Payments (optional).** Plans are paid through
+[Dodo Payments](https://dodopayments.com) once the edge functions have these
+secrets. Without them, the app says that there are no online payments, and an
+operator changes plans with the service role
+(`POST /functions/v1/billing/plan`).
 
-- **PADDLE_API_KEY**: Paddle > My account > Settings > Authentication > API
-  keys, shown once, with write access to transactions and subscriptions and read
-  access to those, customers, addresses and businesses; a sandbox's key
-  (`pdl_sdbx_...`) uses Paddle's sandbox
-- **PADDLE_CLIENT_TOKEN**: a client-side token, on the same page
-- **PADDLE_WEBHOOK_SECRET**: Paddle > Events > Notifications > the destination's
-  menu > Edit destination. The destination has the URL
-  `https://{project_id}.supabase.co/functions/v1/paddle-webhook` and the events
-  `transaction.completed`, `transaction.past_due`, `subscription.updated`,
-  `subscription.canceled`, `adjustment.created` and `adjustment.updated`
+- **DODO_API_KEY**: an API key with write access; one of test mode
+  (`dodo_test_...`) makes test payments
+- **DODO_PRODUCT_ID**: a subscription product (`pdt_...`) in the same mode, with
+  its price before tax. One stands for every plan, and its name is what payers
+  read: what is charged, and for what, is sent with each payment
+- **DODO_WEBHOOK_SECRET**: the signing secret of a webhook with the URL
+  `https://{project_id}.supabase.co/functions/v1/dodo-webhook` and the events
+  `payment.succeeded`, `payment.failed`, `refund.succeeded`, `dispute.accepted`,
+  `dispute.lost` and `subscription.cancelled`
 
-Paddle opens checkouts only with a default payment link set (Checkout > Checkout
-settings) and, outside the sandbox, on a domain it approved. No products are
-needed there: names and prices are sent with each payment.
+Outside test mode, Dodo Payments opens checkouts only for a website it approved.
+It charges nothing under $1.
 
 ## WhatsApp integration
 

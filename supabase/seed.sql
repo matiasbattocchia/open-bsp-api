@@ -1374,7 +1374,7 @@ select
   billing.issue_cycle_invoice('5c3a4f0f-6e5b-6c8d-0e1f-2a3b4c5d6e7f', billing.cycle_start_at('2026-11-05', current_date));
 
 insert into billing.payments (invoice_id, organization_id, amount, method, status)
-select i.id, i.organization_id, i.subtotal, 'paddle', v.status
+select i.id, i.organization_id, i.subtotal, 'card', v.status
 from billing.invoices i
 join (values
   ('4b293e9e-5f4a-5b7c-9d0e-1f2a3b4c5d6e'::uuid, 'failed'),
@@ -1458,7 +1458,7 @@ from m, (values
 -- to free, and the invoice is replaced by one for the days it had starter. A
 -- card over its chats says so, and Goat, its owner, can pay it or go back.
 insert into billing.payments (invoice_id, organization_id, amount, method, status, created_at) values
-  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4', '3a182d8d-d6d8-44bd-b021-029915476b8c', 6.45, 'paddle', 'failed',
+  ('b9c0d1e2-f3a4-4b5c-8d6e-7f8091a2b3c4', '3a182d8d-d6d8-44bd-b021-029915476b8c', 6.45, 'card', 'failed',
    date_trunc('month', current_date) + interval '12 hours');
 
 select billing.apply_due_dates();

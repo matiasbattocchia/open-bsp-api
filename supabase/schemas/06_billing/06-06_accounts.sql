@@ -11,11 +11,12 @@ create table billing.accounts (
   tax_id text,
   -- ISO 3166-1 alpha-2.
   country text,
-  -- Its payer and its plan's subscription at Paddle, from its first checkout
-  -- (billing.complete_checkout). The card stays there. The subscription pays
-  -- the invoices that follow (billing.collections); null once it ends.
-  paddle_customer_id text,
-  paddle_subscription_id text,
+  -- Its payer at Dodo Payments and the payment method saved there, an on-demand
+  -- subscription, from its last checkout (billing.complete_checkout). The
+  -- invoices that follow are charged to it (billing.collections); null once the
+  -- organization leaves its paid plan.
+  dodo_customer_id text,
+  dodo_subscription_id text,
   created_at timestamp with time zone default now() not null,
   updated_at timestamp with time zone default now() not null
 );

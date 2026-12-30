@@ -1,12 +1,10 @@
--- What a Paddle checkout is for, written before it opens (POST
--- /billing/checkout) and read when its payment lands
--- (billing.complete_checkout): the checkout runs in the payer's browser, so
--- nothing it says of itself is taken. It pays one invoice: an unpaid one, or
--- an upgrade's, which is issued then, as it was calculated for the checkout.
+-- What an owner is paying for, written before the payment is asked for (POST
+-- /billing/checkout), which carries its id, and read when it lands
+-- (billing.complete_checkout). It pays one invoice: an unpaid one, or an
+-- upgrade's, which is issued then, as it was calculated for the checkout.
 -- Whole amounts, before tax. The system's alone.
 create table billing.checkouts (
-  -- Paddle's transaction.
-  id text not null,
+  id uuid default gen_random_uuid() not null,
   organization_id uuid not null,
   -- Who opened it; null for the system.
   agent_id uuid,

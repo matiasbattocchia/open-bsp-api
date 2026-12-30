@@ -1,169 +1,105 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { chargeSaved, DodoError, getPayment } from "../_shared/dodo.ts";
 import * as log from "../_shared/logger.ts";
-import {
-  paddle,
-  paddleItem,
-  type PaddleSubscription,
-  toMinor,
-} from "../_shared/paddle.ts";
 import type { Database } from "../_shared/supabase.ts";
-import { type InvoiceLine, isExtra, lineName, toCents } from "./lines.ts";
+import { forgetMethod, paymentFailed, paymentSucceeded } from "./settle.ts";
 
 type Client = SupabaseClient<Database>;
 type Collection =
   Database["billing"]["Functions"]["collections"]["Returns"][number];
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** How long Dodo Payments takes a charge asked for again as the same one. */
+const IDEMPOTENCY_MS = 24 * 60 * 60 * 1000;
 
-/** Writes how collecting an invoice goes: handed over, or refused. */
-async function recordPayment(
-  db: Client,
-  { organization_id, invoice_id, due }: Collection,
-  status: "pending" | "failed",
-): Promise<string> {
-  const { data } = await db
-    .schema("billing")
-    .from("payments")
-    .insert({
-      invoice_id: invoice_id!,
-      organization_id,
-      amount: due!,
-      method: "paddle",
-      status,
-    })
-    .select("id")
-    .single()
-    .throwOnError();
-
-  return data.id;
-}
-
-/** Leaves the invoice for the subscription to charge when it renews. */
-async function addToRenewal(
-  { currency, due, lines }: Collection,
-  subscription: PaddleSubscription,
-) {
-  const all = lines as InvoiceLine[];
-  const plan = all.find((line) => line.type === "plan")!;
-  const extras = all.filter(isExtra);
-  // The plan less its discount, and less what was paid of the invoice.
-  const price = toCents(
-    due! - extras.reduce((sum, line) => sum + line.amount, 0),
-  );
-  const { price: current } = subscription.items[0];
-  const name = lineName(plan);
-
-  if (
-    current.name !== name ||
-    current.unit_price.amount !== toMinor(price, currency!)
-  ) {
-    await paddle("PATCH", `/subscriptions/${subscription.id}`, {
-      items: [paddleItem(name, price, currency!, true)],
-      proration_billing_mode: "do_not_bill",
-    });
-  }
-
-  // They add up at Paddle: a run that was cut short after this leaves them
-  // there for the next one to see.
-  const added = (subscription.next_transaction?.details.line_items.length ??
-    1) > 1;
-
-  if (extras.length && !added) {
-    await paddle("POST", `/subscriptions/${subscription.id}/charge`, {
-      effective_from: "next_billing_period",
-      items: extras.map((line) =>
-        paddleItem(lineName(line), line.amount, currency!)
-      ),
-    });
-  }
-}
-
-function isDecline(error: unknown): boolean {
-  const cause = error instanceof Error && error.cause as { code?: string };
-
-  return !!cause && cause.code === "subscription_payment_declined";
-}
-
-/** Has the subscription pay an invoice: with its renewal, or now. */
+/**
+ * Charges an invoice to the saved payment method, once: a refusal is its
+ * owner's to pay. The payment is written before it is asked for, so one whose
+ * answer is lost is asked for again as the same one, for a day.
+ */
 async function collectInvoice(db: Client, collection: Collection) {
-  const { paddle_subscription_id, number, currency, due, renews_on } =
-    collection;
+  const { organization_id, dodo_subscription_id, invoice_id } = collection;
+  const { number, currency, due, tried_at } = collection;
+  const payments = () => db.schema("billing").from("payments");
 
-  const subscription = await paddle<PaddleSubscription>(
-    "GET",
-    `/subscriptions/${paddle_subscription_id}?include=next_transaction`,
-  );
+  let id = collection.payment_id;
 
-  // It owes a payment already: its owner is to make it, and then this one.
-  if (subscription.status !== "active") {
-    await recordPayment(db, collection, "failed");
-    return;
+  if (!id) {
+    ({ data: { id } } = await payments()
+      .insert({
+        invoice_id: invoice_id!,
+        organization_id,
+        amount: due!,
+        method: "card",
+        status: "pending",
+      })
+      .select("id")
+      .single()
+      .throwOnError());
   }
-
-  // Renewed by now, when this comes late: the invoice is charged apart.
-  const renews = renews_on && subscription.next_billed_at &&
-    Date.parse(subscription.next_billed_at) < Date.parse(renews_on) + DAY_MS;
-
-  if (renews) {
-    await addToRenewal(collection, subscription);
-    await recordPayment(db, collection, "pending");
-    return;
-  }
-
-  // Before charging: Paddle may tell of the payment before it answers.
-  const payment_id = await recordPayment(db, collection, "pending");
 
   try {
-    await paddle("POST", `/subscriptions/${paddle_subscription_id}/charge`, {
-      effective_from: "immediately",
-      items: [paddleItem(`Invoice ${number}`, due!, currency!)],
+    const { payment_id } = await chargeSaved(dodo_subscription_id, {
+      amount: due!,
+      currency: currency!,
+      description: `Invoice ${number}`,
+      purpose: { payment_id: id! },
+      idempotencyKey: id!,
     });
-  } catch (error) {
-    await db
-      .schema("billing")
-      .from("payments")
-      .update({ status: "failed" })
-      .eq("id", payment_id)
-      .eq("status", "pending")
+
+    await payments()
+      .update({ external_id: payment_id })
+      .eq("id", id!)
       .throwOnError();
+  } catch (error) {
+    const refused = error instanceof DodoError && error.isRefusal;
+    const late = tried_at &&
+      Date.now() - Date.parse(tried_at) > IDEMPOTENCY_MS;
 
-    // The card's refusal, not a fault of ours.
-    if (!isDecline(error)) throw error;
+    if (refused || late) {
+      await payments()
+        .update({ status: "failed" })
+        .eq("id", id!)
+        .eq("status", "pending")
+        .throwOnError();
+    }
+
+    throw error;
   }
-}
-
-/** Ends the subscription of an organization with nothing left to renew. */
-export async function endSubscription(
-  db: Client,
-  { organization_id, paddle_subscription_id }: Pick<
-    Collection,
-    "organization_id" | "paddle_subscription_id"
-  >,
-) {
-  const { status } = await paddle<PaddleSubscription>(
-    "GET",
-    `/subscriptions/${paddle_subscription_id}`,
-  );
-
-  if (status !== "canceled") {
-    await paddle("POST", `/subscriptions/${paddle_subscription_id}/cancel`, {
-      effective_from: "immediately",
-    });
-  }
-
-  await db
-    .schema("billing")
-    .from("accounts")
-    .update({ paddle_subscription_id: null })
-    .eq("organization_id", organization_id)
-    .eq("paddle_subscription_id", paddle_subscription_id)
-    .throwOnError();
 }
 
 /**
- * Does what billing.collections lists, each organization on its own: one that
- * fails is tried again in an hour, except a charge Paddle refused, which is
- * its owner's to make.
+ * Asks how a charge went when no webhook has said so for a day. One that waits
+ * for something else than Dodo Payments by then is its owner's to pay.
+ */
+async function checkCharge(db: Client, external_id: string) {
+  const payment = await getPayment(external_id);
+
+  if (payment.status === "succeeded") {
+    await paymentSucceeded(db, payment);
+  } else if (payment.status !== "processing") {
+    await paymentFailed(db, payment);
+  }
+}
+
+/** Lets go of the payment method of an organization with nothing to charge. */
+async function release(
+  db: Client,
+  { organization_id, dodo_subscription_id }: Collection,
+) {
+  await db
+    .schema("billing")
+    .from("accounts")
+    .update({ dodo_subscription_id: null })
+    .eq("organization_id", organization_id)
+    .eq("dodo_subscription_id", dodo_subscription_id)
+    .throwOnError();
+
+  await forgetMethod(dodo_subscription_id);
+}
+
+/**
+ * Does what billing.collections lists, each organization on its own. How a
+ * charge goes comes by webhook (dodo-webhook).
  */
 export async function collect(db: Client): Promise<number> {
   const { data: collections } = await db
@@ -172,15 +108,18 @@ export async function collect(db: Client): Promise<number> {
     .throwOnError();
 
   for (const collection of collections) {
-    const { organization_id, invoice_id, paddle_subscription_id } = collection;
+    const { organization_id, invoice_id, external_id, dodo_subscription_id } =
+      collection;
 
     try {
-      await (invoice_id ? collectInvoice : endSubscription)(db, collection);
+      if (external_id) await checkCharge(db, external_id);
+      else if (invoice_id) await collectInvoice(db, collection);
+      else await release(db, collection);
     } catch (error) {
-      log.error("A subscription at Paddle could not be collected or ended", {
+      log.error("A saved payment method could not be charged or let go of", {
         organization_id,
         invoice_id,
-        paddle_subscription_id,
+        dodo_subscription_id,
         error: error instanceof Error ? error.message : String(error),
       });
     }

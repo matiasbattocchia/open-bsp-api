@@ -1622,12 +1622,6 @@ begin
   where id = _invoice_id
   returning * into _old;
 
-  -- What was handed over to collect was the old one: the new one is handed
-  -- over in its place (billing.collections).
-  delete from billing.payments
-  where invoice_id = _old.id
-    and status = 'pending';
-
   _new_id := billing.issue_invoice(
     _old.organization_id,
     _old.subscription_change_id,
@@ -1657,8 +1651,8 @@ $$;
 -- now, for a payer whose details changed after it was issued: it is replaced
 -- (billing.replace_invoice) by one with the same lines, its discounts as they
 -- are now (billing.discounted). Its owners call it, and so does the system
--- (billing.refresh_discounts); an invoice with a payment that succeeded is
--- past reissuing.
+-- (billing.refresh_discounts); an invoice with a payment that succeeded, or
+-- that is on its way, is past reissuing.
 create function billing.reissue_invoice(_invoice_id uuid) returns uuid
 language plpgsql
 security definer
@@ -1691,7 +1685,7 @@ begin
     select 1
     from billing.payments p
     where p.invoice_id = _old.id
-      and p.status = 'succeeded'
+      and p.status in ('pending', 'succeeded')
   ) then
     raise exception 'An invoice with a payment can''t be reissued'
       using errcode = 'check_violation';
@@ -1710,7 +1704,8 @@ $$;
 -- After a discount is given, changed or taken away, its organization's unpaid
 -- invoices follow it: one whose discount lines would change is reissued
 -- (billing.reissue_invoice), voided for one with the next number. A paid
--- invoice, or one with a payment that succeeded, stays as it was.
+-- invoice, or one with a payment that succeeded or is on its way, stays as it
+-- was.
 create function billing.refresh_discounts() returns trigger
 language plpgsql
 security definer
@@ -1728,7 +1723,7 @@ begin
         select 1
         from billing.payments p
         where p.invoice_id = i.id
-          and p.status = 'succeeded'
+          and p.status in ('pending', 'succeeded')
       )
     order by i.number
   loop
@@ -1763,9 +1758,9 @@ end;
 $$;
 
 -- Whether an invoice is its owners' to pay: something of it is owed, and
--- nothing is on its way to charge it. With a subscription at Paddle that is
--- once a charge was refused, or once it cost the organization its plan;
--- without one, from the start. The API reads it as a field of the invoice.
+-- nothing is on its way to charge it. With a saved payment method that is once
+-- a charge was refused, or once it cost the organization its plan; without one,
+-- from the start. The API reads it as a field of the invoice.
 create function billing.awaits_payment(_invoice billing.invoices)
 returns boolean
 language sql
@@ -1785,7 +1780,7 @@ as $$
         select 1
         from billing.accounts a
         where a.organization_id = _invoice.organization_id
-          and a.paddle_subscription_id is not null
+          and a.dodo_subscription_id is not null
       )
     )
   from billing.payments p
@@ -1814,10 +1809,10 @@ $$;
 -- the cycle in course is replaced by one for the days before it; what it
 -- charges besides stays. What the cycle used until then past what the plan
 -- includes is charged with it, at the plan's prices (billing.overage_lines),
--- or with their last unpaid invoice when the cycle's is paid; one partly paid
--- stays as it is. The free plan's limits apply from then on. They come back
--- like anyone on the free plan, paying what they owe with the new plan
--- (billing/checkout.ts). pg_cron runs it hourly (apply-due-dates).
+-- or with their last unpaid invoice when the cycle's is paid; one partly paid,
+-- or being charged, stays as it is. The free plan's limits apply from then on.
+-- They come back like anyone on the free plan, paying what they owe with the
+-- new plan (billing/checkout.ts). pg_cron runs it hourly (apply-due-dates).
 create function billing.apply_due_dates() returns integer
 language plpgsql
 security definer
@@ -1903,7 +1898,7 @@ begin
         select 1
         from billing.payments p
         where p.invoice_id = i.id
-          and p.status = 'succeeded'
+          and p.status in ('pending', 'succeeded')
       )
     order by c.charges_cycle desc, i.number desc
     limit 1;
@@ -1992,20 +1987,18 @@ $$;
 
 -- Makes what a checkout paid for (06-17), once: its invoice gets the payment,
 -- after the upgrade it is for, if any. The upgrade dates from when its invoice
--- was calculated, however long the payment took. `_account` is what Paddle
--- says of the payer: customer_id, subscription_id, and the email, country,
--- business_name and tax_id given there, which fill the billing account where
--- it is blank.
---
--- A checkout that starts a subscription, with an upgrade or with the invoice
--- of the cycle in course, leaves it to pay the invoices that follow.
+-- was calculated, however long the payment took. `_account` is what Dodo
+-- Payments says of the payer: customer_id, subscription_id (the payment method
+-- it saved, which the invoices that follow are charged to), and the email and
+-- country given there, which fill the billing account where it is blank.
 --
 -- Returns false when what it paid for was settled some other way in between:
--- its invoice was paid or voided, another payment or upgrade changed what the
--- upgrade was to charge, or there is a subscription already. The payment is to
--- give back, with the subscription it started.
+-- by another payment of this checkout, its invoice was paid or voided, or
+-- another payment or upgrade changed what the upgrade was to charge. The
+-- payment is to give back.
 create function billing.complete_checkout(
-  _checkout_id text,
+  _checkout_id uuid,
+  _payment_id text,
   _method text,
   _account jsonb
 ) returns boolean
@@ -2029,7 +2022,12 @@ begin
   end if;
 
   if _checkout.completed_at is not null then
-    return true;
+    return exists (
+      select 1
+      from billing.payments p
+      where p.organization_id = _checkout.organization_id
+        and p.external_id = _payment_id
+    );
   end if;
 
   update billing.checkouts
@@ -2039,24 +2037,9 @@ begin
   perform billing.ensure_account(_checkout.organization_id);
 
   update billing.accounts a
-  set paddle_customer_id = _account ->> 'customer_id',
-      name = case
-        when a.tax_id is null then coalesce(_account ->> 'business_name', a.name)
-        else a.name
-      end,
-      email = coalesce(a.email, _account ->> 'email'),
-      tax_id = coalesce(a.tax_id, _account ->> 'tax_id'),
+  set email = coalesce(a.email, _account ->> 'email'),
       country = coalesce(a.country, _account ->> 'country')
   where a.organization_id = _checkout.organization_id;
-
-  if exists (
-    select 1
-    from billing.accounts a
-    where a.organization_id = _checkout.organization_id
-      and a.paddle_subscription_id <> _account ->> 'subscription_id'
-  ) then
-    return false;
-  end if;
 
   if _checkout.plan_id is null then
     select i.* into _invoice
@@ -2137,9 +2120,9 @@ begin
   end if;
 
   update billing.accounts
-  set paddle_subscription_id = _account ->> 'subscription_id'
-  where organization_id = _checkout.organization_id
-    and _account ->> 'subscription_id' is not null;
+  set dodo_customer_id = _account ->> 'customer_id',
+      dodo_subscription_id = _account ->> 'subscription_id'
+  where organization_id = _checkout.organization_id;
 
   insert into billing.payments (
     invoice_id,
@@ -2155,31 +2138,33 @@ begin
     _checkout.amount,
     _method,
     'succeeded',
-    _checkout_id
+    _payment_id
   );
 
   return true;
 end;
 $$;
 
--- What is to be done with the subscriptions at Paddle, for the billing edge
--- function to do hourly (POST /billing/collect): collect an organization's
+-- What is to be done with the saved payment methods, for the billing edge
+-- function to do hourly (POST /billing/collect): charge an organization's
 -- unpaid invoice, its oldest one that no payment was tried for; or, with no
--- invoice in the row, end the subscription of one on a free plan or deleted.
--- An organization waits while a payment of its is pending.
+-- invoice in the row, let go of the payment method of one on a free plan or
+-- deleted. An organization waits a day while a payment of its is on its way.
 --
--- `renews_on` is set when the invoice is the one its plan goes on with: it
--- goes on the subscription's renewal, that day. Any other is charged at once.
+-- `payment_id` is a payment written for the invoice, at `tried_at`. With no
+-- `external_id` the charge may not have been made, so it is asked for again, as
+-- the same one; with it, it was made and nobody has said how it went.
 create function billing.collections()
 returns table (
   organization_id uuid,
-  paddle_subscription_id text,
+  dodo_subscription_id text,
   invoice_id uuid,
+  payment_id uuid,
+  external_id text,
+  tried_at timestamptz,
   number integer,
   currency text,
-  due numeric,
-  renews_on date,
-  lines jsonb
+  due numeric
 )
 language sql
 stable
@@ -2187,18 +2172,14 @@ set search_path to ''
 as $$
   select
     a.organization_id,
-    a.paddle_subscription_id,
+    a.dodo_subscription_id,
     i.id,
+    i.payment_id,
+    i.external_id,
+    i.tried_at,
     i.number,
     i.currency,
-    i.due,
-    case
-      when o.deleted_at is null
-        and p.price > 0
-        and i.period_end = billing.cycle_start(s)
-      then i.period_end
-    end,
-    i.lines
+    i.due
   from billing.accounts a
   join public.organizations o on o.id = a.organization_id
   left join billing.subscriptions s on s.organization_id = a.organization_id
@@ -2208,24 +2189,18 @@ as $$
       v.id,
       v.number,
       v.currency,
-      v.period_end,
+      t.id as payment_id,
+      t.external_id,
+      t.created_at as tried_at,
       v.subtotal - coalesce((
         select sum(m.amount)
         from billing.payments m
         where m.invoice_id = v.id
           and m.status = 'succeeded'
-      ), 0) as due,
-      (
-        select jsonb_agg(jsonb_build_object(
-          'type', t.type,
-          'plan_id', t.plan_id,
-          'product_id', t.product_id,
-          'amount', t.amount
-        ))
-        from billing.invoices_items t
-        where t.invoice_id = v.id
-      ) as lines
+      ), 0) as due
     from billing.invoices v
+    left join billing.payments t on t.invoice_id = v.id
+      and t.status = 'pending'
     where v.organization_id = a.organization_id
       and v.status = 'issued'
       -- One that cost the organization its plan is its owners' to pay.
@@ -2234,12 +2209,12 @@ as $$
         select 1
         from billing.payments m
         where m.invoice_id = v.id
-          and m.status in ('pending', 'failed')
+          and m.status = 'failed'
       )
     order by v.number
     limit 1
   ) i on true
-  where a.paddle_subscription_id is not null
+  where a.dodo_subscription_id is not null
     and (
       i.id is not null
       or o.deleted_at is not null
@@ -2250,86 +2225,9 @@ as $$
       from billing.payments m
       where m.organization_id = a.organization_id
         and m.status = 'pending'
+        and m.external_id is not null
+        and m.created_at > now() - interval '1 day'
     );
-$$;
-
--- Records a payment a subscription at Paddle made: the pending one, or one of
--- the same transaction that failed at first. With neither (Paddle renewed
--- before the invoice was handed over), it goes to the oldest unpaid invoice,
--- up to what that owes. The same transaction again changes nothing. Returns
--- false when there was nothing to pay for.
-create function billing.complete_collection(
-  _paddle_subscription_id text,
-  _transaction_id text,
-  _method text,
-  _paid numeric
-) returns boolean
-language plpgsql
-security definer
-set search_path to ''
-as $$
-declare
-  _organization_id uuid;
-  _payment_id uuid;
-begin
-  select a.organization_id into _organization_id
-  from billing.accounts a
-  where a.paddle_subscription_id = _paddle_subscription_id
-  for update;
-
-  if not found then
-    return false;
-  end if;
-
-  select p.id into _payment_id
-  from billing.payments p
-  join billing.invoices i on i.id = p.invoice_id
-  where p.organization_id = _organization_id
-    and (p.external_id = _transaction_id or p.status = 'pending')
-    and i.status <> 'void'
-  order by (p.external_id = _transaction_id) desc nulls last
-  limit 1;
-
-  if found then
-    update billing.payments
-    set status = 'succeeded',
-        external_id = _transaction_id,
-        method = _method,
-        amount = least(amount, _paid)
-    where id = _payment_id
-      and status in ('pending', 'failed');
-
-    return true;
-  end if;
-
-  insert into billing.payments (
-    invoice_id,
-    organization_id,
-    amount,
-    method,
-    status,
-    external_id
-  )
-  select
-    i.id,
-    i.organization_id,
-    least(_paid, i.subtotal - coalesce((
-      select sum(p.amount)
-      from billing.payments p
-      where p.invoice_id = i.id
-        and p.status = 'succeeded'
-    ), 0)),
-    _method,
-    'succeeded',
-    _transaction_id
-  from billing.invoices i
-  where i.organization_id = _organization_id
-    and i.status = 'issued'
-  order by i.number
-  limit 1;
-
-  return found;
-end;
 $$;
 
 -- Marks an issued invoice paid once its succeeded payments cover it.

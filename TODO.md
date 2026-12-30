@@ -14,10 +14,10 @@ Core billing
 
 Monetization
 
-- [ ] Invoice generation — aggregate usage + overages from plans_products,
+- [x] Invoice generation — aggregate usage + overages from plans_products,
       create invoice + items
-- [ ] Payment integration — Paddle checkout for paid plans, webhooks for payment
-      success/failure/refunds
+- [x] Payment integration — Dodo Payments checkout for paid plans, webhooks for
+      payment success/failure/refunds
 
 ## Slack integration (internal comms)
 

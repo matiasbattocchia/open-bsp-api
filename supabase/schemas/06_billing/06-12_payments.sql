@@ -1,6 +1,6 @@
--- What was paid, or tried, toward an invoice. One collected by a subscription
--- at Paddle is `pending` from when it is handed over until Paddle says how it
--- went; `external_id` is Paddle's transaction, from then on.
+-- What was paid, or tried, toward an invoice. A charge to the saved payment
+-- method (billing/collect.ts) is written `pending` before it is made, and stays
+-- so until Dodo Payments says how it went. `external_id` is the payment there.
 create table billing.payments (
   id uuid default gen_random_uuid() not null,
   invoice_id uuid not null,
@@ -36,6 +36,12 @@ check (status in ('pending', 'succeeded', 'failed', 'refunded'));
 create index payments_invoice_id_idx
 on billing.payments
 using btree (invoice_id);
+
+-- An invoice is charged once at a time.
+create unique index payments_pending_key
+on billing.payments
+using btree (invoice_id)
+where status = 'pending';
 
 create index payments_organization_id_idx
 on billing.payments

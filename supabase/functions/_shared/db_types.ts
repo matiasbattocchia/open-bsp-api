@@ -13,11 +13,11 @@ export type Database = {
         Row: {
           country: string | null
           created_at: string
+          dodo_customer_id: string | null
+          dodo_subscription_id: string | null
           email: string | null
           name: string
           organization_id: string
-          paddle_customer_id: string | null
-          paddle_subscription_id: string | null
           tax_id: string | null
           updated_at: string
         }
@@ -25,22 +25,22 @@ export type Database = {
         Insert: {
           country?: string | null
           created_at?: string
+          dodo_customer_id?: string | null
+          dodo_subscription_id?: string | null
           email?: string | null
           name: string
           organization_id: string
-          paddle_customer_id?: string | null
-          paddle_subscription_id?: string | null
           tax_id?: string | null
           updated_at?: string
         }
         Update: {
           country?: string | null
           created_at?: string
+          dodo_customer_id?: string | null
+          dodo_subscription_id?: string | null
           email?: string | null
           name?: string
           organization_id?: string
-          paddle_customer_id?: string | null
-          paddle_subscription_id?: string | null
           tax_id?: string | null
           updated_at?: string
         }
@@ -120,7 +120,7 @@ export type Database = {
           counted?: Json | null
           created_at?: string
           currency: string
-          id: string
+          id?: string
           invoice_id?: string | null
           items?: Json | null
           organization_id: string
@@ -927,25 +927,22 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: {
           currency: string
+          dodo_subscription_id: string
           due: number
+          external_id: string
           invoice_id: string
-          lines: Json
           number: number
           organization_id: string
-          paddle_subscription_id: string
-          renews_on: string
+          payment_id: string
+          tried_at: string
         }[]
       }
       complete_checkout: {
-        Args: { _account: Json; _checkout_id: string; _method: string }
-        Returns: boolean
-      }
-      complete_collection: {
         Args: {
+          _account: Json
+          _checkout_id: string
           _method: string
-          _paddle_subscription_id: string
-          _paid: number
-          _transaction_id: string
+          _payment_id: string
         }
         Returns: boolean
       }
