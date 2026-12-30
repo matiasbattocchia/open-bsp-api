@@ -28,6 +28,7 @@ import {
   requireRoles,
   requireScope,
 } from "../_shared/management_auth.ts";
+import { loggable, readBody, shortToken } from "../_shared/signup.ts";
 
 // Routes that do not use the user/API-key auth middleware. Each has its own
 // auth: an onboarding token, the service-role key, or a signed_request HMAC.
@@ -106,8 +107,8 @@ app.post(
   "/instagram-management/signup",
   requireRoles(["member", "admin", "owner"]),
   async (c) => {
-    const payload = await c.req.json<InstagramLoginPayload>();
-    log.info("Instagram login payload", payload);
+    const payload = await readBody<InstagramLoginPayload>(c);
+    log.info("Instagram login payload", loggable(payload));
 
     await requireScope(
       c,
@@ -229,20 +230,20 @@ app.get("/instagram-management/onboard", async (c) => {
 });
 
 app.post("/instagram-management/onboard", async (c) => {
-  const body = await c.req.json<
+  const body = await readBody<
     {
       token: string;
       code: string;
       redirect_uri: string;
       application_id?: string;
     }
-  >();
+  >(c);
 
   if (!body.token) {
     throw new HTTPException(400, { message: "Missing 'token' body param" });
   }
 
-  log.info("Public Instagram onboard payload", body);
+  log.info("Public Instagram onboard payload", loggable(body));
 
   const client = createUnsecureClient();
 
@@ -270,7 +271,7 @@ app.post("/instagram-management/onboard", async (c) => {
 
   if (reason || !tokenData) {
     log.warn("Onboard token rejected", {
-      token: body.token,
+      token: shortToken(body.token),
       reason,
       organization_id: tokenData?.organization_id,
     });
@@ -281,7 +282,7 @@ app.post("/instagram-management/onboard", async (c) => {
   }
 
   log.info("Onboard token validated", {
-    token: body.token,
+    token: shortToken(body.token),
     organization_id: tokenData.organization_id,
   });
 
@@ -311,7 +312,7 @@ app.post("/instagram-management/onboard", async (c) => {
       .eq("status", "active");
 
     log.info("Onboard completed", {
-      token: body.token,
+      token: shortToken(body.token),
       organization_id: tokenData.organization_id,
       address: address.address,
     });

@@ -34,6 +34,7 @@ import {
   requireRoles,
   requireScope,
 } from "../_shared/management_auth.ts";
+import { loggable, readBody, shortToken } from "../_shared/signup.ts";
 
 type TemplatePayload = {
   organization_id: string;
@@ -186,8 +187,8 @@ app.post(
   "/whatsapp-management/signup",
   requireRoles(["member", "admin", "owner"]),
   async (c) => {
-    const payload = await c.req.json<SignupPayload>();
-    log.info("Embedded signup payload", payload);
+    const payload = await readBody<SignupPayload>(c);
+    log.info("Embedded signup payload", loggable(payload));
 
     await requireScope(
       c,
@@ -360,7 +361,7 @@ app.get("/whatsapp-management/onboard", async (c) => {
 });
 
 app.post("/whatsapp-management/onboard", async (c) => {
-  const body = await c.req.json<{
+  const body = await readBody<{
     token: string;
     code: string;
     application_id?: string;
@@ -369,13 +370,13 @@ app.post("/whatsapp-management/onboard", async (c) => {
     business_id?: string;
     flow_type?: "only_waba" | "new_phone_number" | "existing_phone_number";
     history_days?: number;
-  }>();
+  }>(c);
 
   if (!body.token) {
     throw new HTTPException(400, { message: "Missing 'token' body param" });
   }
 
-  log.info("Public onboard payload", body);
+  log.info("Public onboard payload", loggable(body));
 
   const client = createUnsecureClient();
 
@@ -405,7 +406,7 @@ app.post("/whatsapp-management/onboard", async (c) => {
 
   if (reason || !tokenData) {
     log.warn("Onboard token rejected", {
-      token: body.token,
+      token: shortToken(body.token),
       reason,
       organization_id: tokenData?.organization_id,
     });
@@ -416,7 +417,7 @@ app.post("/whatsapp-management/onboard", async (c) => {
   }
 
   log.info("Onboard token validated", {
-    token: body.token,
+    token: shortToken(body.token),
     organization_id: tokenData.organization_id,
   });
 
@@ -452,7 +453,7 @@ app.post("/whatsapp-management/onboard", async (c) => {
       .eq("status", "active");
 
     log.info("Onboard completed", {
-      token: body.token,
+      token: shortToken(body.token),
       organization_id: tokenData.organization_id,
       address: address.address,
     });
