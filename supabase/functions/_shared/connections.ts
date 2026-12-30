@@ -324,6 +324,11 @@ export async function readFirstMetrics(
 
   const work = client.functions
     .invoke(`${service}-metrics`, {
+      // The client leaves a key that isn't a JWT (sb_secret_…) out of the
+      // Authorization of a function's call, where isServiceRole looks for it.
+      headers: {
+        Authorization: `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`,
+      },
       body: { account, days: FIRST_METRICS_DAYS },
     })
     .then(({ error }) => {
