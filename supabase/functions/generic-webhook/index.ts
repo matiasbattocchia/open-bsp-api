@@ -110,6 +110,7 @@ import {
   bridgeOf,
   containerType,
   isBridged,
+  isLeft,
   isPhone,
   type SessionWord,
   takeSessionWord,
@@ -562,7 +563,7 @@ async function takeStream(
         organization_address,
       );
 
-      if (account) {
+      if (account && !isLeft(account)) {
         await storeBatch(
           client,
           service,
@@ -570,8 +571,9 @@ async function takeStream(
           await readBatch(client, organization_id, item.body),
         );
       } else {
-        // Deleted, or refused by the plan's connections as it was paired.
-        log.warn("Batch of an account that is gone", {
+        // Disconnected by a member, deleted, or refused by the plan's
+        // connections as it was paired.
+        log.info("Batch of an account that was left", {
           service,
           organization_id,
           organization_address,
@@ -592,7 +594,7 @@ async function readAccount(
 ) {
   const { data } = await client
     .from("organizations_addresses")
-    .select("extra")
+    .select("status, reason:issue->>reason, extra")
     .eq("organization_id", organization_id)
     .eq("service", service)
     .eq("address", address)

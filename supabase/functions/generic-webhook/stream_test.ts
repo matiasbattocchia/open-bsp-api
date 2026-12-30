@@ -16,6 +16,9 @@ const TOKEN = "a-token-of-the-tests";
 /** The files the bridge has, by id, each as it answers it. */
 let files: Record<string, () => Response> = {};
 
+/** What the bridge says of a session. */
+let session: Row = {};
+
 /** What the bridge was asked for. */
 let asked: string[] = [];
 
@@ -35,7 +38,7 @@ async function webhook() {
 
       if (!id) {
         asked.push(`${request.method} ${pathname}`);
-        return Response.json({});
+        return Response.json(session);
       }
       asked.push(id);
       return request.headers.get("Authorization") === `Bearer ${TOKEN}` &&
@@ -584,6 +587,43 @@ test("a reconnect that comes late does not end the session paired since", () =>
       `GET /sessions/${address}@${id}`,
       `DELETE /sessions/${address}@${elsewhere}`,
     ]);
+  }, { paired: false }));
+
+test("an account its member disconnected takes nothing, and its session ends", () =>
+  stream(async (post, rows, { id, address }) => {
+    const held = `GET /sessions/${address}@${id}`;
+    const ended = `DELETE /sessions/${address}@${id}`;
+    const stored = async () => Object.keys((await rows()).messages).sort();
+    const says = (id: string) => batch({ messages: [text(id)] });
+
+    await post(paired("10:00"), says("m1"));
+    await createUnsecureClient()
+      .from("organizations_addresses")
+      .update({ status: "disconnected" })
+      .eq("organization_id", id)
+      .throwOnError();
+
+    // the bridge is back: what it owed, and the session's reconnect
+    asked = [];
+    session = { paired_at: "2026-01-05T10:00:00.500Z" };
+    const back = word("connected", undefined, "10:05");
+    deepStrictEqual(await post(says("m2"), back), 200);
+    deepStrictEqual(await stored(), ["m1"]);
+    deepStrictEqual((await rows()).account?.status, "disconnected");
+    deepStrictEqual(asked, [held, ended]);
+
+    // paired again before that word came: the session is the new one
+    asked = [];
+    session = { paired_at: "2026-01-05T10:10:00.500Z" };
+    deepStrictEqual(await post(back), 200);
+    deepStrictEqual(asked, [held]);
+    deepStrictEqual(await post(paired("10:10"), says("m3")), 200);
+    deepStrictEqual(await stored(), ["m1", "m3"]);
+
+    // one that went down on its own takes what the bridge owed
+    await post(word("logged_out", {}, "10:15"), says("m4"));
+    deepStrictEqual(await stored(), ["m1", "m3", "m4"]);
+    session = {};
   }, { paired: false }));
 
 test("a pairing over the plan's connections is refused for good", () =>

@@ -169,18 +169,21 @@ export function streamUrl(
   }`;
 }
 
-/** What the bridge says of a session, or null when it says it has none. */
+/** What the bridge says of a session, or null when it says it has none.
+ * `paired_at` is null when nobody noted it. */
 async function readSession(
   service: BridgedService,
   address: string,
   organization_id: string,
-): Promise<{ state?: string; phone?: string } | null> {
+): Promise<
+  { state?: string; phone?: string; paired_at?: string | null } | null
+> {
   try {
     return await callBridge(
       service,
       "GET",
       sessionPath(address, organization_id),
-    ) as { state?: string; phone?: string };
+    ) as { state?: string; phone?: string; paired_at?: string | null };
   } catch (error) {
     if (error instanceof HTTPException && error.status === 404) return null;
     throw error;
@@ -206,8 +209,15 @@ async function hasSession(
   }
 }
 
+/** Whether a member disconnected an account, or deleted it: one that went down
+ * otherwise says why (issue). Its session is to end, and what it brings until
+ * then is not the organization's. */
+export const isLeft = (
+  { status, reason }: { status: string; reason: string | null },
+): boolean => status === "disconnected" && !reason;
+
 /** Logs a session out. One the bridge does not have is out already. */
-export async function endSession(
+async function endSession(
   service: BridgedService,
   address: string,
   organization_id: string,
@@ -219,13 +229,13 @@ export async function endSession(
   }
 }
 
-// How long each try to end a refused pairing waits, in ms. A device just linked
-// drops its connection once, and cannot be logged out until it is back.
-const ENDING_TRIES = [0, 5_000, 15_000];
+/** How long each try to end a session waits, in ms, when it is a refused pairing
+ * or an account its member disconnects. A device just linked drops its
+ * connection once, and cannot be logged out until it is back. */
+export const ENDING_TRIES = [0, 5_000, 15_000];
 
-/** Ends a session whose number is not its organization's. Not again once the
- * organization has the number connected: it paired it meanwhile, and the
- * session is the new one. */
+/** Ends a session whose number its organization does not have connected. Not
+ * again once it does: it paired it meanwhile, and the session is the new one. */
 async function endStraySession(
   client: ReturnType<typeof createUnsecureClient>,
   service: BridgedService,
@@ -257,22 +267,23 @@ async function endStraySession(
     }
   }
 
-  log.error("Could not log out a session whose number is not its own", {
+  log.error("Could not log out a session whose number is not connected", {
     organization_id,
     address,
     error: failure instanceof Error ? failure.message : String(failure),
   });
 }
 
-/** Ends the sessions these organizations have of a number that is not theirs.
- * Each is another device of the account's, which would go on relaying its
- * messages. The word being taken is answered meanwhile: when it is one of
- * these sessions that said it, the bridge ends it only once it has the answer.
- * One that cannot be ended is when it reconnects, if another organization has
- * the number connected by then (takeSessionWord), and is not tried again
- * before: by then the session can be one its organization just paired, whose
- * word is still to come. */
-async function endStraySessions(
+/** Ends the sessions these organizations have of a number that is not theirs, or
+ * that they disconnected. Each is another device of the account's, which would
+ * go on relaying its messages. The word being taken is answered meanwhile: when
+ * it is one of these sessions that said it, the bridge ends it only once it has
+ * the answer. One that cannot be ended is when it reconnects, if by then
+ * another organization has the number connected or this one still has it
+ * disconnected (takeSessionWord), and is not tried again before: by then the
+ * session can be one its organization just paired, whose word is still to
+ * come. */
+export async function endStraySessions(
   client: ReturnType<typeof createUnsecureClient>,
   service: BridgedService,
   address: string,
@@ -428,6 +439,11 @@ export async function takeSessionWord(
     // own. Not when the other has no session, which would leave the number
     // without any. Nor when the word comes late: this one can have paired the
     // number again since, and the session that would end is the new one.
+    //
+    // The session of an account a member disconnected ends too: it could not be
+    // as they did, with the bridge down. The word can be hours late here, behind
+    // what the bridge owed, so it is the session's pairing that tells it from a
+    // new one, whose word is still to come.
     const elsewhere = accounts.find((row) =>
       row !== own && row.status === "connected"
     );
@@ -438,6 +454,11 @@ export async function takeSessionWord(
         !isLate &&
         await hasSession(service, address, elsewhere.organization_id)
       ) {
+        await endStraySessions(client, service, address, [organization_id]);
+      }
+    } else if (own && isLeft(own)) {
+      const session = await readSession(service, address, organization_id);
+      if (session && (Date.parse(session.paired_at ?? "") || 0) <= at) {
         await endStraySessions(client, service, address, [organization_id]);
       }
     } else if (own?.status === "connected" && own.reason === "restricted") {

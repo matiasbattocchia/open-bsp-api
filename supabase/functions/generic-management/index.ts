@@ -26,7 +26,8 @@ import {
   type BridgedService,
   bridgeOf,
   callBridge,
-  endSession,
+  ENDING_TRIES,
+  endStraySessions,
   isPhone,
   sessionPath,
   type SessionWord,
@@ -232,11 +233,13 @@ function routes(service: BridgedService) {
     },
   );
 
-  // Logout: the bridge logs the organization's device out, whoever else has one
-  // of the account, and deletes it from its session store; the
-  // organizations_addresses row is marked disconnected here — first, so the
-  // logged_out the bridge may post while logging out finds the row no longer
-  // connected and takes it for what it is, a member's own disconnect.
+  // Disconnect: the account is the member's to leave, so its row says
+  // disconnected at once, with no issue (isLeft), whatever the bridge answers.
+  // The bridge logs the organization's device out, whoever else has one of the
+  // account, and deletes it from its session store: after the row, so the
+  // logged_out it may post meanwhile finds it no longer connected. One that
+  // cannot be logged out, with the bridge down, is when it reconnects
+  // (takeSessionWord), and nothing it brings until then is stored.
   app.delete(
     "/sessions/:address",
     requireRolesOrOwnAddress(service, requireRoles(["admin", "owner"])),
@@ -245,32 +248,21 @@ function routes(service: BridgedService) {
       const address = c.req.param("address") ?? "";
       const client = createUnsecureClient();
 
-      const changeStatus = async (
-        from: "connected" | "disconnected",
-        to: "connected" | "disconnected",
-      ) => {
-        const { data } = await client
-          .from("organizations_addresses")
-          .update({ status: to })
-          .eq("organization_id", organization_id)
-          .eq("service", service)
-          .eq("address", address)
-          .eq("status", from)
-          .select("address")
-          .throwOnError();
-        return data.length > 0;
-      };
+      await client
+        .from("organizations_addresses")
+        .update({ status: "disconnected", issue: null })
+        .eq("organization_id", organization_id)
+        .eq("service", service)
+        .eq("address", address)
+        .throwOnError();
 
-      const disconnected = await changeStatus("connected", "disconnected");
-
-      try {
-        await endSession(service, address, organization_id);
-      } catch (error) {
-        // Still linked: the row says so again, if it did. Connecting one that
-        // did not would take the number from the organization that has it.
-        if (disconnected) await changeStatus("disconnected", "connected");
-        throw error;
-      }
+      await endStraySessions(
+        client,
+        service,
+        address,
+        [organization_id],
+        ENDING_TRIES,
+      );
 
       return c.json({});
     },

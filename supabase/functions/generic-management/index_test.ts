@@ -259,6 +259,7 @@ async function after(words: (Word | Ask)[], before: {
     for (const word of words) {
       if ("admin" in word) {
         answers.push(await ask(word.admin));
+        await Promise.all(background.splice(0));
         continue;
       }
 
@@ -557,35 +558,64 @@ test("an admin reaches their organization's session alone", async () => {
   ]);
 });
 
-test("a disconnect that fails leaves the accounts as they were", async () => {
+test("an account is disconnected whatever the bridge answers", async () => {
+  const ended = "DELETE /sessions/<number>@<organization>";
   for (
-    const [before, others] of [
-      [{ status: "connected" }, undefined],
-      [{ status: "disconnected" }, { status: "connected" }],
-    ] as const
+    const [bridge, expected] of [
+      [[200], [ended]],
+      [[404], [ended]],
+      [[500, 200], [ended, "5 s later", ended]],
+      [[500, 500, 500], [ended, "5 s later", ended, "15 s later", ended]],
+    ] as [number[], string[]][]
   ) {
-    const { answers, account, elsewhere } = await after([{ admin: "DELETE" }], {
-      account: before,
-      elsewhere: others,
-      bridge: [500],
+    const { answers, asked, account } = await after([{ admin: "DELETE" }], {
+      account: { status: "connected" },
+      bridge,
     });
 
-    deepStrictEqual([answers, account?.status, elsewhere?.status], [
-      [502],
-      before.status,
-      others?.status,
+    deepStrictEqual([answers, account?.status, asked], [
+      [200],
+      "disconnected",
+      expected,
     ]);
   }
 });
 
-test("a disconnect ends, whether the bridge has the session or not", async () => {
-  for (const bridge of [200, 404]) {
-    const { answers, account } = await after([{ admin: "DELETE" }], {
-      account: { status: "connected" },
-      bridge: [bridge],
+test("a disconnect leaves the number with the organization that has it", async () => {
+  const { answers, account, elsewhere } = await after([{ admin: "DELETE" }], {
+    account: { status: "disconnected" },
+    elsewhere: { status: "connected" },
+    bridge: [500, 500, 500],
+  });
+
+  deepStrictEqual([answers, account?.status, elsewhere?.status], [
+    [200],
+    "disconnected",
+    "connected",
+  ]);
+});
+
+test("a session its member left with the bridge down ends as it is back", async () => {
+  // one that was down for what a reconnect mends does not connect either
+  for (
+    const account of [
+      { status: "connected" },
+      { status: "disconnected", issue: { reason: "replaced" } },
+    ] as const
+  ) {
+    const left = await after([{ admin: "DELETE" }, RECONNECTED], {
+      account,
+      bridge: [500, 500, 500],
     });
 
-    deepStrictEqual([answers, account?.status], [[200], "disconnected"]);
+    deepStrictEqual(
+      [left.answers, left.account?.status, left.account?.issue],
+      [[200, 200], "disconnected", null],
+    );
+    deepStrictEqual(left.asked.slice(-2), [
+      "GET /sessions/<number>@<organization>",
+      "DELETE /sessions/<number>@<organization>",
+    ]);
   }
 });
 
