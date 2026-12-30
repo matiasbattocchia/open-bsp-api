@@ -61,6 +61,15 @@ Monetization
       status URL says whether the history is gone. Reconnecting waits (409)
       until it is.
 
+- [ ] To be considered: delete an account left disconnected, on every service —
+      after 30 days, with its history, as an admin's delete does; the email
+      about a lost account and the app say the date, and connecting it again
+      cancels it. Not on the event itself: of 53 organizations that lost a
+      WhatsApp account, 21 connected one again, 19 of them within 17 days. Not
+      the accounts Meta banned or flagged, which it may reinstate. Those already
+      disconnected get the full 30 days from the launch. Instagram's data
+      deletion requests stay immediate.
+
 - [x] Message retention (issue #17) — `extra.retention_days`, 1–365, new
       organizations start at 90, admins set it; only the system keeps one for
       ever (none). Older messages go, with the conversations they leave empty,
