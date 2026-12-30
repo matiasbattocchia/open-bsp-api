@@ -18,6 +18,7 @@ import {
 } from "../_shared/supabase.ts";
 
 const ANA = "5550101";
+const META_AI = "867051314767696@bot";
 const ANSWER = "The answer";
 const HOUR = 60 * 60;
 const THUMBS_UP = {
@@ -29,7 +30,7 @@ const THUMBS_UP = {
 
 /** Who writes a row, and in which form it is stored. */
 const WRITERS = {
-  contact: () => ({ sender_address: ANA }),
+  contact: ({ peer }: Chat) => ({ sender_address: peer }),
   // on the account's phone, by hand or by itself (a greeting, an away message)
   phone: () => ({}),
   // the same, as WhatsApp Web's bridge says it: from the account's number
@@ -128,6 +129,7 @@ type Said = { text?: string; file?: { uri: string }; internal?: boolean };
 
 type Options = {
   service?: Chat["service"];
+  contact?: string;
   together?: boolean;
   meanwhile?: Line[];
   tools?: number;
@@ -152,6 +154,7 @@ async function run(
   lines: Line[],
   {
     service = "whatsapp-web",
+    contact = ANA,
     together = false,
     meanwhile = [],
     tools = 0,
@@ -332,7 +335,7 @@ async function run(
       organization_id,
       service,
       address,
-      peer: local ? [agent.id, member.id].sort().join(":") : ANA,
+      peer: local ? [agent.id, member.id].sort().join(":") : contact,
       agent: agent.id,
       member: member.id,
     };
@@ -362,7 +365,7 @@ async function run(
     }
 
     const incoming = rows.findLast((row) =>
-      local ? row.agent_id === member.id : row.sender_address === ANA
+      local ? row.agent_id === member.id : row.sender_address === contact
     )!;
 
     if (calls) {
@@ -499,6 +502,13 @@ test("it answers while the contact has the last word", async () => {
   ) {
     deepStrictEqual(await after(lines), { asked: 1, answers: 1 }, says(lines));
   }
+});
+
+test("it leaves WhatsApp's own bots to the members", async () => {
+  deepStrictEqual(
+    await after([["contact", 0]], { contact: META_AI }),
+    { asked: 0, answers: 0 },
+  );
 });
 
 test("it answers a message once, however many of its calls arrive", async () => {

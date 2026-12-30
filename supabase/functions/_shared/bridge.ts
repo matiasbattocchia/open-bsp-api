@@ -72,6 +72,13 @@ export const PERSON_IS: Record<BridgedService, "phone_number" | "user_id"> = {
 export const isPhone = (service: BridgedService, address: string): boolean =>
   PERSON_IS[service] === "phone_number" && /^\d+$/.test(address);
 
+/** Whether an address is one of WhatsApp's own bots, Meta AI among them: an id
+ * with their server, or a number of the ranges kept for them (whatsmeow's
+ * IsBot). */
+export const isWhatsAppBot = (address: string): boolean =>
+  address.endsWith("@bot") ||
+  /^(1313555\d{4}|131655500\d{2})$/.test(address);
+
 // ── Calls ───────────────────────────────────────────────────────────────
 
 /** Asks a service's bridge, and answers whatever it does. */

@@ -38,6 +38,7 @@ import {
   sanitizeLabel,
 } from "./protocols/base.ts";
 import { type FileMetadata, getFileMetadata } from "../_shared/media.ts";
+import { isWhatsAppBot } from "../_shared/bridge.ts";
 import { splitText } from "../_shared/split_text.ts";
 import { chatOfComment, readChat } from "../_shared/chat.ts";
 import { readReach, type Send, unsendable } from "../_shared/inbox.ts";
@@ -229,6 +230,20 @@ async function answer(incoming: MessageRow): Promise<void> {
 
   if (incoming.service === "tiktok" && incoming.content.kind === "comment") {
     log.info(`Message ${incoming.id} is a TikTok comment. Skipping response.`);
+
+    return;
+  }
+
+  // NO AI ANSWER TO WHATSAPP'S OWN BOTS
+  //
+  // Meta AI and its kind answer whatever they are told, so the two would talk
+  // to each other without end. The members write to them.
+
+  if (
+    incoming.service === "whatsapp-web" &&
+    isWhatsAppBot(incoming.sender_address ?? "")
+  ) {
+    log.info(`Message ${incoming.id} is a WhatsApp bot's. Skipping response.`);
 
     return;
   }
