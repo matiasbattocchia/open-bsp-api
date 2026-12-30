@@ -26,7 +26,7 @@ import {
   SignupPayload,
   type SignupPopupEvent,
 } from "./embedded_signup.ts";
-import { readProfiles } from "./profile.ts";
+import { keepReadStanding, readProfiles } from "./profile.ts";
 import {
   authenticate,
   type ManagementEnv,
@@ -68,13 +68,14 @@ app.onError((err, c) => {
   return c.json({ message: "Internal Server Error" }, 500);
 });
 
-// Validate user or key (skip for public onboard routes, and for the cron's,
-// which checks the service-role key itself)
+// Validate user or key (skip for public onboard routes, and for the database's,
+// which check the service-role key themselves)
 app.use("*", async (c, next) => {
   if (
     c.req.path.endsWith("/onboard") ||
     c.req.path.endsWith("/onboard/events") ||
-    c.req.path.endsWith("/read-profiles")
+    c.req.path.endsWith("/read-profiles") ||
+    c.req.path.endsWith("/read-standing")
   ) {
     await next();
     return;
@@ -538,6 +539,50 @@ app.post("/whatsapp-management/read-profiles", async (c) => {
 
   if (inBackground(work.catch(() => {}))) return c.body(null, 202);
   return c.json(await work);
+});
+
+// Where one number stands with Meta now (invoked by public.run_campaign with
+// the service-role key, for a campaign that reached the messaging limit).
+app.post("/whatsapp-management/read-standing", async (c) => {
+  if (!isServiceRole(c.req.header("Authorization"))) {
+    throw new HTTPException(401, { message: "Unauthorized" });
+  }
+
+  const { organization_id, organization_address } = await readBody<
+    { organization_id?: string; organization_address?: string }
+  >(c);
+
+  if (!organization_id || !organization_address) {
+    throw new HTTPException(400, {
+      message: "Missing 'organization_id' or 'organization_address' body param",
+    });
+  }
+
+  const client = createUnsecureClient();
+
+  const { data: account } = await client
+    .from("organizations_addresses")
+    .select("decrypted_vault")
+    .eq("organization_id", organization_id)
+    .eq("service", "whatsapp")
+    .eq("address", organization_address)
+    .eq("status", "connected")
+    .maybeSingle()
+    .throwOnError();
+
+  const access_token = account?.decrypted_vault?.access_token;
+
+  if (!access_token) {
+    throw new HTTPException(404, { message: "No connected account" });
+  }
+
+  await keepReadStanding(
+    client,
+    { organization_id, address: organization_address },
+    access_token,
+  );
+
+  return c.body(null, 204);
 });
 
 Deno.serve(app.fetch);

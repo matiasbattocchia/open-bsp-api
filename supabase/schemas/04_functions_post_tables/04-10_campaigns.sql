@@ -632,7 +632,10 @@ $$;
 --      who stopped the account's marketing, or whose values no longer fit the
 --      template, is skipped.
 --   4. A daily limit or batch reached, the campaign waits for the same time the next
---      day (start_at); nothing left to send, it is done.
+--      day (start_at); nothing left to send, it is done. At the portfolio's
+--      limit, Meta is asked for it again (whatsapp-management): it may have
+--      raised it since the last word, and a higher one lets the campaign go
+--      on at once (continue_campaigns).
 create function public.run_campaign(_campaign public.campaigns) returns void
 language plpgsql
 security definer
@@ -652,6 +655,9 @@ declare
   _made integer := 0;
   _why text;
   _stop text;
+  -- Whether it stops at the portfolio's messaging limit, and that limit.
+  _full boolean;
+  _limit text;
   _next timestamptz;
   -- The latest start or resume, with the quality ratings then.
   _run jsonb;
@@ -1003,11 +1009,16 @@ begin
 
   -- A day's limit reached, the portfolio's or the campaign's batch: the same
   -- time tomorrow, or the first one of those still ahead.
+  _limit := _account.extra #>> '{messaging_limit,value}';
+  _full := coalesce(
+    public.messaging_room(_campaign.organization_id, _campaign.organization_address) <= 0,
+    false
+  );
   _stop := case
-    when public.messaging_room(_campaign.organization_id, _campaign.organization_address) <= 0 then
+    when _full then
       format(
         'The portfolio reached its messaging limit (%s contacts a day)',
-        coalesce(_account.extra #>> '{messaging_limit,value}', 'not known yet: 250 taken')
+        coalesce(_limit, 'not known yet: 250 taken')
       )
     when _day_room - _queued - _made <= 0 then
       format('The campaign sent today''s batch (%s)', _allowed)
@@ -1021,13 +1032,39 @@ begin
     update public.campaigns
     set
       start_at = _next,
-      logs = logs || jsonb_build_array(jsonb_build_object(
-        'at', now(),
-        'event', 'stopped',
-        'reason', _stop,
-        'until', _next
-      ))
+      logs = logs || jsonb_build_array(
+        jsonb_build_object(
+          'at', now(),
+          'event', 'stopped',
+          'reason', _stop,
+          'until', _next
+        ) || case
+          when _full then jsonb_build_object('messaging_limit', _limit)
+          else '{}'::jsonb
+        end
+      )
     where id = _campaign.id;
+
+    if _full then
+      perform net.http_post(
+        url := (
+          select decrypted_secret from vault.decrypted_secrets
+          where name = 'edge_functions_url'
+        ) || '/whatsapp-management/read-standing',
+        body := jsonb_build_object(
+          'organization_id', _campaign.organization_id,
+          'organization_address', _campaign.organization_address
+        ),
+        headers := jsonb_build_object(
+          'content-type', 'application/json',
+          'authorization', 'Bearer ' || (
+            select decrypted_secret from vault.decrypted_secrets
+            where name = 'edge_functions_token'
+          )
+        ),
+        timeout_milliseconds := 10000
+      );
+    end if;
 
     return;
   end if;
@@ -1039,6 +1076,58 @@ begin
   end if;
 end;
 $$;
+
+-- An account's messaging limit changed: its campaigns waiting for the next day
+-- at a lower one go on now, at the cron's next minute. Their start goes a day
+-- back, which keeps its time of day, when a campaign's own day begins.
+create function public.continue_campaigns() returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  _limit text := new.extra #>> '{messaging_limit,value}';
+begin
+  update public.campaigns c
+  set
+    start_at = c.start_at - interval '1 day',
+    logs = c.logs || jsonb_build_array(jsonb_build_object(
+      'at', now(),
+      'event', 'continued',
+      'reason', format('The portfolio''s messaging limit went up to %s contacts a day', _limit)
+    ))
+  where c.organization_id = new.organization_id
+    and c.service = new.service
+    and c.organization_address = new.address
+    and c.status = 'running'
+    and c.start_at > now()
+    and exists (
+      select 1
+      from jsonb_array_elements(c.logs) l
+      where l ? 'messaging_limit'
+        and (l->>'until')::timestamptz = c.start_at
+        -- null: unlimited.
+        and coalesce(
+          public.messaging_limit_count(_limit)
+            > public.messaging_limit_count(l->>'messaging_limit'),
+          true
+        )
+    );
+
+  return null;
+end;
+$$;
+
+create trigger continue_campaigns
+after update of extra
+on public.organizations_addresses
+for each row
+when (
+  new.service = 'whatsapp'
+  and new.extra #>> '{messaging_limit,value}'
+    is distinct from old.extra #>> '{messaging_limit,value}'
+)
+execute function public.continue_campaigns();
 
 -- Every minute (cron run-campaigns): runs each running campaign whose
 -- start_at has come (run_campaign). One that fails pauses with the error in
@@ -1081,6 +1170,7 @@ $$;
 -- The cron's: a function is born executable by every API role.
 revoke execute on function public.run_campaigns() from public, anon, authenticated;
 revoke execute on function public.run_campaign(public.campaigns) from public, anon, authenticated;
+revoke execute on function public.continue_campaigns() from public, anon, authenticated;
 revoke execute on function public.campaign_status_changed() from public, anon, authenticated;
 revoke execute on function public.log_campaign_status() from public, anon, authenticated;
 revoke execute on function public.campaign_message_failed() from public, anon, authenticated;

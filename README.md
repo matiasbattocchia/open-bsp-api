@@ -1493,9 +1493,10 @@ This event-driven flow ensures that each component is decoupled and scalable.
 - **campaigns**: A WhatsApp template message sent to many from one account: a
   draft, then running, paused, done or canceled. A cron sends each minute what
   the account can, within the plan's messages and the business portfolio's daily
-  messaging limit, and pauses it, saying why, when the account or the template
-  can't send, or a message fails for what isn't its recipient's doing (such as
-  no payment method); resuming sends those again. Its messages carry
+  messaging limit (reaching it, Meta is asked for it again, and a higher one
+  lets the campaign go on), and pauses it, saying why, when the account or the
+  template can't send, or a message fails for what isn't its recipient's doing
+  (such as no payment method); resuming sends those again. Its messages carry
   `content.campaign_id`, which chat lists leave out of a chat's order: no chat
   moves, and one only a campaign wrote to shows once the contact answers.
 - **recipients**: Who a `campaign` goes to: an address and its template values,

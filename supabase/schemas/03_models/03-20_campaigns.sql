@@ -10,7 +10,8 @@
 --   draft     being written: its recipients are added and removed
 --   running   sending from start_at; reaching the portfolio's daily
 --             messaging limit, or its own (daily_batch_size), moves start_at
---             a day on, at the same time
+--             a day on, at the same time; Meta raising the portfolio's moves
+--             it back, and it goes on
 --   paused    by a member, or by the cron when the account or the template
 --             can no longer send, the plan's messages ran out, a quality
 --             rating dropped, or too many it reached stopped the account's
@@ -32,9 +33,11 @@ create table public.campaigns (
   content jsonb not null,
   status text default 'draft' not null,
   -- What happened, oldest first: [{"at", "event", "reason"?, "until"?,
-  -- "quality"?}]. Starting and resuming keep the quality ratings of the number
-  -- and the template then, {"number", "template"}: the cron pauses the
-  -- campaign when either drops below it.
+  -- "quality"?, "messaging_limit"?}]. Starting and resuming keep the quality
+  -- ratings of the number and the template then, {"number", "template"}: the
+  -- cron pauses the campaign when either drops below it. Stopping at the
+  -- portfolio's messaging limit keeps that limit: a higher one continues the
+  -- campaign.
   logs jsonb default '[]'::jsonb not null,
   -- When it sends (null: as soon as it runs; the cron then sets it). A
   -- campaign's days begin at its time of day.
