@@ -28,7 +28,7 @@
 
 > [!IMPORTANT]
 > On the hosted version, Instagram posting and metrics wait for Meta's approval,
-> and TikTok messages for TikTok's.
+> and TikTok messages for TikTok's. Expected for mid-January 2027.
 
 > [!NOTE]
 > OpenBSP is designed for both individual businesses and service providers. You
@@ -630,6 +630,17 @@ their data. To keep them, unschedule it:
 ```sql
 select cron.unschedule('delete-inactive-organizations');
 ```
+
+**Resend (optional).** Emails go out through [Resend](https://resend.com) once
+the edge functions have these secrets: invitations to an organization, plan
+limits, problems with a connected account, paused campaigns and invoices.
+Without them, nothing is emailed and the app works the same.
+
+- **RESEND_API_KEY**: an API key with sending access
+- **EMAIL_FROM**: the sender, on a domain verified at Resend, such as
+  `Your company <notifications@example.com>`
+- **APP_URL**: where the emails' links point, your copy of the web app (default
+  `https://web.openbsp.dev`)
 
 **Payments (optional).** Plans are paid through
 [Dodo Payments](https://dodopayments.com) once the edge functions have these
