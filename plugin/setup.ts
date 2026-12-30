@@ -276,7 +276,9 @@ const HISTORY = [
 
 /**
  * WhatsApp Business, Instagram and TikTok connect through an onboarding link:
- * the provider's own sign-in, on an OpenBSP page that needs no session.
+ * the provider's own sign-in, on an OpenBSP page that needs no session. The link
+ * outlives the wait: who stops waiting may still be signing in, and it expires
+ * in an hour.
  */
 async function connectWithLink(
   ctx: SetupContext,
@@ -299,32 +301,26 @@ async function connectWithLink(
   const signal = ctx.ui.signal
     ? AbortSignal.any([ac.signal, ctx.ui.signal])
     : ac.signal;
-  try {
-    await waitFor(ctx.ui, {
-      message: `Connect your ${
-        SERVICE_NAMES[service]
-      } account in the browser. This closes by itself once it's connected.`,
-      url: `${loadConfig().appUrl}/onboard/${service}/${token.id}`,
-      // The link is marked used once the account is connected.
-      done: poll(
-        async () => {
-          const { data } = await ctx.supabase
-            .from("onboarding_tokens")
-            .select("status")
-            .eq("id", token.id)
-            .maybeSingle();
-          return data?.status === "used" ? true : undefined;
-        },
-        signal,
-        60 * 60 * 1000,
-      ),
-      cancel: () => ac.abort(),
-    });
-  } catch (err) {
-    ac.abort();
-    await ctx.supabase.from("onboarding_tokens").delete().eq("id", token.id);
-    throw err;
-  }
+  await waitFor(ctx.ui, {
+    message: `Connect your ${
+      SERVICE_NAMES[service]
+    } account in the browser. This closes by itself once it's connected.`,
+    url: `${loadConfig().appUrl}/onboard/${service}/${token.id}`,
+    // The link is marked used once the account is connected.
+    done: poll(
+      async () => {
+        const { data } = await ctx.supabase
+          .from("onboarding_tokens")
+          .select("status")
+          .eq("id", token.id)
+          .maybeSingle();
+        return data?.status === "used" ? true : undefined;
+      },
+      signal,
+      60 * 60 * 1000,
+    ),
+    cancel: () => ac.abort(),
+  }).finally(() => ac.abort());
 
   const { data: account } = await ctx.supabase
     .from("organizations_addresses")
