@@ -28,9 +28,27 @@ const THUMBS_UP = {
   data: { action: "added", name: "👍", unicode: "👍" },
 };
 
+const MENU = {
+  version: "1",
+  type: "text",
+  kind: "text",
+  text: "Hi! Choose an option: 1. Sales 2. Support",
+};
+const KEEPS_COMING =
+  "Not answered: the same message keeps coming, as from another bot. Once they write something else, the agent answers again.";
+
 /** Who writes a row, and in which form it is stored. */
 const WRITERS = {
   contact: ({ peer }: Chat) => ({ sender_address: peer }),
+  // another business's, which says the same to whatever it is told
+  bot: ({ peer }: Chat) => ({ sender_address: peer, content: MENU }),
+  // someone else in the chat
+  "another's bot": () => ({ sender_address: "5550102", content: MENU }),
+  // the agent, of a message that keeps coming
+  told: ({ agent }: Chat) => ({
+    agent_id: agent,
+    content: { ...MENU, text: KEEPS_COMING, internal: true },
+  }),
   // on the account's phone, by hand or by itself (a greeting, an away message)
   phone: () => ({}),
   // the same, as WhatsApp Web's bridge says it: from the account's number
@@ -508,6 +526,48 @@ test("it leaves WhatsApp's own bots to the members", async () => {
   deepStrictEqual(
     await after([["contact", 0]], { contact: META_AI }),
     { asked: 0, answers: 0 },
+  );
+});
+
+test("it stops answering a message that keeps coming", async () => {
+  /** They say it so many times, and the agent answers all but the last. */
+  const talk = (by: Line[0], times: number): Line[] =>
+    Array.from({ length: times }, (_, n): Line[] => [
+      [by, n * 10 - 60],
+      ["agent", n * 10 - 55],
+    ]).flat().slice(0, -1);
+
+  const what = async (lines: Line[]) => {
+    const { asked, said } = await run(lines);
+    return {
+      asked: asked.length,
+      told:
+        said.filter(({ text, internal }) => internal && text === KEEPS_COMING)
+          .length,
+    };
+  };
+
+  for (
+    const lines of [
+      talk("bot", 4),
+      // something else
+      [...talk("bot", 5), ["contact", 0]],
+      // a word people say often
+      talk("contact", 6),
+      // not in minutes
+      [["bot", -900], ["bot", -890], ["bot", -880], ["bot", -870], ["bot", 0]],
+      // not the same person
+      [...talk("another's bot", 5), ["bot", 0]],
+    ] as Line[][]
+  ) {
+    deepStrictEqual(await what(lines), { asked: 1, told: 0 }, says(lines));
+  }
+
+  deepStrictEqual(await what(talk("bot", 5)), { asked: 0, told: 1 });
+  // the members know
+  deepStrictEqual(
+    await what([...talk("bot", 5), ["told", -15], ["bot", 0]]),
+    { asked: 0, told: 1 },
   );
 });
 

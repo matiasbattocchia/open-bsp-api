@@ -96,6 +96,11 @@ const MESSAGES_QUANTITY_LIMIT = 50;
 const RESPONSE_DELAY_SECS = 3; // 3 seconds
 const MEDIA_PREPROCESSING_TIMEOUT = 30 * 1000; // 30 seconds
 const MEDIA_PREPROCESSING_POLLING_INTERVAL = 5 * 1000; // 5 seconds
+const REPEATS_TIME_LIMIT = 10 * 60 * 1000; // 10 minutes
+const REPEATS_ANSWERED = 4;
+const REPEATS_MIN_LENGTH = 12; // "ok" and "yes" are said often
+const REPEATS_NOTE =
+  "Not answered: the same message keeps coming, as from another bot. Once they write something else, the agent answers again.";
 
 /**
  * timestamp vs created_at
@@ -155,6 +160,21 @@ function getNewestIncomingMessage(
     });
 
   return sortedMessages.at(0);
+}
+
+const textOf = (m: MessageRow) =>
+  ((m.content as { text?: string }).text ?? "").trim();
+
+/** Whether a contact's message came, word for word, enough times in minutes. */
+function keepsComing(incoming: MessageRow, messages: MessageRow[]) {
+  const text = textOf(incoming);
+  const since = +new Date(incoming.timestamp) - REPEATS_TIME_LIMIT;
+
+  return text.length >= REPEATS_MIN_LENGTH &&
+    messages.filter((m) =>
+        fromContact(m) && m.sender_address === incoming.sender_address &&
+        textOf(m) === text && +new Date(m.timestamp) > since
+      ).length > REPEATS_ANSWERED;
 }
 
 /**
@@ -565,6 +585,45 @@ async function answer(incoming: MessageRow): Promise<void> {
     log.info(
       `No active AI agents found for conversation ${conv.id}. Skipping response.`,
     );
+    return;
+  }
+
+  // NO ANSWER TO WHAT KEEPS COMING
+  //
+  // Another business's bot answers whatever it is told, so the two would talk
+  // to each other without end. It says the same few texts over and over, which
+  // people seldom do. The members are told in the chat, once.
+
+  if (keepsComing(incoming, messages)) {
+    log.info(`Message ${incoming.id} keeps coming. Skipping response.`);
+
+    const told = messages.some((m) =>
+      m.agent_id === agent.id && isInternal(m) && textOf(m) === REPEATS_NOTE &&
+      +new Date(m.timestamp) > Date.now() - REPEATS_TIME_LIMIT
+    );
+
+    if (!told) {
+      await client
+        .from("messages")
+        .insert({
+          organization_id,
+          conversation_id: conv.id,
+          service: conv.service,
+          organization_address: conv.organization_address,
+          conversation_address: conv.address,
+          agent_id: agent.id,
+          content: {
+            version: "1",
+            internal: true,
+            type: "text",
+            kind: "text",
+            text: REPEATS_NOTE,
+          },
+          status: {},
+        })
+        .throwOnError();
+    }
+
     return;
   }
 
