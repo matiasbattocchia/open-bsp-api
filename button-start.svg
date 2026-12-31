@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="44" role="img"
+  aria-label="Start at web.openbsp.dev">
+  <rect width="240" height="44" rx="22" fill="#cb6441" />
+  <text x="120" y="27.5" text-anchor="middle"
+    font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+    font-size="16" font-weight="600" fill="#fff">Start at web.openbsp.dev</text>
+</svg>

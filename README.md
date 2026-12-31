@@ -40,9 +40,8 @@
 > and offer services to other organizations.
 
 <p align="center">
-  <a href="https://web.openbsp.dev"><strong>Start at web.openbsp.dev</strong></a>
-  &nbsp;·&nbsp;
-  <a href="#self-host-deployment"><strong>Self-host it</strong></a>
+  <a href="https://web.openbsp.dev"><img src="button-start.svg" alt="Start at web.openbsp.dev" height="44"></a>&nbsp;&nbsp;
+  <a href="#self-host-deployment"><img src="button-self-host.svg" alt="Self-host it" height="44"></a>
 </p>
 
 ## Table of contents

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="44" role="img"
+  aria-label="Self-host it">
+  <rect x="1" y="1" width="138" height="42" rx="21" fill="none" stroke="#cb6441"
+    stroke-width="2" />
+  <text x="70" y="27.5" text-anchor="middle"
+    font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif"
+    font-size="16" font-weight="600" fill="#cb6441">Self-host it</text>
+</svg>
