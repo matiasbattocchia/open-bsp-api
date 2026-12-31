@@ -33,11 +33,13 @@
 //     organization_address: string,     // the connector session's own address
 //     messages?:  [{ external_id, conversation_address, sender_address?,
 //                    sender_name?, conversation_name?, content, status?,
-//                    timestamp, muted?, archived? }],
+//                    timestamp, muted?, archived?, conversation_members?,
+//                    conversation_admin?, conversation_announce? }],
 //     statuses?:  [{ external_id, conversation_address, status,
 //                    up_to?, by? }],    // delivery receipts
 //     contacts?:  [{ address, extra? }],// names, avatars
-//     rooms?:     [{ address, name?, view? }], // a chat's line about itself
+//     rooms?:     [{ address, name?, view?, members?, admin?,
+//                    announce? }],      // a chat's line about itself
 //     edits?:     [{ original_message_id, conversation_address?,
 //                    sender_address?, text, mentions?, timestamp }],
 //     revokes?:   [{ original_message_id, conversation_address?,
@@ -54,8 +56,9 @@
 // batch and made its row. A batch posted again finds its messages, and wakes
 // nothing.
 //
-// Of a room line OpenBSP keeps the conversation's name, and the account's mute
-// and archive of the chat when the line moves them (`view`); everything else a
+// Of a room line OpenBSP keeps the conversation's name, the account's mute and
+// archive of the chat when the line moves them (`view`), and who may write in a
+// group (`admin`, `announce`), which its messages say too; everything else a
 // line says — who joined, a call, a pin — is read nothing of. The bridge's
 // CONTRACT.md lists, item by item, what a consumer does with what it posts.
 //
@@ -153,6 +156,12 @@ export type Batch = {
      * when false, live traffic only. */
     muted?: boolean;
     archived?: boolean;
+    /** What it says of its group: how many are in it, whether the account is
+     * an admin there (omitted when false), and whether only admins may write.
+     * Without the first, or the last, the bridge doesn't know. */
+    conversation_members?: number;
+    conversation_admin?: boolean;
+    conversation_announce?: boolean;
   }>;
   statuses?: Array<{
     external_id: string;
@@ -172,11 +181,15 @@ export type Batch = {
     extra?: Record<string, Json>;
   }>;
   /** What a chat says about itself: `name` the room's name now, `view`
-   * how the account's own app shows it when the line moves that. */
+   * how the account's own app shows it when the line moves that; `members`,
+   * `admin` and `announce` as a message says them of its group. */
   rooms?: Array<{
     address: string;
     name?: string;
     view?: { archived?: boolean; muted?: boolean };
+    members?: number;
+    admin?: boolean;
+    announce?: boolean;
   }>;
   edits?: Array<{
     original_message_id: string;
@@ -884,22 +897,31 @@ async function storeBatch(
   // mute/archive state into extra (merge_update folds it in). State comes
   // from LIVE messages only — history and echoes don't carry it — and
   // absence on a live message means false (the connector omits false), so
-  // an unmute reaches from the next message on. Last message per chat wins.
+  // an unmute reaches from the next message on. Who may write in a group is as
+  // of now on any message that says it; that the account is no admin is said by
+  // omission, on one that gives the group's size. Last message per chat wins.
   type ConversationFacts = {
     name?: string;
-    muted?: boolean;
-    archived?: boolean;
+    extra: Record<string, boolean>;
   };
   const conversationFacts = new Map<string, ConversationFacts>();
 
   for (const message of batch.messages ?? []) {
-    const facts = conversationFacts.get(message.conversation_address) ?? {};
+    const facts: ConversationFacts =
+      conversationFacts.get(message.conversation_address) ?? { extra: {} };
 
     if (message.conversation_name) facts.name = message.conversation_name;
 
     if (!message.status) {
-      facts.muted = message.muted ?? false;
-      facts.archived = message.archived ?? false;
+      facts.extra.muted = message.muted ?? false;
+      facts.extra.archived = message.archived ?? false;
+    }
+
+    if (message.conversation_members) {
+      facts.extra.admin = message.conversation_admin ?? false;
+    }
+    if (message.conversation_announce !== undefined) {
+      facts.extra.announce = message.conversation_announce;
     }
 
     conversationFacts.set(message.conversation_address, facts);
@@ -924,27 +946,27 @@ async function storeBatch(
     const patch: ConversationUpdate = {};
 
     if (facts.name) patch.name = facts.name;
-    if (facts.muted !== undefined) {
-      patch.extra = { muted: facts.muted, archived: facts.archived ?? false };
-    }
+    if (Object.keys(facts.extra).length > 0) patch.extra = facts.extra;
 
     await patchConversation(address, patch);
   }
 
-  // A room's name and the account's own mute and archive of it land on the
-  // conversation. Runs after the per-message facts so the feed — the
-  // authoritative word — wins within a batch; a line for a chat with no
-  // conversation yet matches no rows, which is fine.
+  // A room's name, the account's own mute and archive of it, and who may write
+  // in it land on the conversation. Runs after the per-message facts so the
+  // feed — the authoritative word — wins within a batch; a line for a chat
+  // with no conversation yet matches no rows, which is fine.
   for (const room of batch.rooms ?? []) {
     const patch: ConversationUpdate = {};
 
     if (room.name) patch.name = room.name;
 
-    const view: Record<string, boolean> = {};
+    const extra: Record<string, boolean> = {};
 
-    if (room.view?.muted !== undefined) view.muted = room.view.muted;
-    if (room.view?.archived !== undefined) view.archived = room.view.archived;
-    if (Object.keys(view).length > 0) patch.extra = view;
+    if (room.view?.muted !== undefined) extra.muted = room.view.muted;
+    if (room.view?.archived !== undefined) extra.archived = room.view.archived;
+    if (room.members) extra.admin = room.admin ?? false;
+    if (room.announce !== undefined) extra.announce = room.announce;
+    if (Object.keys(extra).length > 0) patch.extra = extra;
 
     await patchConversation(room.address, patch);
   }

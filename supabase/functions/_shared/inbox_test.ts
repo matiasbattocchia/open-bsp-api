@@ -5,7 +5,7 @@
 //   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=<its key> \
 //     deno test --allow-env --allow-net _shared/inbox_test.ts
 import { deepStrictEqual } from "node:assert/strict";
-import { readConversation, readInbox } from "./inbox.ts";
+import { readConversation, readInbox, readReach, unsendable } from "./inbox.ts";
 import {
   createUnsecureClient,
   type Json,
@@ -121,6 +121,31 @@ test("a row with nothing in it is no message of the chat", async () => {
       },
     );
   }
+});
+
+Deno.test("a group that takes only its admins' messages takes no reply", async () => {
+  const why = async (extra?: { announce?: boolean; admin?: boolean }) => {
+    const group = {
+      id: "",
+      organization_id: "",
+      service: "whatsapp-web",
+      organization_address: "",
+      address: "123456789@g.us",
+      type: "group",
+      extra,
+    };
+    // nothing is read of it: WhatsApp Web has no window
+    const reach = await readReach(undefined as never, group);
+    return unsendable("whatsapp-web", reach, [{ type: "text", text: "Hi" }]);
+  };
+
+  deepStrictEqual(
+    await why({ announce: true, admin: false }),
+    "Only the group's admins can write in it, and this account isn't one: nothing goes out.",
+  );
+  deepStrictEqual(await why({ announce: true, admin: true }), undefined);
+  deepStrictEqual(await why({ announce: false }), undefined);
+  deepStrictEqual(await why(), undefined);
 });
 
 test("what the account said since is its answer", async () => {

@@ -141,7 +141,7 @@ An address given twice is kept once. The contacts holding an address: \`GET /res
 | external_id | text | a publication's post id on the service, once published |
 | name | text | group/channel name |
 | type | text | direct, group, channel, broadcast, publication (one of the account's posts) |
-| extra | jsonb | at most 16 KB as JSON text |
+| extra | jsonb | at most 16 KB as JSON text. On a WhatsApp Web or Telegram group: \`announce\`, only its admins may write; \`admin\`, the account is one |
 | created_at | timestamptz | default: now() |
 | updated_at | timestamptz | default: now() |
 

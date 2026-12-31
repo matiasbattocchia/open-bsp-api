@@ -741,7 +741,8 @@ insert into public.contacts (organization_id, name, addresses, notes) values
 -- one of each other type the list tells apart and filters by: a WhatsApp Web
 -- group (Villager Bank and Iron Golem in it), and an Instagram reel and story
 -- made in the Instagram app, each known by its cover (their rows written
--- when something first named them), the reel with comments.
+-- when something first named them), the reel with comments. And a group where
+-- only its admins may write, the account not one of them.
 -- ============================================================================
 
 insert into public.conversations (id, organization_id, organization_address, address, service, type, name, external_id) values
@@ -750,7 +751,14 @@ insert into public.conversations (id, organization_id, organization_address, add
   ('dde4f5a6-b7c8-4d9e-8f0a-2b3c4d5e6f7a', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '', 'instagram', 'publication', null, '18040000000000003')
 ;
 
+insert into public.conversations (id, organization_id, organization_address, address, service, type, name, extra) values
+  ('dee5a6b7-c8d9-4e0f-9a1b-3c4d5e6f7a8b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '5492604237117', '120363000000000002@g.us', 'whatsapp-web', 'group', 'Village Announcements', '{"announce": true, "admin": false}')
+;
+
 insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+  ('dee5a6b7-c8d9-4e0f-9a1b-3c4d5e6f7a8b', '5491100000001', null, 'wa.seed.announcements.01',
+   '{"version": "1", "type": "text", "kind": "text", "text": "🔔 The bell rings at sunset: everyone inside before the raid"}',
+   '{}', now() - interval '4 hours'),
   ('dbc2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e', '5491100000001', null, 'wa.seed.guild.01',
    '{"version": "1", "type": "text", "kind": "text", "text": "Who is bringing the TNT tonight? 💣"}',
    '{}', now() - interval '3 hours'),

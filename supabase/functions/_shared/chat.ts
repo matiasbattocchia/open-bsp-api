@@ -24,7 +24,13 @@ export type ChatConversation = {
   organization_address: string;
   address: string;
   type: string | null;
+  extra?: { announce?: boolean; admin?: boolean } | null;
 };
+
+/** Whether a group takes only its admins' messages, and the account is none. */
+export function isAdminsOnly({ extra }: Pick<ChatConversation, "extra">) {
+  return Boolean(extra?.announce && !extra.admin);
+}
 
 /** The services whose comments live in publications. */
 const COMMENTING = new Set(["instagram", "tiktok"]);

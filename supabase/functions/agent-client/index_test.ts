@@ -11,6 +11,7 @@
 //     deno test --allow-env --allow-net agent-client
 import { deepStrictEqual } from "node:assert/strict";
 import {
+  type ConversationExtra,
   createUnsecureClient,
   type Json,
   type MessageInsert,
@@ -157,6 +158,7 @@ type Options = {
   protocol?: "chat_completions" | "responses";
   calls?: number[];
   refusals?: string[];
+  extra?: ConversationExtra;
 };
 
 /**
@@ -169,7 +171,8 @@ type Options = {
  * menu.jpg, and `unreadable` is what looking for one fails with. `calls` are
  * the database's for that message, each by its attempt. The model's provider
  * answers with each of the `refusals` first, the agent woken again after each;
- * `issues` is what the agent's row said of it every time.
+ * `issues` is what the agent's row said of it every time. `extra` is what the
+ * chat's row holds.
  */
 async function run(
   lines: Line[],
@@ -185,6 +188,7 @@ async function run(
     protocol = "chat_completions",
     calls,
     refusals = [],
+    extra,
   }: Options = {},
 ) {
   const client = createUnsecureClient();
@@ -376,6 +380,14 @@ async function run(
     const rows: MessageRow[] = [];
     for (const batch of together ? [lines] : lines.map((line) => [line])) {
       rows.push(...await write(chat, ...batch));
+    }
+
+    if (extra) {
+      await client
+        .from("conversations")
+        .update({ extra })
+        .eq("id", rows[0].conversation_id)
+        .throwOnError();
     }
 
     if (replies) {
@@ -735,6 +747,23 @@ test("a file that can't be looked for is not one that isn't there", async () => 
     }),
     { sent: [], kept: [message], asked: 1, told: false },
   );
+});
+
+test("it is quiet in a group that takes only its admins' messages", async () => {
+  const contact = "123456789@g.us";
+  const cases: [ConversationExtra, number][] = [
+    [{ announce: true, admin: false }, 0],
+    [{ announce: true, admin: true }, 1],
+    [{ announce: false, admin: false }, 1],
+  ];
+
+  for (const [extra, times] of cases) {
+    deepStrictEqual(
+      await after([["contact", 0]], { contact, extra }),
+      { asked: times, answers: times },
+      JSON.stringify(extra),
+    );
+  }
 });
 
 test("in a member's chat with it, the member is the peer", async () => {

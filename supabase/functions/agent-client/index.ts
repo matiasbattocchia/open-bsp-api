@@ -41,7 +41,7 @@ import {
 import { type FileMetadata, getFileMetadata } from "../_shared/media.ts";
 import { isWhatsAppBot } from "../_shared/bridge.ts";
 import { splitText } from "../_shared/split_text.ts";
-import { chatOfComment, readChat } from "../_shared/chat.ts";
+import { chatOfComment, isAdminsOnly, readChat } from "../_shared/chat.ts";
 import { readReach, type Send, unsendable } from "../_shared/inbox.ts";
 
 // An agent's tools as they run: each with the secrets the agent's vault keeps
@@ -346,6 +346,18 @@ async function answer(incoming: MessageRow): Promise<void> {
 
   if (!conv.extra) {
     conv.extra = {};
+  }
+
+  // NO AI ANSWER WHERE THE ACCOUNT CAN'T WRITE
+  //
+  // The service would refuse it, with the model already paid for.
+
+  if (isAdminsOnly(conv)) {
+    log.info(
+      `Conversation ${conv.id} takes only its admins' messages. Skipping response.`,
+    );
+
+    return;
   }
 
   const {

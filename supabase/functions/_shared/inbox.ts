@@ -15,7 +15,12 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Issue } from "./account_issue.ts";
-import { type ChatConversation, chatOfComment, readChat } from "./chat.ts";
+import {
+  type ChatConversation,
+  chatOfComment,
+  isAdminsOnly,
+  readChat,
+} from "./chat.ts";
 import { startOf } from "./split_text.ts";
 import {
   foreignPostOptions,
@@ -97,7 +102,7 @@ const COLUMNS =
 type Conversation = ChatConversation & { name: string | null };
 
 const CONVERSATION_COLUMNS =
-  "id, organization_id, service, organization_address, address, name, type";
+  "id, organization_id, service, organization_address, address, name, type, extra";
 
 // organization_address → how a person names the account
 export type Accounts = Map<string, Account>;
@@ -425,9 +430,13 @@ type Lookup = ReturnType<typeof createLookup>;
  * Instagram's id for it); `spent` is when that DM went. With a comment the
  * last word, an answer under the contact's latest (`comment`, a messages.id)
  * is all that goes out.
+ *
+ * A group is `admins_only` when only its admins may write in it and the
+ * account isn't one, on any service.
  */
 export type Reach = {
   open: boolean;
+  admins_only?: true;
   until?: number;
   privately?: { until: number; comment_id: string };
   spent?: number;
@@ -455,6 +464,8 @@ export async function readReach(
   conv: ChatConversation,
   before?: string,
 ): Promise<Reach | undefined> {
+  if (isAdminsOnly(conv)) return { open: false, admins_only: true };
+
   const hours = WINDOW_HOURS[conv.service];
   if (!hours) return undefined;
   const service = conv.service;
@@ -548,6 +559,10 @@ export function unsendable(
   }
 
   if (!reach || reach.open) return;
+
+  if (reach.admins_only) {
+    return "Only the group's admins can write in it, and this account isn't one: nothing goes out.";
+  }
 
   // A WhatsApp template goes whatever the window: it is what opens it.
   if (service === "whatsapp" && sends.every((s) => s.kind === "template")) {
@@ -1484,6 +1499,8 @@ async function renderConversation(
     : await readReach(supabase, conv);
   const replyWindow = !reach
     ? undefined
+    : reach.admins_only
+    ? "closed: only the group's admins can write in it, and this account isn't one"
     : reach.open
     ? `open until ${stamp(reach.until!, reader.timeZone)}`
     : first.service === "whatsapp"

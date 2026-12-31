@@ -22,6 +22,7 @@ const FEEDS = [
   "messages",
   "statuses",
   "contacts",
+  "rooms",
   "edits",
   "revokes",
 ] as const;
@@ -102,12 +103,20 @@ async function rowsAfter(batches: Batch[]) {
       .order("external_id")
       .throwOnError();
 
+    const { data: conversations } = await client
+      .from("conversations")
+      .select("address, extra")
+      .eq("organization_id", organization_id)
+      .order("address")
+      .throwOnError();
+
     const jobs = await sql`
       select hook_name from supabase_functions.hooks
       where id > ${last} order by hook_name`;
 
     return {
       contacts,
+      conversations,
       // the same job, whether the message made its row or found it
       jobs: jobs.map((job) => job.hook_name.replace(/_on_update$/, "")),
       messages: messages.map(({ status, ...message }) => ({
@@ -262,6 +271,81 @@ test("two people of a group read a message", async () => {
     delivered: { [ANA]: AT, [BRUNO]: AT },
     read: { [ANA]: LATER, [BRUNO]: LATER },
   });
+});
+
+test("a group's lines say who may write in it", async () => {
+  const [line] = received(text("Hi")).messages!;
+  const said = (facts: Line, more: Line = {}): Batch => ({
+    messages: [{
+      ...line,
+      ...more,
+      conversation_address: GROUP,
+      ...facts,
+    }] as Batch["messages"],
+  });
+  const all = { conversation_members: 3, conversation_announce: false };
+  const closed = { ...all, conversation_announce: true };
+  const room = (facts: Line): Batch => ({
+    rooms: [{ address: GROUP, ...facts }],
+  });
+
+  const cases: [string, Batch[], Line][] = [
+    ["everyone", [said(all)], { admin: false, announce: false }],
+    ["its admins", [said(closed)], { admin: false, announce: true }],
+    [
+      "its admins, the account one of them",
+      [said({ ...closed, conversation_admin: true })],
+      { admin: true, announce: true },
+    ],
+    [
+      "in a message of the past too",
+      [said(closed, { status: { read: AT } })],
+      { admin: false, announce: true },
+    ],
+    [
+      "everyone again",
+      [said(closed), said(all, { external_id: "m2" })],
+      { admin: false, announce: false },
+    ],
+    [
+      "nothing new, when the bridge could not read it",
+      [
+        said({ ...closed, conversation_admin: true }),
+        said({}, { external_id: "m2" }),
+      ],
+      { admin: true, announce: true },
+    ],
+    [
+      "nothing of it, from a bridge that doesn't know",
+      [said({ conversation_members: 3 })],
+      { admin: false },
+    ],
+    [
+      "nothing new, by a change of something else",
+      [said(closed), room({ members: 4 })],
+      { admin: false, announce: true },
+    ],
+    [
+      "that it opened",
+      [said(closed), room({ members: 3, announce: false })],
+      { admin: false, announce: false },
+    ],
+    [
+      "that the account became an admin",
+      [said(closed), room({ members: 3, admin: true })],
+      { admin: true, announce: true },
+    ],
+  ];
+
+  for (const [name, lines, expected] of cases) {
+    const { conversations } = await together([], lines);
+    const { muted: _, archived: __, ...extra } = conversations[0].extra as Line;
+    deepStrictEqual(extra, expected, name);
+  }
+
+  // a direct chat's say nothing of it
+  const { conversations } = await rowsAfter([received(text("Hi"))]);
+  deepStrictEqual(conversations[0].extra, { muted: false, archived: false });
 });
 
 test("a receipt that says nothing is followed by one that does", async () => {

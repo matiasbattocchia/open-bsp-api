@@ -331,6 +331,12 @@ export type ConversationExtra = {
   pinned?: string;
   muted?: boolean;
   /**
+   * A group's, as its bridge says: whether only its admins may write in it,
+   * and whether the account is one of them.
+   */
+  announce?: boolean;
+  admin?: boolean;
+  /**
    * A member-defined room (`type` = 'direct') with more than two people —
    * Slack's mpim. The arity a mirror service's opaque channel id cannot show;
    * only ever written true, absent means 1:1. `local` never writes it: a
