@@ -1217,8 +1217,10 @@ Developer** asks for:
      process the form
    - The name you'll give the app
    - The use case (see [below](#the-use-case))
-   - A screen recording of the app using the permissions. TikTok accepts a
-     prototype for what you can't show yet
+   - A screen recording of the app using the permissions. As you can't connect a
+     TikTok account yet, record the same features on Instagram: publishing,
+     comments and metrics, as in [these recordings](#allowed-usage). TikTok
+     approved OpenBSP's app with an Instagram one
    - How many accounts you expect to connect
 2. In the portal, create the app:
    - **App description**: the use case, and whether only your company uses the
