@@ -1558,104 +1558,126 @@ cron.
 
 ## Architecture
 
-New to Supabase? In one sentence: it's a hosted Postgres platform that
-auto-exposes your tables over a REST and realtime API, runs Deno-based Edge
-Functions for server-side logic, and handles auth and file storage on top.
-OpenBSP leans heavily on those primitives — most business logic lives as SQL
-triggers and Edge Functions, and clients (the web UI, the Claude Code plugin,
-custom integrations) talk to Postgres directly through a
-[Supabase client library](https://supabase.com/docs/guides/api/rest/client-libs)
-rather than through a separate backend layer.
+New to Supabase? It's a hosted Postgres that serves your tables over a REST and
+realtime API, runs Edge Functions (Deno) and handles sign-in and file storage.
+OpenBSP has no other backend: its logic is SQL triggers and Edge Functions, and
+every client, the web app included, reads and writes the tables through that
+API.
 
-<img src="./architecture.png" alt="Architecture diagram" width="600">
+This is how a WhatsApp message travels. The other channels work much the same,
+with their own `<service>-webhook`, `<service>-dispatcher` and
+`<service>-management` functions.
 
-In the image, green boxes are external services, red are Edge Functions and
-blue, database tables. White boxes are clients.
+```mermaid
+flowchart LR
+  in([WhatsApp]):::service
+  webhook[whatsapp-webhook]:::function
+  clients[UI, API, MCP, CLI]:::client
+  messages[(messages)]:::table
+  media[media-preprocessor]:::function
+  agent[agent-client]:::function
+  provider([AI provider]):::service
+  sends[(dispatch_queue)]:::table
+  dispatcher[whatsapp-dispatcher]:::function
+  out([WhatsApp]):::service
+  deliveries[(webhook_deliveries)]:::table
+  deliverer[webhook-deliverer]:::function
+  server([Your server]):::service
 
-The system uses a reactive, function-based architecture:
+  in --> webhook --> messages
+  clients <--> messages
+  messages <-.-> media
+  messages <-.-> agent <--> provider
+  messages -.-> sends -.-> dispatcher --> out
+  messages -.-> deliveries -.-> deliverer --> server
 
-1. A request from the WhatsApp API is received by the `whatsapp-webhook`
-   function.
-2. `whatsapp-webhook` processes the incoming message and stores it in the
-   `messages` table.
-3. An insert trigger on the `messages` table forwards the message to the
-   `agent-client` function (incoming trigger). A call that doesn't reach it is
-   repeated every minute, up to ten times.
-4. `agent-client` builds the conversation context and sends a request to an
-   agent API using the
-   [Chat Completions](https://platform.openai.com/docs/api-reference/chat)
-   format.
-5. `agent-client` waits for the agent's response and saves it back to the
-   `messages` table.
-6. An outgoing trigger on the `messages` table forwards the new message to the
-   `whatsapp-dispatcher` function.
-7. `whatsapp-dispatcher` processes the message and sends a request to the
-   WhatsApp API to deliver it.
+  classDef service fill:#d9ead3,stroke:#6aa84f,color:#000
+  classDef function fill:#f4cccc,stroke:#cc4125,color:#000
+  classDef table fill:#cfe2f3,stroke:#3d85c6,color:#000
+  classDef client fill:#fff,stroke:#666,color:#000
+```
 
-This event-driven flow ensures that each component is decoupled and scalable.
+Green is outside OpenBSP, red are Edge Functions, blue are tables, and dotted
+lines are what the database starts by itself.
+
+1. WhatsApp calls `whatsapp-webhook`, which stores the message in `messages` and
+   its file in Storage.
+2. Triggers on `messages` hand it on: a file to `media-preprocessor`, which adds
+   its description and transcription, and a contact's message to `agent-client`.
+   A call that doesn't reach the agent is repeated every minute, up to ten
+   times.
+3. `agent-client` builds the conversation, asks the AI provider and writes the
+   answer in `messages`.
+4. An outgoing message, from an agent, a person in the app or an API call, waits
+   in `dispatch_queue`. Every second, `whatsapp-dispatcher` sends the ones due,
+   at the rate the account takes. One that fails for the moment is tried again
+   for 12 hours.
+5. WhatsApp's receipts (sent, delivered, read) come back through
+   `whatsapp-webhook`, into the message's `status`.
+6. What changed goes out too: to the web app through Supabase Realtime, and to
+   your webhooks through `webhook_deliveries` and `webhook-deliverer`.
 
 ### Edge Functions
 
-#### WhatsApp
+| Function              | What it does                                                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `whatsapp-webhook`    | Takes what the [Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api) sends: messages, receipts, past chats, and changes to templates and accounts    |
+| `whatsapp-dispatcher` | Sends messages, read receipts and typing indicators through the Cloud API                                                                                           |
+| `whatsapp-management` | Connects accounts and manages their templates, through the [Business Management API](https://developers.facebook.com/docs/whatsapp/business-management-api)         |
+| `agent-client`        | Answers as an AI agent, tools included, over [Chat Completions](https://platform.openai.com/docs/api-reference/chat) or [Open Responses](https://openresponses.org) |
+| `media-preprocessor`  | Describes and transcribes files, for agents to read                                                                                                                 |
+| `webhook-deliverer`   | Posts changes to your webhooks, signed, and tries again the ones that fail                                                                                          |
+| `mcp`                 | The [MCP server](#mcp)                                                                                                                                              |
+| `notifications`       | Sends the emails                                                                                                                                                    |
+| `billing`             | Plans, checkouts and charges; `dodo-webhook` takes the payments' results                                                                                            |
+| `storage-gc`          | Deletes the files that nothing holds anymore                                                                                                                        |
 
-- `whatsapp-webhook`: Handles incoming webhook events from the
-  [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api).
-- `whatsapp-dispatcher`: Sends outbound messages to the WhatsApp Cloud API.
-- `whatsapp-manager`: Integrates with the
-  [WhatsApp Business Management API](https://developers.facebook.com/docs/whatsapp/business-management-api)
-  for business and phone number management.
-
-#### Agent
-
-- `agent-client`: Orchestrates agent interactions, builds conversation context,
-  and communicates with external agent APIs over
-  [Chat Completions](https://platform.openai.com/docs/api-reference/chat) or
-  [Open Responses](https://openresponses.org) protocols.
+The rest runs on a schedule (`pg_cron`): the two queues every second, campaigns
+and the deletion of old messages every minute, invoices every hour.
 
 ### Database models
 
-- **users**: Registered user in the application (mapped to Supabase Auth).
-- **organizations**: Tenant entity; holds organization metadata.
-- **organizations_addresses**: An organization's connected addresses per service
-  — e.g. a WhatsApp phone number. Belongs to an `organization`.
-- **contacts_addresses**: The address-book entries — an address a contact can be
-  reached at (e.g. a phone number for WhatsApp), with its display name in
-  `extra`. Each row is an entry in one connection's address book — it belongs to
-  an `organization_address`, and its visibility follows that account's (a
-  personal connection's contacts are the owner's). The services write them;
-  members don't.
-- **contacts**: The people an organization's members keep: a name, notes, and
-  the addresses they are reached at (`addresses`: phone numbers, a service's
-  ids, handles). Who-is-who across services is what a member says: nothing links
-  a contact to `contacts_addresses`, an address matches by its value, and the
-  same address may be in two contacts.
-- **conversations**: A channel between an `organization_address` and an
-  `address` (a phone number, a WhatsApp group JID, a Slack channel id) for a
-  given service; belongs to an `organization`. Its `type` says which shape it
-  is: `direct`, `group` or `channel`. Except on the internal `local` service, it
-  mirrors state owned by the external service and is read-only to members.
-- **messages**: Messages within a `conversation`; carry authorship, type,
-  payload, status, and timestamps.
-- **campaigns**: A WhatsApp template message sent to many from one account: a
-  draft, then running, paused, done or canceled. A cron sends each minute what
-  the account can, within the plan's messages and the business portfolio's daily
-  messaging limit (reaching it, Meta is asked for it again, and a higher one
-  lets the campaign go on), and pauses it, saying why, when the account or the
-  template can't send, or a message fails for what isn't its recipient's doing
-  (such as no payment method); resuming sends those again. Its messages carry
-  `content.campaign_id`, which chat lists leave out of a chat's order: no chat
-  moves, and one only a campaign wrote to shows once the contact answers.
-- **recipients**: Who a `campaign` goes to: an address and its template values,
-  and what became of it (its message, or why it was skipped).
-- **agents**: Human or AI agents for an `organization`; optionally linked to an
-  auth `user`.
-- **api_keys**: API access keys scoped to an `organization`.
-- **webhooks**: Outbound webhook subscriptions per `organization`.
-- **conversations_agents**: Who is in a `conversation` — membership mirrored
-  from the external service, or managed by members on the internal `local` chat.
-  Also carries each member's own state for the conversation.
-- **logs**: Application-level log entries (errors, warnings) written by Edge
-  Functions.
+These are the main tables. Every column is in the API reference:
+`npx @openbsp/cli docs`.
+
+**The organization**
+
+- **organizations**: the tenant. Everything else belongs to one.
+- **agents**: its members, each an auth user with a role, and its AI agents.
+- **invitations**: offers to join it, by email.
+- **api_keys**: keys to its data, each with a role.
+- **webhooks**: where its changes are posted.
+- **logs**: errors and warnings, such as the ones Meta reports.
+
+**Its accounts**
+
+- **organizations_addresses**: the connected accounts, such as a WhatsApp
+  number.
+- **onboarding_tokens**: the links that connect a customer's account.
+- **whatsapp_templates**: a copy of the templates each account has at Meta.
+
+**Its chats**
+
+- **conversations**: the chat of an account with an address, such as a phone
+  number or a group. Its `type` says which: `direct`, `group`, `channel`,
+  `broadcast` or `publication` (a post with its comments).
+- **conversations_agents**: the members in it, for the chats that not everyone
+  in the organization sees, such as Slack's and the internal ones.
+- **messages**: what was said, by whom, and what became of it. A contact's has a
+  `sender_address`; yours don't, and `agent_id` is the member or AI agent who
+  wrote them.
+- **contacts_addresses**: whom each account talks with, by address, with the
+  name WhatsApp gives. The services write them, not members.
+- **contacts**: the people that members keep: a name, notes and their addresses,
+  on any channel.
+
+**Its campaigns**
+
+- **campaigns**: a WhatsApp template sent to many, as fast as the account and
+  the plan allow. It pauses itself, and says why, when the account or the
+  template can't send.
+- **recipients**: who each campaign goes to, with the template's values, and
+  what became of each.
 
 ## Local development
 
