@@ -562,6 +562,15 @@ export type HumanAgentExtra = {
   };
 };
 
+/**
+ * agents.issue: an AI agent on its own provider key that its provider fails.
+ * Fewer than three failures warn of nothing.
+ */
+export type AgentIssue = {
+  failures: number; // in a row
+  error: string; // the last one's, in the provider's words
+};
+
 export type AIAgentExtra = {
   /**
    * The persona — "presupuestador metalúrgico" — not an access-control role.

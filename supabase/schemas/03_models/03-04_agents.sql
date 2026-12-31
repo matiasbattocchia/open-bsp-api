@@ -24,6 +24,11 @@ create table public.agents (
   -- (`tools.<label>`, see keep_agent_tool_secrets).
   vault jsonb,
   vault_id uuid,
+  -- An AI agent on its own provider key that its provider fails: how many
+  -- answers in a row (`failures`) and the last one's error (`error`), written
+  -- by agent-client. Fewer than three warn of nothing. Null once it answers,
+  -- or its settings change (keep_agent_issue).
+  issue jsonb,
   -- Set by prevent_last_owner_deletion, which cancels the DELETE and marks the
   -- row instead: an agent outlives their membership, because messages name
   -- them as author and local rosters name them in the conversation ADDRESS
@@ -126,6 +131,29 @@ before update
 on public.agents
 for each row
 execute function public.preserve_agent_deletion();
+
+-- Before set_extra and set_vault, which fire after it by name: what a change
+-- of the vault writes reads as its markers afterwards, the same for any key.
+create trigger keep_issue
+before update
+on public.agents
+for each row
+when (
+  old.issue is not null or new.issue is not null
+)
+execute function public.keep_agent_issue();
+
+-- The third failure in a row is an email to the admins and owners, who can
+-- change the agent; the ones after it are the same problem.
+create trigger notify_agent_issue
+after update
+on public.agents
+for each row
+when (
+  (new.issue->>'failures')::int >= 3
+  and coalesce((old.issue->>'failures')::int, 0) < 3
+)
+execute function public.edge_function('/notifications', 'post');
 
 create trigger set_extra
 before update

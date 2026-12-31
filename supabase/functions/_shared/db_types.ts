@@ -1113,6 +1113,7 @@ export type Database = {
           deleted_at: string | null
           extra: Json | null
           id: string
+          issue: Json | null
           name: string
           organization_id: string
           picture: string | null
@@ -1129,6 +1130,7 @@ export type Database = {
           deleted_at?: string | null
           extra?: Json | null
           id?: string
+          issue?: Json | null
           name: string
           organization_id: string
           picture?: string | null
@@ -1143,6 +1145,7 @@ export type Database = {
           deleted_at?: string | null
           extra?: Json | null
           id?: string
+          issue?: Json | null
           name?: string
           organization_id?: string
           picture?: string | null

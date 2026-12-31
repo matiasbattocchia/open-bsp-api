@@ -1,4 +1,5 @@
 import type {
+  AgentIssue,
   AgentRow,
   AIAgentExtra,
   ConversationRow,
@@ -33,8 +34,9 @@ export function phoneOf(
   return contact?.phone_number && `+${contact.phone_number}`;
 }
 
-export type AgentRowWithExtra = Omit<AgentRow, "extra"> & {
+export type AgentRowWithExtra = Omit<AgentRow, "extra" | "issue"> & {
   extra: AIAgentExtra;
+  issue: AgentIssue | null;
 };
 
 export interface RequestContext {

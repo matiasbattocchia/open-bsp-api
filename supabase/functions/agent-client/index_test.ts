@@ -156,6 +156,7 @@ type Options = {
   unreadable?: { code: string; message: string };
   protocol?: "chat_completions" | "responses";
   calls?: number[];
+  refusals?: string[];
 };
 
 /**
@@ -166,7 +167,9 @@ type Options = {
  * for one as long as it is offered any but `respond`. With `replies`, it
  * calls `respond` with one each time; the organization's only file is
  * menu.jpg, and `unreadable` is what looking for one fails with. `calls` are
- * the database's for that message, each by its attempt.
+ * the database's for that message, each by its attempt. The model's provider
+ * answers with each of the `refusals` first, the agent woken again after each;
+ * `issues` is what the agent's row said of it every time.
  */
 async function run(
   lines: Line[],
@@ -181,6 +184,7 @@ async function run(
     unreadable,
     protocol = "chat_completions",
     calls,
+    refusals = [],
   }: Options = {},
 ) {
   const client = createUnsecureClient();
@@ -296,6 +300,10 @@ async function run(
     { hostname: "127.0.0.1", port: 0, onListen() {} },
     async (request) => {
       asked.push(await request.text());
+      const message = refusals[asked.length - 1];
+      if (message) {
+        return Response.json({ error: { message } }, { status: 401 });
+      }
       const given = await answer(chat) as object;
       return Response.json({
         id: "an-answer",
@@ -394,8 +402,16 @@ async function run(
         .eq("id", incoming.id)
         .throwOnError();
     }
-    for (const attempt of calls ?? [undefined]) {
+    const issues: (Json | null)[] = [];
+    for (const attempt of calls ?? Array(refusals.length + 1).fill(undefined)) {
       await agentClient(incoming, attempt);
+      const { data } = await client
+        .from("agents")
+        .select("issue")
+        .eq("id", agent.id)
+        .single()
+        .throwOnError();
+      issues.push(data.issue);
     }
 
     const { data: said } = await client
@@ -406,7 +422,7 @@ async function run(
       .order("timestamp")
       .throwOnError();
 
-    return { asked, said: said.map(({ content }) => content as Said) };
+    return { asked, said: said.map(({ content }) => content as Said), issues };
   } finally {
     globalThis.fetch = fetch;
     await model.shutdown();
@@ -683,6 +699,28 @@ test("on its last step it can only answer", async () => {
         told: [...Array(9).fill(false), true],
         sent: [ANSWER],
       },
+      protocol,
+    );
+  }
+});
+
+test("its provider's failures are counted until it answers", async () => {
+  for (const protocol of ["chat_completions", "responses"] as const) {
+    const { issues } = await run(
+      [["contact", 0]],
+      {
+        protocol,
+        refusals: ["No credits", "Wrong key: https://example.com/keys?key=abc"],
+      },
+    );
+
+    deepStrictEqual(
+      issues,
+      [
+        { failures: 1, error: "401 No credits" },
+        { failures: 2, error: "401 Wrong key: https://example.com/keys" },
+        null,
+      ],
       protocol,
     );
   }

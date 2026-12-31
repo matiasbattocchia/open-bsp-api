@@ -110,6 +110,7 @@ export type {
   ToolInfo,
 } from "./types/message_types.ts";
 export type {
+  AgentIssue,
   AgentToolVault,
   AgentVault,
   AIAgentExtra,

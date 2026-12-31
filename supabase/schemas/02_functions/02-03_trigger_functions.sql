@@ -337,6 +337,26 @@ begin
 end;
 $$;
 
+-- See agents.issue. A change of the agent's settings (its key, its model, its
+-- mode) may be the cure, so the count starts over. Otherwise it is
+-- agent-client's to write: a client that writes a whole row back leaves it as
+-- it is.
+create function public.keep_agent_issue() returns trigger
+language plpgsql
+as $$
+begin
+  if new.extra is distinct from old.extra
+    or new.vault is distinct from old.vault
+  then
+    new.issue := null;
+  elsif current_role not in ('service_role', 'postgres', 'supabase_admin') then
+    new.issue := old.issue;
+  end if;
+
+  return new;
+end;
+$$;
+
 -- Prevent removing the last owner of an organization: deleting them, or
 -- demoting them (03-04 fires it on both).
 create function public.prevent_last_owner_deletion() returns trigger

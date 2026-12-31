@@ -719,7 +719,7 @@ export class ChatCompletionsHandler
     // An endpoint can answer 200 without a completion (a proxy, or a server
     // that only looks OpenAI-compatible): say so, with what it sent.
     if (!choice?.message) {
-      throw new Error(
+      throw new OpenAI.OpenAIError(
         `The model endpoint answered without a completion: ${
           JSON.stringify(response).slice(0, 300)
         }`,

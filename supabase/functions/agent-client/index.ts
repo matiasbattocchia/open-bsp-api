@@ -30,6 +30,7 @@ import { ProtocolFactory } from "./protocols/index.ts";
 import { callTool, initMCP, type MCPServer } from "./tools/mcp.ts";
 import { Toolbox } from "./tools/index.ts";
 import { z } from "zod";
+import OpenAI from "openai";
 import Ajv2020 from "ajv";
 import {
   type AgentRowWithExtra,
@@ -101,6 +102,7 @@ const REPEATS_ANSWERED = 4;
 const REPEATS_MIN_LENGTH = 12; // "ok" and "yes" are said often
 const REPEATS_NOTE =
   "Not answered: the same message keeps coming, as from another bot. Once they write something else, the agent answers again.";
+const ISSUE_MAX_LENGTH = 500; // an error may be a whole page
 
 /**
  * timestamp vs created_at
@@ -177,6 +179,42 @@ function keepsComing(incoming: MessageRow, messages: MessageRow[]) {
       ).length > REPEATS_ANSWERED;
 }
 
+/** An error's text without its URLs' queries, where a key may ride. */
+const withoutQueries = (error: string) =>
+  error.replace(/(https?:\/\/[^\s?#]+)[?#][^\s)]*/g, "$1");
+
+/**
+ * Keeps how an agent does with its AI provider (agents.issue): how many
+ * answers in a row failed, with the last one's error, and nothing once one is
+ * in. Only of an agent on its own key, whose organization is the one to fix it.
+ */
+async function keepIssue(
+  client: SupabaseClient<Database>,
+  agent: AgentRowWithExtra,
+  error?: Error,
+) {
+  const failures = agent.issue?.failures ?? 0;
+
+  if (error ? !agent.decrypted_vault?.api_key : !failures) return;
+
+  try {
+    await client
+      .from("agents")
+      .update({
+        issue: error
+          ? {
+            failures: failures + 1,
+            error: withoutQueries(error.message).slice(0, ISSUE_MAX_LENGTH),
+          }
+          : null,
+      })
+      .eq("id", agent.id)
+      .throwOnError();
+  } catch (keepError) {
+    log.error("Could not keep an agent's issue", keepError as Error);
+  }
+}
+
 /**
  * Tells the organization's logs that an agent's MCP server could not be
  * reached, at most once an hour per agent and server: a dead server is a
@@ -193,8 +231,9 @@ async function reportUnreachable(
   tool: LocalMCPToolConfig,
   reason: unknown,
 ) {
-  const error = (reason instanceof Error ? reason.message : String(reason))
-    .replace(/(https?:\/\/[^\s?#]+)[?#][^\s)]*/g, "$1");
+  const error = withoutQueries(
+    reason instanceof Error ? reason.message : String(reason),
+  );
 
   log.warn(`MCP server ${tool.label} unreachable`, {
     agent_id: context.agent.id,
@@ -1304,6 +1343,8 @@ async function answer(incoming: MessageRow): Promise<void> {
       if (!toolUses.length) {
         shouldContinue = false;
 
+        await keepIssue(client, agent as AgentRowWithExtra);
+
         // The answer is in, and the model took seconds to write it: often
         // more than the peer takes to write again, or a member to answer.
         // After the peer's, this one would be a first reply to half of what
@@ -1324,6 +1365,12 @@ async function answer(incoming: MessageRow): Promise<void> {
       shouldContinue = false;
 
       log.error("Error in agent client", error as Error);
+
+      // The provider's own, whichever it is: both protocols ask it through
+      // this client.
+      if (error instanceof OpenAI.OpenAIError) {
+        await keepIssue(client, agent as AgentRowWithExtra, error);
+      }
 
       response.messages = [
         {

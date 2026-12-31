@@ -290,6 +290,7 @@ Read only: what the service tells of an account and of its posts (Instagram, Tik
 | extra | jsonb | AI config (model, api_url, instructions, tools, etc.), at most 128 KB as JSON text; \`api_url\` is \`anthropic\`, \`openai\`, \`google\`, \`groq\` or a provider's URL, and an agent with none, no \`model\` and no key of its own runs on Anthropic's cheapest model; a tool's \`label\` is its own among the agent's (two alike, case, accents and symbols aside, are refused); the provider key and the tools' headers, password and token go in \`vault\`, refused here |
 | vault | jsonb | an AI agent's secrets, kept encrypted: the provider's key, \`{"api_key": "<key>"}\` (absent, OpenBSP's is used and billed), and each tool's \`headers\`, \`password\` and \`token\` under its label, \`{"tools": {"<label>": {"headers": {"authorization": "Bearer <token>"}}}}\`. Written like extra (null removes a value); a tool's go with the tool; reads \`true\` for each one held |
 | decrypted_vault | jsonb | their values, for admins and owners; not in \`*\`, select it: \`select=*,decrypted_vault\` |
+| issue | jsonb | an AI agent on its own provider key that its provider fails: \`failures\`, how many answers in a row, and \`error\`, the last one's; the third is emailed to the admins and owners. Null once it answers or its settings change; read-only |
 | picture | text | |
 | deleted_at | timestamptz | set when the agent left; null = active |
 | created_at | timestamptz | default: now() |

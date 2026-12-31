@@ -1,6 +1,8 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
+  type AgentIssue,
+  type AgentRow,
   createUnsecureClient,
   type Database,
   isServiceRole,
@@ -11,6 +13,7 @@ import { type Email, sendEmails } from "../_shared/email.ts";
 import { APP_URL } from "../_shared/urls.ts";
 import { describeIssue } from "../_shared/account_issue.ts";
 import { describeQuota } from "../_shared/quota.ts";
+import { agentEmail } from "./agent_email.ts";
 import { campaignEmail, type CampaignRow } from "./campaign_email.ts";
 import { invoiceEmail, type InvoiceNoticeRow } from "./invoice_email.ts";
 
@@ -24,7 +27,9 @@ import { invoiceEmail, type InvoiceNoticeRow } from "./invoice_email.ts";
  *                                                  → the owners
  *   public.organizations_addresses UPDATE, a new issue
  *                                                  → whoever can reconnect it
- *   public.campaigns   UPDATE, paused by the cron  → who made it, or the
+ *   public.agents      UPDATE, an AI agent its provider fails
+ *                                                  → the admins and owners
+ *   public.campaigns  UPDATE, paused by the cron  → who made it, or the
  *                                                    admins and owners
  *
  * English only: nothing on the server knows a reader's language, and mail
@@ -42,7 +47,12 @@ Deno.serve(async (req) => {
   }
 
   const payload = (await req.json()) as WebhookPayload<
-    InvitationRow | AlertRow | InvoiceNoticeRow | AddressRow | CampaignRow
+    | InvitationRow
+    | AlertRow
+    | InvoiceNoticeRow
+    | AddressRow
+    | AgentRow
+    | CampaignRow
   >;
   const source = `${payload.schema}.${payload.table}`;
 
@@ -71,6 +81,8 @@ Deno.serve(async (req) => {
       source === "public.organizations_addresses" && payload.type === "UPDATE"
     ) {
       await addressIssue(client, payload.record as AddressRow);
+    } else if (source === "public.agents" && payload.type === "UPDATE") {
+      await agentIssue(client, payload.record as AgentRow);
     } else if (source === "public.campaigns" && payload.type === "UPDATE") {
       await campaignPaused(client, payload.record as CampaignRow);
     }
@@ -287,6 +299,39 @@ async function addressIssue(
   await sendEmails(
     [...emails].map((to): Email => ({ to, ...content })),
     `address-issue/${row.organization_id}/${row.service}/${row.address}/${row.updated_at}`,
+  );
+}
+
+/**
+ * An AI agent its provider fails (see agents.issue), to the organization's
+ * admins and owners, who can change it.
+ */
+async function agentIssue(client: SupabaseClient<Database>, agent: AgentRow) {
+  const issue = agent.issue as AgentIssue | null;
+  if (!issue) return;
+
+  const [{ data: organization }, { data: members }] = await Promise.all([
+    client.from("organizations").select("name").eq("id", agent.organization_id)
+      .single().throwOnError(),
+    client.from("agents").select("user_id").eq(
+      "organization_id",
+      agent.organization_id,
+    ).in("role", ["admin", "owner"]).not("user_id", "is", null)
+      .is("deleted_at", null).throwOnError(),
+  ]);
+
+  const emails = new Set<string>();
+
+  for (const { user_id } of members ?? []) {
+    const { data } = await client.auth.admin.getUserById(user_id!);
+    if (data.user?.email) emails.add(data.user.email);
+  }
+
+  const content = agentEmail(organization.name, { ...agent, issue }, APP_URL);
+
+  await sendEmails(
+    [...emails].map((to): Email => ({ to, ...content })),
+    `agent-issue/${agent.id}/${agent.updated_at}`,
   );
 }
 
