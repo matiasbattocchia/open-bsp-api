@@ -247,6 +247,14 @@ insert into public.agents (id, name, user_id, organization_id, extra) values
    '{"api_url": "groq", "protocol": "chat_completions", "instructions": "You are a Cartographer villager. You trade emeralds for maps.", "mode": "active", "response_delay_seconds": 0, "tools": [{"name": "calculator", "type": "function", "provider": "local"}, {"type": "http", "label": "Fetch", "config": {"methods": ["GET"], "url": "https://www.wikiloc.com"}, "provider": "local"}]}')
 ;
 
+-- One on its organization's own key, whose provider fails it
+insert into public.agents (id, name, user_id, organization_id, extra, vault, issue) values
+  ('c3d4e5f6-a7b8-9c0d-1e2f-3a4b5c6d7e8f', 'Librarian', null, '3a182d8d-d6d8-44bd-b021-029915476b8c',
+   '{"api_url": "openai", "protocol": "responses", "model": "gpt-6-luna", "instructions": "You are a Librarian villager. You trade enchanted books for emeralds.", "mode": "active"}',
+   '{"api_key": "sk-mock"}',
+   '{"failures": 5, "error": "429 You have no credits remaining. Add credits to continue using the API at https://platform.openai.com/settings/organization/billing/."}')
+;
+
 -- Mountain Peaks connected its accounts while on pro, and is back on free now
 -- (see the billing history below): still connected, five of them count against
 -- Free's three, as after any downgrade, so the connect buttons show locked.
