@@ -522,6 +522,71 @@ test("a stored file outlasts its place in a pairing's history", () =>
     );
   }));
 
+test("what a session reads back as it starts can come live, too", () =>
+  telegram(async ({ me, post, messages }) => {
+    files = {
+      menu: () =>
+        new Response("a menu", { headers: { "Content-Type": "image/jpeg" } }),
+    };
+    const content: Row = {
+      version: "1",
+      type: "file",
+      kind: "image",
+      text: "Our menu",
+      file: { mime_type: "image/jpeg", uri: "media/menu" },
+    };
+    await post({
+      history: true,
+      request: "b1b2c3d4e5f60718",
+      messages: [
+        text("asked", ANA, { status: { read: at(0) } }),
+        text("photo", ANA, {
+          content: {
+            version: "1",
+            type: "data",
+            kind: "media_placeholder",
+            data: {},
+            text: "Our menu",
+            file: { mime_type: "image/jpeg", size: 6 },
+          },
+          status: { read: at(1), errors: ["media not imported"] },
+        }),
+      ],
+    });
+    const live = {
+      messages: [text("asked", ANA), text("photo", ANA, { content })],
+    };
+    await post(live);
+
+    const heard = await messages();
+    const { asked, photo } = heard;
+    // unread, and what wakes the agent
+    deepStrictEqual(Object.keys(asked.status), ["pending"]);
+    deepStrictEqual(Object.keys(photo.status), ["pending"]);
+    deepStrictEqual(photo.content.kind, "image");
+    deepStrictEqual(
+      String((photo.content.file as Row).uri).startsWith("internal://"),
+      true,
+    );
+
+    // read, and posted again: it was heard once
+    await post({
+      statuses: [{
+        external_id: "photo",
+        conversation_address: ANA,
+        status: { read: at(5) },
+        up_to: true,
+        by: me,
+      }],
+    });
+    await post(live);
+    const { photo: again } = await messages();
+    deepStrictEqual(again, {
+      ...photo,
+      status: { ...photo.status, read: { [me]: at(5) } },
+    });
+  }));
+
 test("who the account wrote to by a number or a @handle is one contact", () =>
   telegram(
     async ({ client, organization_id, me, post, messages, contacts }) => {

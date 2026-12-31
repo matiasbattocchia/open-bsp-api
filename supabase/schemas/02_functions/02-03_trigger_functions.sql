@@ -775,6 +775,11 @@ $$;
 -- The arm bit says nothing on a row that no message arrives on: one already
 -- armed, one deleted, and one that holds what the account itself wrote, whose
 -- echo this is (a member's send from Slack, a chat with oneself on Instagram).
+--
+-- A row that holds the message already has it from the chat's history, which
+-- says it was read and that its file did not come, or from a try that failed:
+-- the live one is unread, and comes with its file. What a receipt's row says,
+-- which holds no message, stays, and so does an edit's, which stands.
 create function public.set_message_arrival() returns trigger
 language plpgsql
 as $$
@@ -786,6 +791,10 @@ begin
     new.status := new.status - 'pending';
   else
     new.created_at := now();
+
+    if old.content <> '{}'::jsonb and not old.status ? 'edited' then
+      new.status := '{"read": null, "errors": null}'::jsonb || new.status;
+    end if;
   end if;
 
   return new;

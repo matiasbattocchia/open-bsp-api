@@ -345,15 +345,19 @@ test("a live message is new whatever came with a status before it", async () => 
   const failed = received(placeholder, { errors: ["the download stalled"] });
   const imported = received(picture, { read: AT });
 
-  for (const stamped of [failed, imported]) {
+  for (
+    const [stamped, jobs] of [
+      [failed, [AGENT, MEDIA]],
+      // the read mark it takes back is looked at too, and the dispatcher owes
+      // nothing for one that is not there
+      [imported, [AGENT, MARK_READ, MEDIA]],
+    ] as const
+  ) {
     const after = await together([], [stamped, received(picture)]);
 
     deepStrictEqual(after.messages[0].content, picture);
-    deepStrictEqual(after.messages[0].status, {
-      pending: "now",
-      ...(stamped.messages![0].status as Line),
-    });
-    deepStrictEqual(after.jobs, [AGENT, MEDIA]);
+    deepStrictEqual(after.messages[0].status, { pending: "now" });
+    deepStrictEqual(after.jobs, jobs);
   }
 });
 
