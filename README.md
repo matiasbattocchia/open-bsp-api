@@ -2,9 +2,6 @@
 <p align="center">
   <strong>A single API, MCP, CLI or UI for WhatsApp, Instagram and TikTok</strong>
 </p>
-<p align="center">
-  Give your agents tools for a self-improvement loop: publish, promote, message, measure. Then repeat.
-</p>
 
 <p align="center">
   <a href="https://unlicense.org/"><img src="https://img.shields.io/badge/license-Unlicense-blue.svg" alt="License: Unlicense"></a>&nbsp;
@@ -13,6 +10,10 @@
   <a href="https://chat.whatsapp.com/Ch6AwZizSDt5quzHodcYh5"><img src="https://img.shields.io/badge/Community-25D366?logo=whatsapp&logoColor=white" alt="Community"></a>&nbsp;
   <a href="https://www.instagram.com/openbsp"><img src="https://img.shields.io/badge/@openbsp-E4405F?logo=instagram&logoColor=white" alt="Instagram"></a>&nbsp;
   <a href="https://www.tiktok.com/@openbsp"><img src="https://img.shields.io/badge/@openbsp-000000?logo=tiktok&logoColor=white" alt="TikTok"></a>
+</p>
+
+<p align="center">
+  Give your agents tools for a self-improvement loop: publish, promote, message, measure. Then repeat.
 </p>
 <p align="center">
   Open-source Business Service Provider. Built with Deno 🦕 and Postgres 🐘, powered by Supabase ⚡.
@@ -46,19 +47,23 @@
 
 ## Table of contents
 
-- [Quickstart](#quickstart)
-- [User interface](#user-interface)
+**[Quickstart](#quickstart)**
+
+- [API](#api)
+  - [Guides: integrating, migrating](#guides)
+- [MCP](#mcp)
+- [CLI](#cli)
+- [Claude plugin](#claude-plugin)
+- [UI](#ui)
 - [n8n](#n8n)
-- [Claude Code plugin](#claude-code-plugin)
+
+**Platforms**
+
 - [Description](#description)
-
-#### Platforms
-
 - [Hosted version](#hosted-version)
-- [Migrating from another platform](#migrating-from-another-platform)
 - [Self-host deployment](#self-host-deployment)
 
-#### Channels
+**Channels**
 
 - [WhatsApp integration](#whatsapp-integration)
 - [Instagram integration](#instagram-integration)
@@ -68,12 +73,12 @@
 - [Telegram integration](#telegram-integration)
 - [Slack integration](#slack-integration)
 
-#### Development
+**Development**
 
 - [Architecture](#architecture)
 - [Local development](#local-development)
 
-#### Community
+**Community**
 
 - [Related open-source projects](#related-open-source-projects)
 - [Acknowledgments](#acknowledgments)
@@ -81,11 +86,16 @@
 
 ## Quickstart
 
-Receive and send WhatsApp messages in two steps. Before you start (once): sign
-up at [web.openbsp.dev](https://web.openbsp.dev), connect your WhatsApp number
-(Integrations → WhatsApp), and create an API key (Settings → API Keys). Every
-call below sends two headers: `apikey` (the public Supabase key) and `api-key`
-(your secret key).
+Sign up at [web.openbsp.dev](https://web.openbsp.dev), or
+[self-host it](#self-host-deployment), and connect an account in Integrations.
+Then work with it from any of these: they all share the same accounts and
+messages.
+
+### API
+
+Receive and send WhatsApp messages in two steps. Create an API key first, in
+Settings → API Keys. Every call below sends two headers: `apikey` (the public
+Supabase key) and `api-key` (your secret key).
 
 The API is [PostgREST](https://postgrest.org) over the database, every table is
 an endpoint, so you can use plain REST or any
@@ -190,40 +200,111 @@ await supabase.from("messages").insert({
 });
 ```
 
-That's it. For a runnable, read-only Supabase JS example with error handling,
-see [examples/](examples/README.md).
+#### Guides
 
-Media, templates, locations and the full message schema are covered in
-[MIGRATING_FROM_TWILIO.md](MIGRATING_FROM_TWILIO.md); third-party onboarding and
-credential capture in [INTEGRATING.md](INTEGRATING.md).
+- **[Example](examples/README.md)**: a runnable, read-only Supabase JS client
+  with error handling.
+- **[Integrating](INTEGRATING.md)**: offer WhatsApp or Instagram in your
+  product. Your customers connect their accounts from a link, and you get their
+  messages and credentials.
+- **[Migrating from Twilio](MIGRATING_FROM_TWILIO.md)**: mostly a direct port,
+  as both run on Meta's Cloud API; only templates need to be registered again.
+  It also covers media, templates, locations and the full message schema.
+- **[Migrating from whatsapp-web.js](MIGRATING_FROM_WHATSAPP_WEB_JS.md)**: from
+  a personal account on an unofficial library to a WhatsApp Business account.
+  Some features, such as managing groups, don't exist there: read its
+  compatibility matrix first.
 
-## User interface
+### MCP
 
-For a complete web-based interface to manage conversations check out the
-companion project:
+Claude, ChatGPT, Cursor or any other [MCP](https://modelcontextprotocol.io)
+client reads and answers your WhatsApp, Instagram and Slack messages, publishes
+your posts, and reaches the whole OpenBSP API. The server's URL, over Streamable
+HTTP:
 
-**🖥️ [OpenBSP UI](https://github.com/matiasbattocchia/open-bsp-ui)** — A modern,
-responsive web interface built with React and Tailwind.
+```
+https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp
+```
 
-https://github.com/user-attachments/assets/1ef30dde-9de1-4f5a-856a-db34ca2e3063
+In Claude Desktop or ChatGPT, add it as a custom connector. In Claude Code, run
+this and then authenticate from the `/mcp` panel:
 
-## n8n
+```bash
+claude mcp add --transport http openbsp https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp
+```
 
-Trigger on incoming messages and delivery-status changes. Every event can carry
-the **full conversation context**, so your AI node replies with history.
+There are two ways to sign in:
 
-Send text, media, templates, locations, and contacts; read conversations,
-contacts, and templates.
+- **OAuth (people, recommended)** — the client opens the browser, and you sign
+  in with Google or GitHub. A first sign-in creates your account; then ask
+  Claude to create your organization (or join one you were invited to) and
+  connect an account. It has the same access you have in the app.
+- **API key (servers and bots)** — send an `api-key: <API_KEY>` header
+  (`Authorization: Bearer <API_KEY>` also works). A key reaches its whole
+  organization, within its role.
 
-**🔌
-[OpenBSP n8n nodes](https://github.com/matiasbattocchia/n8n-nodes-openbsp)** —
-The official n8n community node package for OpenBSP.
+A client configured with an API key (`claude_desktop_config.json` as an
+example):
 
-## Claude Code plugin
+```json
+{
+  "mcpServers": {
+    "openbsp": {
+      "url": "https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp",
+      "headers": {
+        "api-key": "<API_KEY>"
+      }
+    }
+  }
+}
+```
+
+| Tool               | Description                                                                              |
+| ------------------ | ---------------------------------------------------------------------------------------- |
+| `status`           | What is set up: the organization, its accounts on every service and their state          |
+| `organizations`    | Your organizations and the invitations waiting for you (OAuth only)                      |
+| `set_organization` | Work in one of them, create one, or join one you were invited to (OAuth only)            |
+| `connect`          | A link that connects WhatsApp Business, Instagram or TikTok; a WhatsApp Web pairing code |
+| `inbox`            | What arrived since the last check, every service; opens one conversation                 |
+| `reply`            | Sends a text in a conversation, on its service                                           |
+| `publish`          | Publishes a post on Instagram or TikTok, now or at a time                                |
+| `metrics`          | How the Instagram and TikTok accounts and their posts do: totals, days, audience, posts  |
+| `query`            | Reads anything in the API (PostgREST, Edge Functions)                                    |
+| `change`           | Creates, updates or deletes through the API                                              |
+| `api_reference`    | Tables, PostgREST syntax and endpoints, for `query` and `change`                         |
+
+- **Permissions**: each tool says whether it only reads (MCP annotations), so a
+  client can let reads through and ask before each reply or change.
+- **The inbox** shows one-to-one conversations in full, and each group or
+  channel as one line that Claude opens when you want it. With OAuth it picks up
+  where your last check left off. An API key keeps no place: pass `since`, which
+  each result gives. Times are in UTC.
+- **What needs you** comes first, in `status` and, with OAuth, in the inbox: an
+  invitation waiting, an account its service broke, a plan's limit near or
+  reached.
+
+### CLI
+
+Read and answer messages, publish posts, send campaigns and call the API from
+any terminal, script or agent with a shell:
+
+```bash
+npx @openbsp/cli login
+openbsp inbox
+openbsp reply <conversation> "Yes, we have one left."
+openbsp api "/rest/v1/conversations?select=id,name&limit=5"
+```
+
+It signs in in the browser, or takes an organization's API key in
+`OPENBSP_API_KEY`. See [`cli/README.md`](cli/README.md).
+
+### Claude plugin
 
 With the OpenBSP plugin, Claude Code reads and answers your WhatsApp, Instagram
 and Slack messages — asking you before each answer goes out, or answering on its
-own — and reaches the whole API through its `query` tool.
+own — and reaches the whole API through its `query` tool. It adds to the
+[MCP server](#mcp) what a local one can: setup questions in Claude Code's own
+menus and a permission mode.
 
 ```bash
 claude plugin install openbsp --marketplace matiasbattocchia/open-bsp-api
@@ -236,37 +317,56 @@ asks you, one question at a time in the terminal, about Google or GitHub sign-in
 connecting accounts and how often it checks. No visit to the web app is needed.
 See [`plugin/README.md`](plugin/README.md) for full documentation.
 
-## CLI
+### UI
 
-The same from any terminal, script or agent with a shell, without Claude Code:
+**🖥️ [OpenBSP UI](https://github.com/matiasbattocchia/open-bsp-ui)** — The web
+app at [web.openbsp.dev](https://web.openbsp.dev), built with React and
+Tailwind, to manage conversations, contacts, AI agents and connected accounts.
 
-```bash
-npx @openbsp/cli login
-openbsp inbox
-openbsp reply <conversation> "Yes, we have one left."
-openbsp api "/rest/v1/conversations?select=id,name&limit=5"
-```
+https://github.com/user-attachments/assets/1ef30dde-9de1-4f5a-856a-db34ca2e3063
 
-It signs in in the browser, or takes an organization's API key in
-`OPENBSP_API_KEY`. See [`cli/README.md`](cli/README.md).
+### n8n
+
+Trigger on incoming messages and delivery-status changes. Every event can carry
+the **full conversation context**, so your AI node replies with history.
+
+Send text, media, templates, locations, and contacts; read conversations,
+contacts, and templates.
+
+**🔌
+[OpenBSP n8n nodes](https://github.com/matiasbattocchia/n8n-nodes-openbsp)** —
+The official n8n community node package for OpenBSP.
 
 ## Description
 
-OpenBSP API is a multi-tenant platform that connects to the official WhatsApp
-and Instagram APIs to receive and send messages, storing them in a
-Supabase-backed database.
+OpenBSP is a multi-tenant platform that connects accounts on WhatsApp,
+Instagram, TikTok, Telegram and Slack. Everything that comes in and goes out is
+a row in a Postgres database, powered by Supabase: insert one to send a message
+or publish a post, and read them all back when you need them.
 
 ### Core features
 
-- 🤝 **Meta Business Partner ready**: Built to facilitate the transition to an
-  official solution provider.
-- 🔗 **WhatsApp account Coexistence**: Connect existing WhatsApp Business
-  accounts via
-  [Embedded Signup](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users).
-- 🏢 **Multi-tenant architecture**: Native support for multiple organizations
-  with isolated environments.
-- 🔌 **External integration**: Seamlessly connect with external services using
-  webhooks and the API.
+- 💬 **One API for every channel**: messages, media, replies and reactions have
+  the same shape on all of them.
+- 📣 **Posts and comments**: publish or schedule posts on Instagram and TikTok,
+  and answer their comments; on Instagram, also with a DM.
+- 📨 **WhatsApp campaigns**: send a template to a list, as fast as the account's
+  limits allow. A campaign pauses itself when Meta refuses its messages, its
+  quality drops or too many people opt out.
+- 📊 **Metrics**: how your Instagram and TikTok accounts and posts do, day by
+  day.
+- 🤖 **AI agents**: [built in, or your own](#ai-agents), with
+  [media](#media-processing) turned into text for them.
+- 🔌 **Webhooks**: new messages, delivery statuses and account changes reach
+  your server signed, and are retried for 12 hours.
+- 🔗 **WhatsApp Coexistence**: connect a number that is already on the WhatsApp
+  Business app, and
+  [keep using the app](https://developers.facebook.com/documentation/business-messaging/whatsapp/embedded-signup/onboarding-business-app-users).
+- 🏢 **Multi-tenant**: each organization has its own accounts, members, roles
+  and API keys, isolated from the rest by row-level security.
+- 🤝 **Ready for service providers**: your customers connect their accounts from
+  [a link you send them](INTEGRATING.md), under OpenBSP's Meta app or, when you
+  self-host, your own.
 
 ### AI agents
 
@@ -302,88 +402,6 @@ Interpret and extract information from media and document files, including:
 - PDF
 - Other text-based documents (CSV, HTML, TXT, etc.)
 
-### MCP server
-
-The `mcp` Edge Function exposes an [MCP](https://modelcontextprotocol.io) server
-over Streamable HTTP: Claude, ChatGPT, Cursor or any other MCP client reads and
-answers your WhatsApp, Instagram and Slack messages, and reaches the whole
-OpenBSP API. It reads messages the way the
-[Claude Code plugin](#claude-code-plugin) does; the plugin adds what a local
-server can, such as setup questions in Claude Code's own menus and a permission
-mode.
-
-For the hosted version at [web.openbsp.dev](https://web.openbsp.dev), the MCP
-server URL is:
-
-```
-https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp
-```
-
-Two authentication methods:
-
-- **OAuth (people, recommended)** — just add the server URL; the MCP client
-  discovers Supabase Auth's OAuth 2.1 server (dynamic client registration),
-  opens the browser, and you sign in with Google or GitHub and approve on the
-  consent page. A first sign-in creates your account; then ask Claude to create
-  your organization (or join one you were invited to) and connect an account.
-  Access is scoped to your user via RLS.
-- **API key (servers and bots)** — send an `api-key: <API_KEY>` header
-  (`Authorization: Bearer <API_KEY>` also works). Get it from OpenBSP > Settings
-  > API Keys. A key reaches its whole organization, within its role.
-
-Claude Code (then authenticate from the `/mcp` panel):
-
-```bash
-claude mcp add --transport http openbsp https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp
-```
-
-In Claude Desktop or ChatGPT, add it as a custom connector with the same URL —
-OAuth kicks in automatically. For headless clients, use an API key instead
-(`claude_desktop_config.json` shown as an example):
-
-```json
-{
-  "mcpServers": {
-    "openbsp": {
-      "url": "https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp",
-      "headers": {
-        "api-key": "<API_KEY>"
-      }
-    }
-  }
-}
-```
-
-Available tools:
-
-| Tool               | Description                                                                              |
-| ------------------ | ---------------------------------------------------------------------------------------- |
-| `status`           | What is set up: the organization, its accounts on every service and their state          |
-| `organizations`    | Your organizations and the invitations waiting for you (OAuth only)                      |
-| `set_organization` | Work in one of them, create one, or join one you were invited to (OAuth only)            |
-| `connect`          | A link that connects WhatsApp Business, Instagram or TikTok; a WhatsApp Web pairing code |
-| `inbox`            | What arrived since the last check, every service; opens one conversation                 |
-| `reply`            | Sends a text in a conversation, on its service                                           |
-| `publish`          | Publishes a post on Instagram or TikTok, now or at a time                                |
-| `metrics`          | How the Instagram and TikTok accounts and their posts do: totals, days, audience, posts  |
-| `query`            | Reads anything in the API (PostgREST, Edge Functions)                                    |
-| `change`           | Creates, updates or deletes through the API                                              |
-| `api_reference`    | Tables, PostgREST syntax and endpoints, for `query` and `change`                         |
-
-The inbox shows every one-to-one conversation in full, and each group or channel
-where people wrote as one line — how many messages, who wrote — that Claude
-opens when you want it. With OAuth it picks up where your last check left off,
-and the organization you chose stays chosen across chats: both are kept on your
-membership. An API key keeps no place: pass `since`, which each result gives.
-
-`status` starts with what needs the user, as the app's chat list does: an
-invitation waiting, an account its service broke, a plan's limit near or
-reached, each with what to do. With OAuth the inbox tells them too: a limit
-once, the rest once a day while they last.
-
-Each tool says whether it only reads (MCP annotations), so a client can let
-reads through and ask before each reply or change. Times are in UTC.
-
 ## Hosted version
 
 A managed instance is available at
@@ -400,88 +418,45 @@ Partner**.
 
 ### Plans
 
-|                          | Free             | Pro                |
-| ------------------------ | ---------------- | ------------------ |
-| Price                    | $0               | $9 / month         |
-| Messages                 | 5k / month       | 100k / month       |
-| Extra messages           | —                | $1 / 10k           |
-| Messages, up to          | 5k / month       | 1M / month         |
-| Storage                  | 1 GB             | 10 GB              |
-| Extra storage            | —                | $0.10 / GB a month |
-| Storage, up to           | 1 GB             | 100 GB             |
-| Conversations (Contacts) | Unlimited        | Unlimited          |
-| Connections (Accounts)   | 3                | Unlimited          |
-| Agents (Seats)           | Unlimited        | Unlimited          |
-| AI Credits               | $1.00 (one-time) | —                  |
+|                          | Free             | Pro                                          |
+| ------------------------ | ---------------- | -------------------------------------------- |
+| Price                    | $0               | $9 / month                                   |
+| Messages                 | 5k / month       | 100k / month, then $1 / 10k, up to 1M        |
+| Storage                  | 1 GB             | 10 GB, then $0.10 / GB a month, up to 100 GB |
+| Conversations (Contacts) | Unlimited        | Unlimited                                    |
+| Connections (Accounts)   | 3                | Unlimited                                    |
+| Agents (Seats)           | Unlimited        | Unlimited                                    |
+| AI Credits               | $1.00 (one-time) | —                                            |
 
-Messages count both ways: sent and received, on any channel, including those
-sent from the phone or a linked device. Once a billing period reaches the most
-messages its plan allows, sending stops until the next period; received messages
-keep arriving. Extra messages are charged one by one ($0.0001 each).
-
-Extra storage is charged on the period's average: the storage kept at the end of
-each day, above the plan's included storage, averaged over the period's days.
-Extra messages and storage are billed for the period they were used, at the
-prices of the plan in force; the plan itself, in advance. A period's invoice is
-issued when it ends, and an upgrade gets one of its own, once it is paid; they
-are numbered in sequence for each organization, and their amounts are before
-tax. An organization's members see them in Settings → Billing, with their
-payments and the upcoming one: what the period's invoice would be with nothing
-more used. Its owners say there who they are made out to: name, email, tax ID
-and country.
-
-Plans are billed by periods a month long, in UTC days. On Free a period is a
-calendar month. An upgrade is paid upfront and starts a period that day: the
-plan's full price, its counts from zero, and the next periods starting on that
-day of each month (on its last day, in a month without it). Its invoice settles
-the plan it leaves too: the extra messages and storage used until that day are
-added, and the unused days of a period already paid are taken off. A downgrade
-takes effect when the period ends, as its counts start over. An owner changes
-plans in Settings → Plans or, down, with `POST /functions/v1/billing/plan`
-(`organization_id`, `plan_id`; the current plan cancels a downgrade).
-
-What an upgrade charges is calculated when its payment is opened: messages sent
-while it is being paid count toward the new plan, and nothing changes when it is
-not paid. It takes in the invoices left unpaid, which are voided once it is
-paid, with the plan charged only for the days it was in use. One with a charge
-on its way, or paid in part, is settled before upgrading.
-
-Payments are made at [Dodo Payments](https://dodopayments.com), the seller of
-record, which adds the tax and emails the receipt. An invoice can have many
-payments, and each payment is of one invoice. The last payment method used is
-saved: the invoices that follow are charged to it when they are issued, and so
-is an upgrade, which an owner confirms in the app. An invoice that could not be
-charged is paid by an owner in Settings → Billing, with another method if need
-be, which is the one saved from then on. A move to Free, a cancellation at Dodo
-Payments or the deletion of the organization ends the charges, after what was
-used is paid. For higher limits or a special feature,
+Prices are before tax. For higher limits or a special feature,
 [get in touch](#community).
 
-An invoice can be paid for 14 days, its last one included (`due_on`). Its owners
-get an email when it is theirs to pay (its charge was refused, or there is no
-payment method yet) and another three days before the last day, and the app asks
-for it over the chats. Past that day the organization moves to Free: the invoice
-is replaced by one that charges the plan only for the days it was in use, with
-the extra messages and storage it already had and the ones used since, past what
-the plan includes for a whole period, at that plan's prices. Paying it clears
-the debt; going back to a paid plan takes it in, as any upgrade does. An
-organization on Free that nobody uses for 90 days is deleted, and what it owed
-is written off.
+**What counts**
 
-An operator gives an organization more time by moving the day of its unpaid
-invoices, before it passes. Its owners are reminded again before the new one:
+- **Messages**: sent and received, on any channel, the ones sent from the phone
+  included. At the limit, sending stops until the next month; received messages
+  keep arriving.
+- **Storage**: the files in your messages and the ones you upload. At the limit,
+  no more files are stored: new media arrives without its file. Extra storage is
+  charged on the month's daily average.
+- **AI credits**: what AI agents and media processing spend on OpenBSP's AI
+  keys. With your own provider's API key, they spend none.
 
-```sql
-update billing.invoices
-set due_on = '2027-01-31'
-where organization_id = '<organization id>'
-  and status = 'issued';
-```
+**Changing plans and paying**
 
-AI Credits apply only when agents use the built-in LLM gateway. Configuring an
-agent with your own provider API key (`api_key` in the agent's `vault`) bypasses
-credit consumption, and so does media preprocessing with your own Google key
-(the organization's `vault`, `media_preprocessing.api_key`).
+- Owners change plans in Settings → Plans. An upgrade is paid upfront and starts
+  a new month that day, its counts from zero. A move to Free waits for the end
+  of the month already paid.
+- Each month has one invoice: the plan for the month that starts, and the extra
+  messages and storage of the one that ended.
+- Payments go through [Dodo Payments](https://dodopayments.com), the seller of
+  record, which adds the tax and emails the receipt. The payment method is
+  saved, and the next invoices are charged to it.
+- An unpaid invoice can be paid for 14 days in Settings → Billing, and its
+  owners are reminded by email. After that the organization moves to Free, and
+  owes only the days and the extras it used.
+- An organization on Free with no connected account and nobody signing in for 90
+  days is deleted.
 
 ### Data portability
 
@@ -499,24 +474,6 @@ background sweep (`storage-gc`) removes the files of any organization that no
 longer exists. Expect attachments to linger for up to an hour after deletion;
 they are inaccessible in the meantime (Storage RLS denies reads for orgs you
 don't belong to).
-
-## Migrating from another platform
-
-If you're moving an existing WhatsApp integration to OpenBSP, two guides cover
-the most common starting points:
-
-- **[Migrating from Twilio](MIGRATING_FROM_TWILIO.md)** — for teams on Twilio's
-  Programmable Messaging API. Mostly a direct port: same Meta Cloud API
-  underneath, different BSP. Templates need to be re-registered against your own
-  WABA; everything else maps one-to-one.
-- **[Migrating from whatsapp-web.js](MIGRATING_FROM_WHATSAPP_WEB_JS.md)** — for
-  teams using the unofficial Puppeteer-based library. This is a platform change,
-  not just a code change: you move from a personal WhatsApp account to a
-  registered WhatsApp Business Account, and some features (group management,
-  polls, communities, status) don't exist on the Cloud API at all. Read the
-  compatibility matrix before deciding.
-
-Both guides use HTTP + JSON examples and assume no prior OpenBSP knowledge.
 
 ## Self-host deployment
 
@@ -662,6 +619,16 @@ operator changes plans with the service role
 
 Outside test mode, Dodo Payments opens checkouts only for a website it approved.
 It charges nothing under $1.
+
+To give an organization more time to pay, move the last day of its unpaid
+invoices before it passes. Its owners are reminded again before the new one:
+
+```sql
+update billing.invoices
+set due_on = '2027-01-31'
+where organization_id = '<organization id>'
+  and status = 'issued';
+```
 
 ## WhatsApp integration
 
