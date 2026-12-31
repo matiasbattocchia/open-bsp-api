@@ -117,7 +117,45 @@ function calculateCost(
 const MAX_SMALL_DOCUMENT_SIZE = 2 * 1000; // 2 KB
 const INLINE_DATA_SIZE_LIMIT = 19 * 1000 * 1000; // 19MB
 
-type Skip = { level: "error" | "warn" | "info"; message: string };
+/** Why a file goes undescribed; `unreadable` when the model's answer was. */
+type Skip = {
+  level: "error" | "warn" | "info";
+  message: string;
+  unreadable?: true;
+};
+
+/** What the model finds in a file. */
+type Answer = {
+  transcription?: string;
+  description?: string;
+  table?: string[][];
+};
+
+/** The model's answer, or why it can't be read: empty, or not a JSON object. */
+function readAnswer(text: string | undefined): Answer | Skip {
+  if (!text) {
+    return {
+      level: "error",
+      message:
+        "No response text received from the preprocessing model. Skipping preprocessing.",
+      unreadable: true,
+    };
+  }
+
+  try {
+    const answer = JSON.parse(text);
+    if (answer && typeof answer === "object") return answer;
+  } catch {
+    // not JSON: unreadable, as below
+  }
+
+  return {
+    level: "error",
+    message:
+      "Failed to parse the response text from the preprocessing model into a JSON object. Skipping preprocessing.",
+    unreadable: true,
+  };
+}
 
 type FileToAnalyze = Extract<Part, { type: "file" }>;
 
@@ -304,105 +342,93 @@ async function analyzeFile(
     contents.unshift({ text: prompt });
   }
 
-  let response: GenerateContentResponse;
+  const ask = async (): Promise<Answer | Skip> => {
+    let response: GenerateContentResponse;
 
-  try {
-    response = await genai.models.generateContent({
-      model,
-      contents: contents,
-      config: {
-        responseMimeType: "application/json",
-        responseSchema: responseSchema,
-      },
-    });
-  } catch (error) {
-    // https://ai.google.dev/gemini-api/docs/troubleshooting
-    const status = (error as ApiError).status;
-    const text = String(error);
+    try {
+      response = await genai.models.generateContent({
+        model,
+        contents: contents,
+        config: {
+          responseMimeType: "application/json",
+          responseSchema: responseSchema,
+        },
+      });
+    } catch (error) {
+      // https://ai.google.dev/gemini-api/docs/troubleshooting
+      const status = (error as ApiError).status;
+      const text = String(error);
 
-    // The key out of funds, its quota used up (429 is otherwise rate
-    // limiting, retried below) or its prepaid credits gone (402): no retry
-    // helps. The organization's own key is theirs to top up, a warning; ours
-    // is an error.
-    const outOfFunds = status === 402 ||
-      (status === 429 &&
-        (text.includes("quota") || text.includes("RESOURCE_EXHAUSTED")));
+      // The key out of funds, its quota used up (429 is otherwise rate
+      // limiting, retried below) or its prepaid credits gone (402): no retry
+      // helps. The organization's own key is theirs to top up, a warning; ours
+      // is an error.
+      const outOfFunds = status === 402 ||
+        (status === 429 &&
+          (text.includes("quota") || text.includes("RESOURCE_EXHAUSTED")));
 
-    if (outOfFunds) {
+      if (outOfFunds) {
+        return {
+          level: billable ? "error" : "warn",
+          message: `Gemini API ${
+            status === 402 ? "credits depleted" : "quota exhausted"
+          } for ${model} on ${
+            billable ? "the platform key" : `organization ${org.id}'s own key`
+          }. Skipping preprocessing.`,
+        };
+      }
+
+      // 500, 503: transient server errors worth retrying
+      if ([429, 500, 503].includes(status)) {
+        log.error("Retryable Gemini API error in preprocessing", error);
+        throw error;
+      }
+
       return {
-        level: billable ? "error" : "warn",
-        message: `Gemini API ${
-          status === 402 ? "credits depleted" : "quota exhausted"
-        } for ${model} on ${
-          billable ? "the platform key" : `organization ${org.id}'s own key`
-        }. Skipping preprocessing.`,
+        level: "error",
+        message:
+          `Gemini API error in preprocessing. Skipping preprocessing. ${error}`,
       };
     }
 
-    // 500, 503: transient server errors worth retrying
-    if ([429, 500, 503].includes(status)) {
-      log.error("Retryable Gemini API error in preprocessing", error);
-      throw error;
+    // Record AI usage in the ledger
+    if (response.usageMetadata) {
+      let cost = 0;
+
+      if (costs) {
+        cost = calculateCost(
+          response.usageMetadata,
+          costs.pricing as Record<string, number>,
+          costs.quantity,
+        );
+      }
+
+      await client
+        .schema("billing")
+        .from("ledger")
+        .insert({
+          organization_id: org.id,
+          product_id: "ai_credits",
+          type: "consumption",
+          quantity: -cost,
+          provider: "google",
+          model,
+          billable,
+          metadata: response.usageMetadata as Json,
+        })
+        .throwOnError();
     }
 
-    return {
-      level: "error",
-      message:
-        `Gemini API error in preprocessing. Skipping preprocessing. ${error}`,
-    };
-  }
-
-  // Record AI usage in the ledger
-  if (response.usageMetadata) {
-    let cost = 0;
-
-    if (costs) {
-      cost = calculateCost(
-        response.usageMetadata,
-        costs.pricing as Record<string, number>,
-        costs.quantity,
-      );
-    }
-
-    await client
-      .schema("billing")
-      .from("ledger")
-      .insert({
-        organization_id: org.id,
-        product_id: "ai_credits",
-        type: "consumption",
-        quantity: -cost,
-        provider: "google",
-        model,
-        billable,
-        metadata: response.usageMetadata as Json,
-      })
-      .throwOnError();
-  }
-
-  if (!response?.text) {
-    return {
-      level: "error",
-      message:
-        "No response text received from the preprocessing model. Skipping preprocessing.",
-    };
-  }
-
-  let result: {
-    transcription: string | undefined;
-    description: string | undefined;
-    table: Array<Array<string>> | undefined;
+    return readAnswer(response.text);
   };
 
-  try {
-    result = JSON.parse(response.text);
-  } catch (_error) {
-    return {
-      level: "error",
-      message:
-        "Failed to parse the response text from the preprocessing model into a JSON object. Skipping preprocessing.",
-    };
-  }
+  let result = await ask();
+
+  // An empty or malformed answer is chance: the same question again usually
+  // gets a good one.
+  if ("unreadable" in result) result = await ask();
+
+  if ("level" in result) return result;
 
   const artifacts: Part[] = [];
 
