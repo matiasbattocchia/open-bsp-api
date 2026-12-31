@@ -1145,53 +1145,160 @@ https://github.com/user-attachments/assets/f57c6280-2fb9-4e6a-ba56-68b1e8c0f456
 
 ## TikTok integration
 
-OpenBSP connects TikTok Business Accounts through TikTok's Business Messaging
-API, part of TikTok API for Business: customers' direct messages arrive in the
-inbox, and the team or an AI agent answers them. Comments on the account's posts
-arrive too, each in its post's publication and in the commenter's chat, and the
-team likes them and answers them in public, under the comment, or comments on
-the post; AI agents leave comments alone. The account also publishes videos and
-photos, now or scheduled.
+OpenBSP connects TikTok accounts through two APIs of TikTok API for Business,
+each with an access of its own to apply for:
+
+- **Accounts API**: posts, comments and metrics. The account publishes videos
+  and photos, now or scheduled. Comments on its posts arrive each in its post's
+  publication and in the commenter's chat, and the team likes them and answers
+  them in public, under the comment, or comments on the post; AI agents leave
+  comments alone.
+- **Business Messaging API**: customers' direct messages arrive in the inbox,
+  and the team or an AI agent answers them.
 
 > [!IMPORTANT]
-> TikTok reviews the Business Messaging API separately from the app itself. Only
-> Business Accounts can connect, accounts registered in the EEA, Switzerland or
-> the UK can't, and a business can only answer a customer who wrote first,
-> within 48 hours.
+> TikTok sets these limits on direct messages:
+>
+> - The account needs Advanced Access or to be a Verified Business Account
+>   ([account levels](https://ads.tiktok.com/resources/help/article/about-tiktok-account-entitlements)).
+> - Accounts registered in the EEA, Switzerland or the UK can't use them, and
+>   those registered in the US need a second review of your company.
+> - The customer writes first. The account can then send 10 messages in 48
+>   hours; after each reply of the customer, any number for 48 hours, and 3 more
+>   past them.
 
 #### Secrets
 
 - **TIKTOK_APP_ID**
 - **TIKTOK_APP_SECRET**
-- **TIKTOK_TEST_SCOPES** — Optional. The scopes your app wasn't granted (step
-  5).
+- **TIKTOK_TEST_SCOPES** — Optional. The scopes your app wasn't granted (see
+  [Create the app](#create-the-app-posts-comments-and-metrics)).
 
 <details>
 <summary>
 Configure the TikTok app
 </summary>
 
-TikTok takes three kinds of setup: steps in its developer portal, one step
-through its API (the portal has no screen for it), and what OpenBSP sets up on
-its own.
+TikTok reviews four applications, in this order. The last two are only for
+direct messages:
 
-### In the developer portal
+| Application                                               | Where                   | TikTok's estimate                           |
+| --------------------------------------------------------- | ----------------------- | ------------------------------------------- |
+| Developer profile                                         | Developer portal        | 3 business days                             |
+| Accounts API Access Application Form, then the app itself | A form, then the portal | 2 to 3 business days                        |
+| Data Security and Privacy Review Intake Form              | A form                  | The next one arrives within 10 working days |
+| Third-Party Due Diligence Questionnaire                   | By email                | 2 to 4 weeks                                |
 
-1. Create an app in the
-   [TikTok API for Business developer portal](https://business-api.tiktok.com/portal)
-2. Copy the following values from the app's basic information:
+After them come one step through TikTok's API, only for publishing, and the
+webhooks, which OpenBSP sets up on its own.
+
+### Register as a developer
+
+TikTok takes companies, not individual developers. In the
+[developer portal](https://business-api.tiktok.com/portal), **Become a
+Developer** asks for:
+
+- An email on your company's domain. Personal addresses are rejected.
+- The user type: **Technology Company** if you connect other businesses'
+  accounts, **Direct Advertiser** if only your own.
+- The company's name and website. The website must be public without a login, on
+  the same domain as the email, and say what the company and the product do.
+- How you plan to use TikTok's data and API. A vague answer can be rejected: say
+  who you are, what OpenBSP does for your customers and which uses you need.
+
+### Create the app: posts, comments and metrics
+
+1. Fill in the
+   [Accounts API Access Application Form](https://bytedance.sg.larkoffice.com/share/base/form/shrlgu4WEvtSXpEDLcCw56u4Rfc)
+   **before** submitting the app, and only once. Have at hand:
+   - The company's legal name, and a document that proves it or the ID of a
+     verified Business Center
+   - The email of the developer profile. With another one, TikTok doesn't
+     process the form
+   - The name you'll give the app
+   - The use case (see [below](#the-use-case))
+   - A screen recording of the app using the permissions. TikTok accepts a
+     prototype for what you can't show yet
+   - How many accounts you expect to connect
+2. In the portal, create the app:
+   - **App description**: the use case, and whether only your company uses the
+     app or other businesses too
+   - **Advertiser redirect URL**: OpenBSP doesn't use it.
+     `{PUBLIC_URL}/oauth/tiktok` will do
+   - **Scope of permission**: **TikTok Accounts**, Business Comment included. If
+     you want direct messages, also **Ad Account Management**, **Measurement**
+     and **CTM Event Management** (CTX in TikTok's guide), which TikTok asks for
+     before it reviews them
+3. Upload the **App logo** (JPG or PNG, up to 512 × 512). Without it, whoever
+   connects an account sees an error page.
+4. Set the **TikTok account holder redirect URL** to
+   `{PUBLIC_URL}/oauth/tiktok`. The in-app connect and the onboarding links both
+   come back to it. TikTok's guide asks for a final `/`: leave it out, as the
+   URL has to match the one OpenBSP sends.
+5. Once approved, copy the following values from the app's basic information:
    - **App ID** → **TIKTOK_APP_ID**
    - **Secret** → **TIKTOK_APP_SECRET**
-3. Set the **TikTok account holder redirect URL** to
-   `{PUBLIC_URL}/oauth/tiktok`. It is the only one: the in-app connect and the
-   onboarding links both come back to it.
-4. Apply for the **Business Messaging API** product and, once approved, enable
-   the **TikTok Accounts** scope, Business Comment included (comments come
-   through it)
-5. Compare the scopes in the portal's **TikTok account holder authorization
+6. Compare the scopes in the portal's **TikTok account holder authorization
    URL** with `SCOPES` in `supabase/functions/_shared/tiktok.ts`, and list the
    ones the URL lacks, comma separated, in **TIKTOK_TEST_SCOPES**: only the
    accounts connected as test accounts are asked for them
+
+#### The use case
+
+The form asks how the app uses the permissions, what a brand gains, and why
+TikTok's own apps aren't enough. For example:
+
+> OpenBSP is an inbox where a business and its team manage all their channels.
+> The business connects the TikTok account it owns to publish and schedule its
+> videos and photos, to read, like and answer the comments on its posts, and to
+> see how the account and each post do. The API is needed because TikTok's own
+> apps don't show these comments and results next to the business's
+> conversations on other channels, where the whole team works.
+
+Keep to the uses
+[TikTok authorizes](https://business-api.tiktok.com/portal/docs/accounts-api-overview/v1.3):
+the organic presence of the accounts that connect. Ranking creators, and saving
+or moving TikTok's content to other platforms, are prohibited and can cost you
+the access.
+
+### Apply for direct messages
+
+Business Messaging isn't in the portal's list of permissions: TikTok opens it to
+an approved app when your company passes a
+[data security and privacy review](https://business-api.tiktok.com/portal/docs/access-to-business-messaging-api/v1.3).
+
+1. Fill in the
+   [Data Security and Privacy Review Intake Form](https://bytedance.sg.larkoffice.com/share/base/form/shrlg7vFArGhg9V20neYCEwIKrb),
+   only once. Have at hand:
+   - The company's legal name, exactly as on its tax documents, and its
+     headquarters
+   - The website of the product
+   - A contact person and their own email, not a shared one, on the company's
+     domain. The questionnaire goes there
+   - The **App ID**
+   - The regions of the accounts you'll connect. Leave the United States out
+     unless you need it: it adds a second questionnaire and a contract, and you
+     can apply for it later
+2. Answer the questionnaire, an email with the subject "TikTok/ByteDance
+   Third-Party Due Diligence Questionnaire", and whatever the reviewer asks
+   next. The portal doesn't show its progress. TikTok expects:
+   - Someone in charge of data privacy, and a public privacy notice
+   - Written policies for information security, access control and incident
+     response
+   - Encryption at rest and in transit, and multi-factor authentication for
+     administrators
+   - A recent vulnerability scan or penetration test. An ISO 27001 certificate
+     or a SOC 2 report speeds it up
+   - Data deleted when it is no longer needed. OpenBSP does its part: each
+     organization keeps messages for the days it sets (`extra.retention_days`, 1
+     to 365), and deleting a contact, an account or the
+     [organization](#data-deletion) deletes their messages. Tokens are encrypted
+     in Supabase Vault
+3. Once approved, the **TikTok account holder authorization URL** lists the
+   scopes for messages (`message.list.read`, `message.list.send` and
+   `message.list.manage`). Add them to `SCOPES` in
+   `supabase/functions/_shared/tiktok.ts` and deploy: OpenBSP doesn't ask for
+   them yet. The accounts already connected have to connect again.
 
 ### Through TikTok's API: the domain posts come from
 
