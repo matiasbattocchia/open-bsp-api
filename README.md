@@ -46,10 +46,9 @@
 
 ## Table of contents
 
-**[Quickstart](#quickstart)**
+**Quickstart**
 
 - [API](#api)
-  - [Guides: integrating, migrating](#guides)
 - [MCP](#mcp)
 - [CLI](#cli)
 - [Claude plugin](#claude-plugin)
