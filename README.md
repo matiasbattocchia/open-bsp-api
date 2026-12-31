@@ -1574,7 +1574,6 @@ flowchart LR
   webhook[whatsapp-webhook]:::function
   clients[UI, API, MCP, CLI]:::client
   messages[(messages)]:::table
-  media[media-preprocessor]:::function
   agent[agent-client]:::function
   provider([AI provider]):::service
   sends[(dispatch_queue)]:::table
@@ -1583,13 +1582,14 @@ flowchart LR
   deliveries[(webhook_deliveries)]:::table
   deliverer[webhook-deliverer]:::function
   server([Your server]):::service
+  media[media-preprocessor]:::function
 
   in --> webhook --> messages
   clients <--> messages
-  messages <-.-> media
   messages <-.-> agent <--> provider
   messages -.-> sends -.-> dispatcher --> out
   messages -.-> deliveries -.-> deliverer --> server
+  messages <-.-> media
 
   classDef service fill:#d9ead3,stroke:#6aa84f,color:#000
   classDef function fill:#f4cccc,stroke:#cc4125,color:#000
