@@ -52,10 +52,7 @@ import {
   type Verdict,
 } from "../_shared/dispatch_queue.ts";
 import { createSignedUrl } from "../_shared/media.ts";
-import {
-  commitDispatchedMessage,
-  refuseDisconnected,
-} from "../_shared/dispatch.ts";
+import { commitDispatchedMessage, refuseSend } from "../_shared/dispatch.ts";
 import type { Json } from "../_shared/db_types.ts";
 import {
   type BridgedService,
@@ -165,7 +162,7 @@ async function dispatch(client: Client, message: MessageRow): Promise<void> {
     service,
   });
 
-  if (await refuseDisconnected(client, message)) return;
+  if (await refuseSend(client, message)) return;
 
   const session = `${encodeURIComponent(message.organization_address)}@${
     encodeURIComponent(message.organization_id)

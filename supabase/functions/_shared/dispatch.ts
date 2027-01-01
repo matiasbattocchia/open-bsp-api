@@ -75,16 +75,51 @@ export async function commitDispatchedMessage({
   }
 }
 
+/** The kinds of a message whose content is a file, in a chat of any service. */
+const FILE_KINDS = [
+  "audio",
+  "image",
+  "video",
+  "document",
+  "sticker",
+  "file",
+  "media",
+];
+
 /**
- * Stops a dispatch through an account its organization no longer has
- * connected: one a member or the service disconnected, or one another
- * organization connected since (an account is connected in one organization
- * at a time). The service would take it anyway, our system token reaching
- * every WhatsApp account shared with the app. A send fails, saying why; a
- * contact's row, here for a read receipt, sends nothing. True when the
- * dispatcher is done with the message.
+ * How a message that should carry a file is written, when this one can't go
+ * out as it is: it has no file, or has one we store and doesn't say that it
+ * is a file, so its bytes wouldn't be handed over. Neither the service nor
+ * our own code would say what is missing.
  */
-export async function refuseDisconnected(
+function fileMissing(content: MessageRow["content"]): string | undefined {
+  const { type, kind, file } = content as {
+    type: string;
+    kind: string;
+    file?: { uri?: string };
+  };
+
+  if (!FILE_KINDS.includes(kind)) return;
+  if (file?.uri && (type === "file" || !file.uri.startsWith("internal:"))) {
+    return;
+  }
+
+  return `A message of kind "${kind}" is written as {"type": "file", "kind": "${kind}", "file": {"uri": "...", "mime_type": "..."}}, with its caption in "text"`;
+}
+
+/**
+ * Stops a dispatch that can't be made, whatever the service:
+ * - through an account its organization no longer has connected: one a member
+ *   or the service disconnected, or one another organization connected since
+ *   (an account is connected in one organization at a time). The service would
+ *   take it anyway, our system token reaching every WhatsApp account shared
+ *   with the app;
+ * - of a file the message doesn't hold (fileMissing).
+ *
+ * A send fails, saying why; a contact's row, here for a read receipt, sends
+ * nothing. True when the dispatcher is done with the message.
+ */
+export async function refuseSend(
   client: SupabaseClient<Database>,
   message: Pick<
     MessageRow,
@@ -93,6 +128,7 @@ export async function refuseDisconnected(
     | "service"
     | "organization_address"
     | "sender_address"
+    | "content"
   >,
 ): Promise<boolean> {
   const { data: account } = await client
@@ -104,10 +140,15 @@ export async function refuseDisconnected(
     .maybeSingle()
     .throwOnError();
 
-  if (account?.status === "connected") return false;
+  const sends = message.sender_address === null;
+  const refusal = account?.status !== "connected"
+    ? `The account ${message.organization_address} is not connected`
+    : sends && fileMissing(message.content);
 
-  if (message.sender_address === null) {
-    log.warn("Refused a send through an account that is not connected", {
+  if (!refusal) return false;
+
+  if (sends) {
+    log.warn(`Refused a send: ${refusal}`, {
       message_id: message.id,
       organization_id: message.organization_id,
       service: message.service,
@@ -120,9 +161,7 @@ export async function refuseDisconnected(
         status: {
           pending: null,
           failed: new Date().toISOString(),
-          errors: [
-            `The account ${message.organization_address} is not connected`,
-          ],
+          errors: [refusal],
         },
       })
       .eq("id", message.id)

@@ -15,10 +15,7 @@ import {
   type OutgoingMessage,
 } from "../_shared/supabase.ts";
 import { downloadFromStorage } from "../_shared/media.ts";
-import {
-  commitDispatchedMessage,
-  refuseDisconnected,
-} from "../_shared/dispatch.ts";
+import { commitDispatchedMessage, refuseSend } from "../_shared/dispatch.ts";
 import { Json } from "../_shared/db_types.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
 import type {
@@ -554,7 +551,7 @@ async function dispatch(
     );
   }
 
-  if (await refuseDisconnected(client, message)) return;
+  if (await refuseSend(client, message)) return;
 
   const { data: account } = await client
     .from("organizations_addresses")

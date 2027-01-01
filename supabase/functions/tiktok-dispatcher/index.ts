@@ -10,10 +10,7 @@ import {
   type TikTokOrganizationAddressExtra,
 } from "../_shared/supabase.ts";
 import { downloadFromStorage, fetchMedia } from "../_shared/media.ts";
-import {
-  commitDispatchedMessage,
-  refuseDisconnected,
-} from "../_shared/dispatch.ts";
+import { commitDispatchedMessage, refuseSend } from "../_shared/dispatch.ts";
 import {
   commentOnPost,
   ensureFreshToken,
@@ -275,7 +272,7 @@ async function dispatch(
 ): Promise<void> {
   log.info(`Dispatching message ${message.id}`, message);
 
-  if (await refuseDisconnected(client, message)) return;
+  if (await refuseSend(client, message)) return;
 
   // TikTok sends to a conversation, not to a person: the webhook keeps its id
   // on the conversation.

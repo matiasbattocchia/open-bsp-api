@@ -19,10 +19,7 @@ import {
   type OutgoingMessage,
 } from "../_shared/supabase.ts";
 import { resolveMediaUrl } from "../_shared/media.ts";
-import {
-  commitDispatchedMessage,
-  refuseDisconnected,
-} from "../_shared/dispatch.ts";
+import { commitDispatchedMessage, refuseSend } from "../_shared/dispatch.ts";
 import { flagExpiredToken } from "../_shared/instagram.ts";
 import { readReach } from "../_shared/inbox.ts";
 import { Json } from "../_shared/db_types.ts";
@@ -380,7 +377,7 @@ async function dispatch(
     );
   }
 
-  if (await refuseDisconnected(client, message)) return;
+  if (await refuseSend(client, message)) return;
 
   const { data: account } = await client
     .from("organizations_addresses")

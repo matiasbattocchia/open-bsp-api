@@ -21,10 +21,7 @@ import {
 import { type MessageRow, type OutgoingMessage } from "../_shared/supabase.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Json } from "../_shared/db_types.ts";
-import {
-  commitDispatchedMessage,
-  refuseDisconnected,
-} from "../_shared/dispatch.ts";
+import { commitDispatchedMessage, refuseSend } from "../_shared/dispatch.ts";
 import { downloadFromStorage } from "../_shared/media.ts";
 import { markdownToSlack } from "../_shared/markdown.ts";
 import {
@@ -349,7 +346,7 @@ async function dispatch(
     return;
   }
 
-  if (await refuseDisconnected(client, message)) return;
+  if (await refuseSend(client, message)) return;
 
   let used: SlackConnection | undefined;
 
