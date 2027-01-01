@@ -12,7 +12,11 @@ import {
   type GenerateContentResponse,
   GoogleGenAI,
 } from "@google/genai";
-import { downloadFromStorage, uploadToStorage } from "../_shared/media.ts";
+import {
+  downloadFromStorage,
+  isExternalUri,
+  uploadToStorage,
+} from "../_shared/media.ts";
 import { encodeBase64 } from "jsr:@std/encoding/base64";
 import * as log from "../_shared/logger.ts";
 import { inBackground } from "../_shared/background.ts";
@@ -159,8 +163,19 @@ function readAnswer(text: string | undefined): Answer | Skip {
 
 type FileToAnalyze = Extract<Part, { type: "file" }>;
 
-/** Why a file cannot be analyzed, by its type and size; nothing if it can. */
+/**
+ * Why a file cannot be analyzed, by its place, type and size; nothing if it
+ * can. Only stored files are read: a link is for the service to fetch.
+ */
 function fileSkip(file: FileToAnalyze): Skip | undefined {
+  if (isExternalUri(file.file.uri)) {
+    return {
+      level: "info",
+      message:
+        "The file is a link outside our storage. Skipping preprocessing.",
+    };
+  }
+
   const mimeType = file.file.mime_type;
   const mediaType = mediaTypeOf(file);
 
@@ -220,7 +235,7 @@ function fileSkip(file: FileToAnalyze): Skip | undefined {
   // Check if we need to use File API vs inline data. Max payload size is 20MB.
   // Use 19MB limit to leave space for prompt and other request data.
   // We multiply by 1.33 to account for the base64 encoding overhead.
-  // An unknown size (external URL) attempts the inline path.
+  // An unknown size attempts the inline path.
   const shouldUseFileAPI = (file.file.size ?? 0) * 1.33 >
     INLINE_DATA_SIZE_LIMIT;
 
