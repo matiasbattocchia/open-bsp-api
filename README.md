@@ -1,7 +1,7 @@
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/banner-still.webp">
-  <img src="readme/banner.webp" alt="Hermes, a hermit crab with a server for a shell, waves from a beach at sunset" width="100%">
+  <img src="readme/banner.webp" alt="Bernardo, a hermit crab with a server for a shell, waves from a beach at sunset" width="100%">
 </picture>
 </p>
 
@@ -94,7 +94,7 @@
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/quickstart-still.webp">
-  <img src="readme/quickstart.webp" alt="Hermes, a hermit crab with a server for a shell, rides a cable lift down into the sea" width="100%">
+  <img src="readme/quickstart.webp" alt="Bernardo, a hermit crab with a server for a shell, rides a cable lift down into the sea" width="100%">
 </picture>
 </p>
 
@@ -513,7 +513,7 @@ don't belong to).
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/self-host-still.webp">
-  <img src="readme/self-host.webp" alt="Hermes in front of a house of their own, which is a server" width="100%">
+  <img src="readme/self-host.webp" alt="Bernardo in front of a house of their own, which is a server" width="100%">
 </picture>
 </p>
 
@@ -1012,7 +1012,7 @@ Configure the Instagram app
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/app-review-still.webp">
-  <img src="readme/app-review.webp" alt="Hermes climbs a cliff" width="100%">
+  <img src="readme/app-review.webp" alt="Bernardo climbs a cliff" width="100%">
 </picture>
 </p>
 
@@ -1391,7 +1391,7 @@ receive messages and comments.
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/whatsapp-web-still.webp">
-  <img src="readme/whatsapp-web.webp" alt="Hermes crosses a rope bridge over a dark gorge" width="100%">
+  <img src="readme/whatsapp-web.webp" alt="Bernardo crosses a rope bridge over a dark gorge" width="100%">
 </picture>
 </p>
 
@@ -1457,7 +1457,7 @@ replica by design (a WhatsApp session is one WebSocket).
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/telegram-still.webp">
-  <img src="readme/telegram.webp" alt="Hermes flies through the night on a paper plane" width="100%">
+  <img src="readme/telegram.webp" alt="Bernardo flies through the night on a paper plane" width="100%">
 </picture>
 </p>
 
@@ -1818,7 +1818,7 @@ curl "https://<project-id>.supabase.co/rest/v1/" -H "apikey: <service_role_key>"
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/projects-still.webp">
-  <img src="readme/projects.webp" alt="Hermes climbs a red coral with a light on every branch" width="100%">
+  <img src="readme/projects.webp" alt="Bernardo climbs a red coral with a light on every branch" width="100%">
 </picture>
 </p>
 
@@ -1867,7 +1867,7 @@ in the second category are better fits.
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/community-still.webp">
-  <img src="readme/community.webp" alt="Hermes waves from a hammock on a pier at dawn" width="100%">
+  <img src="readme/community.webp" alt="Bernardo waves from a hammock on a pier at dawn" width="100%">
 </picture>
 </p>
 
