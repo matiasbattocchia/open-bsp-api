@@ -19,7 +19,6 @@ import {
   type MessageRow,
   type OutgoingMessage,
   type OutgoingStatus,
-  type Part,
   POST_KINDS,
   type TextPart,
   type ToolInfo,
@@ -1192,7 +1191,7 @@ async function answer(incoming: MessageRow): Promise<void> {
          * A tool use/result is considered a part.
          */
 
-        let parts: (Part & ToolInfo)[] = [];
+        let result: (TextPart | DataPart) & ToolInfo;
 
         const agentTool = tools.find(
           (t) =>
@@ -1244,19 +1243,15 @@ async function answer(incoming: MessageRow): Promise<void> {
           switch (toolInfo.type) {
             case "custom":
             case "function": {
-              const result = await agentTool.implementation(args);
-
-              parts = [
-                {
-                  tool: {
-                    ...toolInfo,
-                    event: "result" as const,
-                  },
-                  type: "data",
-                  kind: "data",
-                  data: result,
+              result = {
+                tool: {
+                  ...toolInfo,
+                  event: "result" as const,
                 },
-              ];
+                type: "data",
+                kind: "data",
+                data: await agentTool.implementation(args),
+              };
 
               break;
             }
@@ -1267,39 +1262,37 @@ async function answer(incoming: MessageRow): Promise<void> {
                 throw new Error(`MCP server ${agentTool.label} not found.`);
               }
 
-              parts = await callTool(mcp, content, context, client);
+              result = await callTool(mcp, content, context, client);
 
               break;
             }
             case "http":
             case "sql": {
-              const result = await agentTool.implementation(
+              const data = await agentTool.implementation(
                 args,
                 agentTool.config,
                 context,
                 client,
               );
 
-              const part: DataPart & ToolInfo = {
+              result = {
                 tool: {
                   ...toolInfo,
                   event: "result" as const,
                 },
                 type: "data",
                 kind: "data",
-                data: result,
+                data,
               };
 
-              parts = [part];
-
-              if (result.file_uri) {
-                const file = await getFileMetadata(client, result.file_uri);
+              if (data.file_uri) {
+                const file = await getFileMetadata(client, data.file_uri);
 
                 if (file.missing) {
                   throw new Error(`There is no file ${file.uri}`);
                 }
 
-                part.artifacts = [{ type: "file", kind: "document", file }];
+                result.artifacts = [{ type: "file", kind: "document", file }];
               }
 
               break;
@@ -1310,54 +1303,33 @@ async function answer(incoming: MessageRow): Promise<void> {
 
           log.warn("Tool error", { tool: toolInfo, error });
 
-          parts = [
-            {
-              tool: {
-                ...toolInfo,
-                is_error: true,
-                event: "result" as const,
-              },
-              type: "text",
-              kind: "text",
-              text: errorMessage,
+          result = {
+            tool: {
+              ...toolInfo,
+              is_error: true,
+              event: "result" as const,
             },
-          ];
+            type: "text",
+            kind: "text",
+            text: errorMessage,
+          };
         }
 
         // TODO: Mutating the response object is not the most recommended way to do this
         // but it will be improved soon.
-        const taskId = content.task?.id || crypto.randomUUID();
-
-        for (const part of parts) {
-          const message = part.type === "file"
-            ? {
-              organization_id,
-              service: conv.service,
-              organization_address: conv.organization_address,
-              conversation_address: conv.address,
-              agent_id: agent.id,
-              content: {
-                version: "1" as const,
-                task: { id: taskId },
-                ...part,
-              } as OutgoingMessage,
-            }
-            : {
-              organization_id,
-              service: conv.service,
-              organization_address: conv.organization_address,
-              conversation_address: conv.address,
-              agent_id: agent.id,
-              content: {
-                version: "1" as const,
-                internal: true as const,
-                task: { id: taskId },
-                ...part,
-              } as InternalMessage,
-            };
-
-          response.messages.push(message);
-        }
+        response.messages.push({
+          organization_id,
+          service: conv.service,
+          organization_address: conv.organization_address,
+          conversation_address: conv.address,
+          agent_id: agent.id,
+          content: {
+            version: "1" as const,
+            internal: true as const,
+            task: { id: content.task?.id || crypto.randomUUID() },
+            ...result,
+          },
+        });
       }
 
       if (!toolUses.length) {

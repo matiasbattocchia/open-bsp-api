@@ -147,7 +147,14 @@ async function agentClient(record: MessageRow, attempt?: number) {
 type Reply = (string | { file: string })[] | string;
 
 /** What a row of the agent's holds: an internal one went to nobody. */
-type Said = { text?: string; file?: { uri: string }; internal?: boolean };
+type Said = {
+  text?: string;
+  file?: { uri: string };
+  internal?: boolean;
+  tool?: { event: "use" | "result" };
+  data?: Json;
+  artifacts?: Json;
+};
 
 type Options = {
   service?: Chat["service"];
@@ -162,7 +169,33 @@ type Options = {
   calls?: number[];
   refusals?: string[];
   extra?: ConversationExtra;
+  returns?: Json[];
 };
+
+/** An MCP server with one tool, `ledger`, which returns that. */
+const toolServer = (content: Json[]) =>
+  Deno.serve(
+    { hostname: "127.0.0.1", port: 0, onListen() {} },
+    async (request) => {
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+
+      const { id, method, params } = await request.json();
+      if (id === undefined) return new Response(null, { status: 202 });
+
+      const results: Record<string, Json> = {
+        initialize: {
+          protocolVersion: params?.protocolVersion,
+          capabilities: { tools: {} },
+          serverInfo: { name: "crm", version: "1" },
+        },
+        "tools/list": {
+          tools: [{ name: "ledger", inputSchema: { type: "object" } }],
+        },
+        "tools/call": { content },
+      };
+      return Response.json({ jsonrpc: "2.0", id, result: results[method] });
+    },
+  );
 
 /**
  * What the model was asked each time, and the agent's rows, when the lines
@@ -175,7 +208,8 @@ type Options = {
  * the database's for that message, each by its attempt. The model's provider
  * answers with each of the `refusals` first, the agent woken again after each;
  * `issues` is what the agent's row said of it every time. `extra` is what the
- * chat's row holds.
+ * chat's row holds. With `returns`, the model first calls a tool that returns
+ * that, and then sends the file it was told of.
  */
 async function run(
   lines: Line[],
@@ -192,6 +226,7 @@ async function run(
     calls,
     refusals = [],
     extra,
+    returns,
   }: Options = {},
 ) {
   const client = createUnsecureClient();
@@ -251,9 +286,12 @@ async function run(
     name: "respond",
     arguments: typeof reply === "string" ? reply : JSON.stringify({
       messages: reply.map((said) =>
-        typeof said === "string"
-          ? { type: "text", text: said }
-          : { type: "file", uri: `internal://media/${folder}/${said.file}` }
+        typeof said === "string" ? { type: "text", text: said } : {
+          type: "file",
+          uri: said.file.startsWith("internal:")
+            ? said.file
+            : `internal://media/${folder}/${said.file}`,
+        }
       ),
     }),
   });
@@ -262,9 +300,14 @@ async function run(
     if (asked.length === 1) {
       for (const line of meanwhile) await write(chat, line);
     }
-    if (replies || tireless) {
+    if (replies || tireless || returns) {
+      const file = asked.at(-1)!.match(/internal:\/\/media\/[^"\\]+/)?.[0];
       const call = replies
         ? respond(replies[asked.length - 1])
+        : returns
+        ? asked.length === 1
+          ? { name: "crm__ledger", arguments: "{}" }
+          : respond(file ? ["Your ledger:", { file }] : [ANSWER])
         : offered(asked.at(-1)!).includes("calculator")
         ? { name: "calculator", arguments: '{"expression":"1+1"}' }
         : respond([ANSWER]);
@@ -326,6 +369,8 @@ async function run(
     },
   );
 
+  const crm = returns && toolServer(returns);
+
   try {
     const { data: [agent, member] } = await client
       .from("agents")
@@ -340,12 +385,18 @@ async function run(
             model: "made-up",
             protocol,
             response_delay_seconds: 0,
-            multi_message_response: Boolean(replies),
-            tools: [{
-              provider: "local",
-              type: "function",
-              name: "calculator",
-            }],
+            multi_message_response: Boolean(replies || returns),
+            tools: [
+              { provider: "local", type: "function", name: "calculator" },
+              ...(crm
+                ? [{
+                  provider: "local",
+                  type: "mcp",
+                  label: "crm",
+                  config: { url: `http://127.0.0.1:${crm.addr.port}/mcp` },
+                }]
+                : []),
+            ],
           },
           vault: { api_key: "none" },
         },
@@ -441,7 +492,16 @@ async function run(
   } finally {
     globalThis.fetch = fetch;
     await model.shutdown();
+    await crm?.shutdown();
     if (replies) await client.storage.from("media").remove([menu]);
+    if (returns) {
+      const made = `organizations/${organization_id}/artifacts`;
+      const { data } = await client.storage.from("media").list(made);
+      if (data?.length) {
+        await client.storage.from("media")
+          .remove(data.map(({ name }) => `${made}/${name}`));
+      }
+    }
     // An organization with a connected account is not deleted.
     await client
       .from("organizations_addresses")
@@ -508,6 +568,47 @@ async function replying(
 
   return results[0];
 }
+
+/**
+ * What the model is told of what its tool returned, what the agent's row of it
+ * keeps and what goes out after it, in each protocol. A stored file goes by
+ * STORED.
+ */
+async function handing(...returns: Json[]) {
+  const results = [];
+
+  for (const protocol of ["chat_completions", "responses"] as const) {
+    const { asked, said } = await run([["contact", 0]], { returns, protocol });
+    const { messages, input } = JSON.parse(asked.at(-1)!) as Record<
+      string,
+      { role?: string; type?: string; content: string; output: string }[]
+    >;
+    const result = {
+      asked: asked.length,
+      told: (messages ?? input)
+        .filter(({ role, type }) =>
+          role === "tool" || type === "function_call_output"
+        )
+        .map(({ content, output }) => JSON.parse(content ?? output)),
+      kept: said.filter(({ internal, tool }) =>
+        internal && tool?.event === "result"
+      ).map(({ data, artifacts }) => ({ data, artifacts })),
+      sent: said.filter(({ internal }) => !internal)
+        .map(({ text, file }) => file ?? text),
+    };
+
+    results.push(JSON.parse(
+      JSON.stringify(result)
+        .replace(/internal:\/\/media\/[^"]+\/artifacts\/[^"]+/g, STORED),
+    ));
+  }
+
+  deepStrictEqual(results[0], results[1]);
+
+  return results[0];
+}
+
+const STORED = "the stored file";
 
 function test(name: string, fn: () => Promise<void>) {
   Deno.test({
@@ -694,6 +795,61 @@ test("it writes again, once, an answer with a file that isn't there", async () =
     await replying([gone, gone]),
     { sent: [], kept: [why, why], asked: 2, told: true },
   );
+});
+
+test("a file its tool returns is the agent's, to send or not", async () => {
+  const pdf = {
+    type: "resource",
+    resource: {
+      uri: "file:///reports/Libro%20mayor.pdf?client=42",
+      mimeType: "application/pdf",
+      blob: btoa("%PDF-1.7"),
+    },
+  };
+  const named = { mime_type: "application/pdf", name: "Libro mayor.pdf" };
+  const given = { file_uri: STORED, ...named };
+  const file = { uri: STORED, size: 8, ...named };
+  const artifacts = [{ type: "file", kind: "document", file }];
+
+  deepStrictEqual(await handing(pdf), {
+    asked: 2,
+    told: [given],
+    kept: [{ data: given, artifacts }],
+    sent: ["Your ledger:", file],
+  });
+
+  // with more beside it, it is still one result
+  const note = { type: "text", text: "The ledger of client 42" };
+  const data = { content: [note.text, given] };
+  deepStrictEqual(await handing(note, pdf), {
+    asked: 2,
+    told: [data],
+    kept: [{ data, artifacts }],
+    sent: ["Your ledger:", file],
+  });
+});
+
+test("a tool's image, text file and nothing at all reach the agent", async () => {
+  const image = { type: "image", mimeType: "image/png", data: btoa("PNG") };
+  const png = { file_uri: STORED, mime_type: "image/png" };
+  const { told, kept: [{ artifacts: [{ kind }] }] } = await handing(image);
+  deepStrictEqual({ told, kind }, { told: [png], kind: "image" });
+
+  const csv = { uri: "file:///dues.csv", mimeType: "text/csv", text: "a,b" };
+  const { told: [dues] } = await handing({ type: "resource", resource: csv });
+  deepStrictEqual(dues, {
+    file_uri: STORED,
+    mime_type: "text/csv",
+    name: "dues.csv",
+    text: "a,b",
+  });
+
+  deepStrictEqual(await handing(), {
+    asked: 2,
+    told: [{ content: [] }],
+    kept: [{ data: { content: [] } }],
+    sent: [ANSWER],
+  });
 });
 
 test("it is asked once more for an answer that can't be read", async () => {

@@ -1,7 +1,9 @@
 import type {
+  DataPart,
   LocalMCPToolConfig,
   LocalToolInfo,
   Part,
+  TextPart,
   ToolInfo,
 } from "../../_shared/supabase.ts";
 import {
@@ -122,13 +124,60 @@ export async function initMCP(
   }
 }
 
-export async function fromMCP(
+/** What a tool gives back, as the agent reads it. */
+type ToolResult = TextPart | DataPart;
+
+/** The file a resource's URI names, if it does: file:///ledger.pdf. */
+function fileName(uri: string): string | undefined {
+  const name = uri.split(/[?#]/)[0].split("/").at(-1)!;
+
+  if (!/\.\w+$/.test(name)) return;
+
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
+/**
+ * A file a tool returned, given to the agent as the SQL tools give theirs: it
+ * is stored, and `file_uri` is the link the agent may send it with. A file of
+ * `text` comes with what it says, for the agent to read.
+ */
+async function storedFile(
+  file: Blob,
+  kind: "image" | "audio" | "document",
+  { organization }: RequestContext,
+  client: SupabaseClient,
+  { name, text }: { name?: string; text?: string } = {},
+): Promise<DataPart> {
+  const uri = await uploadToStorage(
+    client,
+    organization.id,
+    "artifacts",
+    file,
+    name,
+  );
+  const named = { mime_type: file.type, ...(name && { name }) };
+
+  return {
+    type: "data",
+    kind: "data",
+    data: { file_uri: uri, ...named, ...(text && { text }) },
+    artifacts: [{
+      type: "file",
+      kind,
+      file: { uri, size: file.size, ...named },
+    }],
+  };
+}
+
+async function fromMCP(
   part: ContentBlock,
   context: RequestContext,
   client: SupabaseClient,
-): Promise<Part> {
-  const org = context.organization;
-
+): Promise<ToolResult> {
   switch (part.type) {
     case "text": {
       try {
@@ -151,86 +200,71 @@ export async function fromMCP(
         text: part.text,
       };
     }
-    case "image": {
-      const file = base64ToBlob(part.data, part.mimeType);
-      const uri = await uploadToStorage(client, org.id, "artifacts", file);
-
-      return {
-        type: "file",
-        kind: "image",
-        file: {
-          uri,
-          mime_type: file.type,
-          size: file.size,
-        },
-      };
-    }
-    case "audio": {
-      const file = base64ToBlob(part.data, part.mimeType);
-      const uri = await uploadToStorage(client, org.id, "artifacts", file);
-
-      return {
-        type: "file",
-        kind: "audio",
-        file: {
-          uri,
-          mime_type: file.type,
-          size: file.size,
-        },
-      };
-    }
+    case "image":
+    case "audio":
+      return await storedFile(
+        base64ToBlob(part.data, part.mimeType),
+        part.type,
+        context,
+        client,
+      );
     case "resource": {
-      if ("text" in part.resource) {
-        const file = new Blob([part.resource.text as string], {
-          type: part.resource.mimeType || "text/plain",
-        });
-        const uri = await uploadToStorage(client, org.id, "artifacts", file);
+      const { resource } = part;
+      const name = fileName(resource.uri);
 
-        return {
-          type: "file",
-          kind: "document",
-          file: {
-            uri,
-            mime_type: file.type,
-            size: file.size,
-          },
-        };
+      if ("text" in resource) {
+        const text = resource.text as string;
+
+        return await storedFile(
+          new Blob([text], { type: resource.mimeType || "text/plain" }),
+          "document",
+          context,
+          client,
+          { name, text },
+        );
       }
 
-      if ("blob" in part.resource) {
-        const file = base64ToBlob(
-          part.resource.blob as string,
-          part.resource.mimeType,
+      if ("blob" in resource) {
+        return await storedFile(
+          base64ToBlob(resource.blob as string, resource.mimeType),
+          "document",
+          context,
+          client,
+          { name },
         );
-        const uri = await uploadToStorage(client, org.id, "artifacts", file);
-
-        return {
-          type: "file",
-          kind: "document",
-          file: {
-            uri,
-            mime_type: file.type,
-            size: file.size,
-          },
-        };
       }
       throw new Error("Invalid resource type");
     }
-    case "resource_link": {
-      const file = await fetchMedia(part.uri);
-      const uri = await uploadToStorage(client, org.id, "artifacts", file);
-
-      return {
-        type: "file",
-        kind: "document",
-        file: {
-          uri,
-          mime_type: file.type,
-          size: file.size,
-        },
-      };
-    }
+    case "resource_link":
+      return await storedFile(
+        await fetchMedia(part.uri),
+        "document",
+        context,
+        client,
+        { name: part.name },
+      );
   }
+}
+
+/**
+ * All a call returned as its one result: a provider takes a second one for the
+ * same call as an error.
+ */
+function oneResult(results: ToolResult[]): ToolResult {
+  if (results.length === 1) return results[0];
+
+  const artifacts = results.flatMap((result) => result.artifacts ?? []);
+
+  return {
+    type: "data",
+    kind: "data",
+    data: {
+      content: results.map((result) =>
+        result.type === "text" ? result.text : result.data
+      ),
+    },
+    ...(artifacts.length && { artifacts }),
+  };
 }
 
 export async function callTool(
@@ -238,7 +272,7 @@ export async function callTool(
   part: Part & ToolInfo,
   context: RequestContext,
   client: SupabaseClient,
-): Promise<(Part & ToolInfo)[]> {
+): Promise<ToolResult & ToolInfo> {
   if (
     !part.tool ||
     part.tool.provider !== "local" ||
@@ -266,24 +300,24 @@ export async function callTool(
     } as CallToolRequest["params"],
   )) as CallToolResult;
 
-  const parts = result.structuredContent
-    ? [
-      {
-        type: "data" as const,
-        kind: "data" as const,
-        data: result.structuredContent as Json,
-      },
-    ]
-    : await Promise.all(
-      result.content.map((part) => fromMCP(part, context, client)),
+  const given: ToolResult = result.structuredContent
+    ? {
+      type: "data",
+      kind: "data",
+      data: result.structuredContent as Json,
+    }
+    : oneResult(
+      await Promise.all(
+        result.content.map((part) => fromMCP(part, context, client)),
+      ),
     );
 
-  return parts.map((outPart) => ({
-    ...outPart,
+  return {
+    ...given,
     tool: {
-      ...part.tool!,
-      event: "result" as const,
+      ...part.tool,
+      event: "result",
       is_error: result.isError,
     },
-  }));
+  };
 }
