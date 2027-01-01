@@ -20,6 +20,7 @@ import { isToolTrace } from "../../_shared/supabase.ts";
 import {
   type AgentProtocolHandler,
   type AgentRowWithExtra,
+  ANSWER_TIMEOUT_MS,
   contextHeaders,
   failedTurnNote,
   inContext,
@@ -613,10 +614,10 @@ export class ChatCompletionsHandler
     const openai = new ChatClient({
       baseURL,
       apiKey,
-      timeout: 30000, // 30 seconds
       maxRetries: 2,
       defaultHeaders: contextHeaders(this.context),
     });
+    const signal = AbortSignal.timeout(ANSWER_TIMEOUT_MS);
 
     let response;
 
@@ -645,10 +646,12 @@ export class ChatCompletionsHandler
           // ts-expect-error
           //thinking: { type: "enabled", budget_tokens: 2000 },
           //reasoning_effort: agent.extra.thinking || "low",
-        });
+        }, { signal });
 
         break;
       } catch (error) {
+        if (signal.aborted) throw new OpenAI.APIConnectionTimeoutError();
+
         if (
           !toolOptional &&
           multiMessageResponse(agent) &&

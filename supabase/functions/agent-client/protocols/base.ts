@@ -60,6 +60,13 @@ export interface RequestContext {
   last_step?: boolean;
 }
 
+/**
+ * How long a model has for one answer, all the tries included: a slow one
+ * that is asked again starts over. The function is only sure to live for 200
+ * seconds after it takes a message.
+ */
+export const ANSWER_TIMEOUT_MS = 150 * 1000;
+
 /** What the agent is told on the last step. */
 export const LAST_STEP =
   "you have no more tools in this turn, only respond: answer with what you have, and say nothing is done that isn't";

@@ -170,6 +170,7 @@ type Options = {
   refusals?: string[];
   extra?: ConversationExtra;
   returns?: Json[];
+  pace?: (number | "busy")[];
 };
 
 /** An MCP server with one tool, `ledger`, which returns that. */
@@ -209,7 +210,8 @@ const toolServer = (content: Json[]) =>
  * answers with each of the `refusals` first, the agent woken again after each;
  * `issues` is what the agent's row said of it every time. `extra` is what the
  * chat's row holds. With `returns`, the model first calls a tool that returns
- * that, and then sends the file it was told of.
+ * that, and then sends the file it was told of. `pace` is how many
+ * milliseconds it takes each time, or that it is too busy to answer.
  */
 async function run(
   lines: Line[],
@@ -227,6 +229,7 @@ async function run(
     refusals = [],
     extra,
     returns,
+    pace = [],
   }: Options = {},
 ) {
   const client = createUnsecureClient();
@@ -354,6 +357,11 @@ async function run(
       if (message) {
         return Response.json({ error: { message } }, { status: 401 });
       }
+      const takes = pace[asked.length - 1] ?? 0;
+      if (takes === "busy") {
+        return Response.json({ error: { message: "Busy" } }, { status: 503 });
+      }
+      await new Promise((done) => setTimeout(done, takes));
       const given = await answer(chat) as object;
       return Response.json({
         id: "an-answer",
@@ -940,6 +948,36 @@ test("its provider's failures are counted until it answers", async () => {
       ],
       protocol,
     );
+  }
+});
+
+test("a slow model gets one long wait, and a busy one is asked again", async () => {
+  const { timeout } = AbortSignal;
+  // a hundred times faster: 1.5 seconds for an answer
+  AbortSignal.timeout = (ms) => timeout.call(AbortSignal, ms / 100);
+
+  try {
+    for (const protocol of ["chat_completions", "responses"] as const) {
+      const cases: [Options["pace"], number, string][] = [
+        [[600], 1, ANSWER],
+        [["busy", 400], 2, ANSWER],
+        [[2500], 1, "Request timed out."],
+      ];
+      for (const [pace, times, text] of cases) {
+        const { asked, said } = await run([["contact", 0]], {
+          protocol,
+          pace,
+          replies: [[ANSWER], [ANSWER]],
+        });
+        deepStrictEqual(
+          [asked.length, said.map((row) => row.text)],
+          [times, [text]],
+          `${protocol}: ${pace}`,
+        );
+      }
+    }
+  } finally {
+    AbortSignal.timeout = timeout;
   }
 });
 

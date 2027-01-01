@@ -11,6 +11,7 @@ import { isToolTrace } from "../../_shared/supabase.ts";
 import {
   type AgentProtocolHandler,
   type AgentRowWithExtra,
+  ANSWER_TIMEOUT_MS,
   contextHeaders,
   failedTurnNote,
   inContext,
@@ -462,10 +463,10 @@ export class ResponsesHandler
     const openai = new OpenAI({
       baseURL,
       apiKey,
-      timeout: 30000,
       maxRetries: 2,
       defaultHeaders: contextHeaders(this.context),
     });
+    const signal = AbortSignal.timeout(ANSWER_TIMEOUT_MS);
 
     let response: ResponsesResponse;
 
@@ -484,10 +485,12 @@ export class ResponsesHandler
           tool_choice: multiMessageResponse(agent) ? "required" : undefined,
           parallel_tool_calls: request.tools.length ? true : undefined,
           store: false,
-        });
+        }, { signal });
 
         break;
       } catch (error) {
+        if (signal.aborted) throw new OpenAI.APIConnectionTimeoutError();
+
         if (
           retries < maxRetries &&
           error instanceof Error &&
