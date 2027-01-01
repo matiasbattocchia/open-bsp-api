@@ -43,7 +43,7 @@ locally before pushing so they pass:
 deno fmt
 
 # 2. Lint, type-check and test the Edge Functions
-cd supabase/functions && deno lint && deno check . && deno test _shared && cd ../..
+cd supabase/functions && deno lint && deno check . && deno test --allow-env && cd ../..
 
 # 3. Lint and type-check the plugin (`*.ts` leaves out `plugin/hooks`)
 cd plugin && deno lint && deno check *.ts && cd ..
