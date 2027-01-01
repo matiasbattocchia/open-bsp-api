@@ -37,6 +37,7 @@ import {
   type ContactInfo,
   type ResponseContext,
   sanitizeLabel,
+  UnreadableAnswer,
 } from "./protocols/base.ts";
 import { type FileMetadata, getFileMetadata } from "../_shared/media.ts";
 import { isWhatsAppBot } from "../_shared/bridge.ts";
@@ -1136,9 +1137,16 @@ async function answer(incoming: MessageRow): Promise<void> {
 
       const agentRequest = await handler.prepareRequest();
 
-      const agentResponse = await handler.sendRequest(agentRequest);
+      const ask = async () =>
+        handler.processResponse(await handler.sendRequest(agentRequest));
 
-      response = await handler.processResponse(agentResponse);
+      // A model seldom breaks its answer twice. An empty one is no broken one:
+      // the agent chose not to reply.
+      response = await ask().catch((error) => {
+        if (!(error instanceof UnreadableAnswer)) throw error;
+        log.warn(`${error.message}. Asking once more`);
+        return ask();
+      });
 
       if (!response.messages?.length) {
         response.messages = [];

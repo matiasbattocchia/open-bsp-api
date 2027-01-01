@@ -168,20 +168,31 @@ export type RespondMessage =
   | { type: "text"; text: string }
   | { type: "file"; uri: string; name?: string; text?: string };
 
+/** A call to `respond` with what is no list of messages: broken JSON, mostly. */
+export class UnreadableAnswer extends Error {}
+
 /**
  * The messages a call to `respond` carries. A model may write the list as
  * text, JSON within the JSON. A text with nothing in it has nothing to send:
- * dropped, and a call left with none is the empty list, no reply.
+ * dropped, and a call left with none is the empty list, no reply. So is a call
+ * with nothing in it.
  */
 export function respondMessages(input: string): RespondMessage[] {
-  const { messages } = JSON.parse(input) as {
-    messages?: RespondMessage[] | string;
-  };
-  const list: RespondMessage[] = typeof messages === "string"
-    ? JSON.parse(messages)
-    : messages ?? [];
+  try {
+    const { messages } = JSON.parse(input.trim() || "{}") as {
+      messages?: RespondMessage[] | string;
+    };
+    const list: RespondMessage[] = typeof messages === "string"
+      ? JSON.parse(messages.trim() || "[]")
+      : messages ?? [];
 
-  return list.filter((msg) => msg.type !== "text" || msg.text?.trim());
+    return list.filter((msg) => msg.type !== "text" || msg.text?.trim());
+  } catch (error) {
+    throw new UnreadableAnswer(
+      `The model's answer can't be read: ${(error as Error).message}`,
+      { cause: error },
+    );
+  }
 }
 
 /**

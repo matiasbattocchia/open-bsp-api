@@ -140,8 +140,11 @@ async function agentClient(record: MessageRow, attempt?: number) {
   await background;
 }
 
-/** What the model calls `respond` with: texts, and the organization's files. */
-type Reply = (string | { file: string })[];
+/**
+ * What the model calls `respond` with: texts, and the organization's files. Or
+ * the call's arguments, as they come.
+ */
+type Reply = (string | { file: string })[] | string;
 
 /** What a row of the agent's holds: an internal one went to nobody. */
 type Said = { text?: string; file?: { uri: string }; internal?: boolean };
@@ -246,7 +249,7 @@ async function run(
 
   const respond = (reply: Reply) => ({
     name: "respond",
-    arguments: JSON.stringify({
+    arguments: typeof reply === "string" ? reply : JSON.stringify({
       messages: reply.map((said) =>
         typeof said === "string"
           ? { type: "text", text: said }
@@ -691,6 +694,52 @@ test("it writes again, once, an answer with a file that isn't there", async () =
     await replying([gone, gone]),
     { sent: [], kept: [why, why], asked: 2, told: true },
   );
+});
+
+test("it is asked once more for an answer that can't be read", async () => {
+  const told = false;
+  const unread = (why: string) => `The model's answer can't be read: ${why}`;
+
+  for (
+    const [broken, why] of [
+      ['{"messages":[{"type":"text","text":"It\\\'s open"}]}', "Bad escaped"],
+      ['{"messages":[{"type":"text","te', "Unterminated string"],
+      ['{"messages":{"type":"text","text":"Open"}}', "list.filter is not"],
+    ]
+  ) {
+    deepStrictEqual(
+      await replying([broken, ["It's open"]]),
+      { sent: ["It's open"], kept: [], asked: 2, told },
+      broken,
+    );
+
+    const { kept: [note, ...more], ...rest } = await replying([broken, broken]);
+    deepStrictEqual(
+      { ...rest, more, note: note?.slice(0, unread(why).length) },
+      { sent: [], asked: 2, told, more: [], note: unread(why) },
+      broken,
+    );
+  }
+});
+
+test("it is not asked again when it chose to say nothing", async () => {
+  for (
+    const nothing of [
+      '{"messages":[]}',
+      '{"messages":"[]"}',
+      '{"messages":""}',
+      '{"messages":null}',
+      '{"messages":[{"type":"text","text":" "}]}',
+      "{}",
+      "",
+    ]
+  ) {
+    deepStrictEqual(
+      await replying([nothing]),
+      { sent: [], kept: [], asked: 1, told: false },
+      nothing,
+    );
+  }
 });
 
 test("on its last step it can only answer", async () => {
