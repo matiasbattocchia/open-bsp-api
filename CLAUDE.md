@@ -11,7 +11,7 @@ CI (`.github/workflows/check.yml`) runs:
 
 ```bash
 deno fmt --check
-cd supabase/functions && deno lint && deno check . && deno test _shared
+cd supabase/functions && deno lint && deno check . && deno test --allow-env
 cd plugin && deno lint && deno check *.ts
 cd plugin && deno task bundle && git diff --exit-code dist
 cd examples && deno lint && deno check *.ts && deno test
