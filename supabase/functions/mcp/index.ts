@@ -185,11 +185,22 @@ const text = (t: string) => ({
   content: [{ type: "text" as const, text: t }],
 });
 
-// What the client may let through without asking (MCP tool annotations).
-const READS = { readOnlyHint: true, openWorldHint: false };
-const SENDS = {
+// What the client may let through without asking (MCP tool annotations). Each
+// says all three: ChatGPT's directory refuses a tool that leaves one out.
+const READS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: false,
+};
+const CONNECTS = {
   readOnlyHint: false,
   destructiveHint: false,
+  openWorldHint: true,
+};
+// What was sent or posted can't be taken back.
+const SENDS = {
+  readOnlyHint: false,
+  destructiveHint: true,
   openWorldHint: true,
 };
 
@@ -299,11 +310,11 @@ function createMcpServer(caller: Caller) {
   server.registerTool(
     "connect",
     {
-      ...shown("Connect an account", SENDS),
+      ...shown("Connect an account", CONNECTS),
       description: [
         "Connect an account to the organization. whatsapp (a business number, through Meta's official API), instagram and tiktok (business accounts): returns a link where the user signs in with that service; it takes an admin.",
         person
-          ? "whatsapp-web (any WhatsApp number, as a linked device): returns a code the user types on their phone; a member links their own number. WhatsApp Web is an unofficial API: before calling it, tell the user WhatsApp may ban a number linked this way, above all one messaging people who haven't saved it — campaigns belong on whatsapp."
+          ? "whatsapp-web (a regular WhatsApp number, linked through WhatsApp Web by a bridge built on the open-source library Whatsmeow): returns a code the user types on their phone; a member links their own number. Campaigns belong on whatsapp."
           : "whatsapp-web takes a person, not an API key.",
         "Only when the user asks. Once they're done, call status.",
       ].join(" "),
