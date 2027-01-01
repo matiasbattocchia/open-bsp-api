@@ -28,23 +28,37 @@ export async function fetchMedia(url: string, token?: string) {
   }).blob();
 }
 
+/** fetch rejects with a TypeError when no answer came back at all. */
+const unanswered = (error: unknown) => error instanceof TypeError;
+
 /**
  * Runs a download again after a network error (a dropped connection, a DNS
  * blip), twice, waiting a little longer each time: a medium lost to a blip
  * becomes a placeholder for good, while the service still holds it. A
- * service's own answer, an error status included, is not retried.
+ * service's own answer, an error status included, is not retried, unless
+ * `passing` says that it may go away.
  */
-export async function retrying<T>(download: () => Promise<T>): Promise<T> {
+export async function retrying<T>(
+  transfer: () => Promise<T>,
+  passing: (error: unknown) => boolean = unanswered,
+): Promise<T> {
   for (let attempt = 1;; attempt++) {
     try {
-      return await download();
+      return await transfer();
     } catch (error) {
-      // fetch rejects with a TypeError when no answer came back at all.
-      if (attempt > 2 || !(error instanceof TypeError)) throw error;
+      if (attempt > 2 || !passing(error)) throw error;
       await new Promise((resolve) => setTimeout(resolve, attempt * 500));
     }
   }
 }
+
+/**
+ * Whether our own storage failed, a 5xx or no answer (an error with no
+ * status), and not refused: a plan's full storage is a refusal, whatever its
+ * status.
+ */
+const storageFailed = (error: unknown) =>
+  ((error as { status?: number }).status ?? 500) >= 500 && !isQuotaError(error);
 
 export function base64ToBlob(base64: string, mime_type?: string) {
   const buffer = decodeBase64(base64);
@@ -83,14 +97,16 @@ export async function uploadToStorage(
 
   const key = `/organizations/${organization_id}/${folder}/${file_hash}`;
 
-  const { error } = await client.storage.from("media").upload(key, file, {
-    upsert: true,
-    metadata: { name },
-  });
+  await retrying(async () => {
+    const { error } = await client.storage.from("media").upload(key, file, {
+      upsert: true,
+      metadata: { name },
+    });
 
-  if (error) {
-    throw error;
-  }
+    if (error) {
+      throw error;
+    }
+  }, storageFailed);
 
   return BASE_URI + key;
 }
