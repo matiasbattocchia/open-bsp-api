@@ -55,7 +55,7 @@ Body=Hello%20world
 ### OpenBSP
 
 ```http
-POST https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/messages
+POST https://api.openbsp.dev/rest/v1/messages
 apikey: <publishable_key>
 api-key: <openbsp_api_key>
 Content-Type: application/json

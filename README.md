@@ -111,13 +111,15 @@ Supabase key) and `api-key` (your secret key).
 
 The API is [PostgREST](https://postgrest.org) over the database, every table is
 an endpoint, so you can use plain REST or any
-[Supabase SDK](https://supabase.com/docs/reference) (JS, Python, Dart, …).
+[Supabase SDK](https://supabase.com/docs/reference) (JS, Python, Dart, …). The
+address before this one, `https://nheelwshzbgenpavwhcy.supabase.co`, keeps
+working.
 
 **1. Receive messages** — register a webhook; OpenBSP POSTs every new message to
 your URL:
 
 ```bash
-curl -X POST 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/webhooks' \
+curl -X POST 'https://api.openbsp.dev/rest/v1/webhooks' \
   -H 'apikey: <PUBLISHABLE_KEY>' -H 'api-key: <API_KEY>' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -170,7 +172,7 @@ the webhook's `signing_secret`, read from its `decrypted_vault`
 **2. Send a message** — insert a row; OpenBSP dispatches it to WhatsApp:
 
 ```bash
-curl -X POST 'https://nheelwshzbgenpavwhcy.supabase.co/rest/v1/messages' \
+curl -X POST 'https://api.openbsp.dev/rest/v1/messages' \
   -H 'apikey: <PUBLISHABLE_KEY>' -H 'api-key: <API_KEY>' \
   -H 'Content-Type: application/json' \
   -d '{
@@ -193,7 +195,7 @@ The same insert through the Supabase JS SDK:
 import { createClient } from "@supabase/supabase-js";
 
 const supabase = createClient(
-  "https://nheelwshzbgenpavwhcy.supabase.co",
+  "https://api.openbsp.dev",
   "<PUBLISHABLE_KEY>",
   { global: { headers: { "api-key": "<API_KEY>" } } },
 );
@@ -235,14 +237,14 @@ your posts, and reaches the whole OpenBSP API. The server's URL, over Streamable
 HTTP:
 
 ```
-https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp
+https://api.openbsp.dev/mcp
 ```
 
 In Claude Desktop or ChatGPT, add it as a custom connector. In Claude Code, run
 this and then authenticate from the `/mcp` panel:
 
 ```bash
-claude mcp add --transport http openbsp https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp
+claude mcp add --transport http openbsp https://api.openbsp.dev/mcp
 ```
 
 There are two ways to sign in:
@@ -262,7 +264,7 @@ example):
 {
   "mcpServers": {
     "openbsp": {
-      "url": "https://nheelwshzbgenpavwhcy.supabase.co/functions/v1/mcp",
+      "url": "https://api.openbsp.dev/mcp",
       "headers": {
         "api-key": "<API_KEY>"
       }
