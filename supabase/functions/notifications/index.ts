@@ -267,19 +267,17 @@ async function addressIssue(
 ) {
   if (!row.issue) return;
 
-  let agents = client.from("agents").select("user_id").eq(
+  const agents = client.from("agents").select("user_id").eq(
     "organization_id",
     row.organization_id,
   ).not("user_id", "is", null).is("deleted_at", null);
 
-  agents = row.agent_id
-    ? agents.eq("id", row.agent_id)
-    : agents.in("role", ["admin", "owner"]);
-
   const [{ data: organization }, { data: members }] = await Promise.all([
     client.from("organizations").select("name").eq("id", row.organization_id)
       .single().throwOnError(),
-    agents.throwOnError(),
+    row.agent_id
+      ? agents.eq("id", row.agent_id).throwOnError()
+      : agents.in("role", ["admin", "owner"]).throwOnError(),
   ]);
 
   const emails = new Set<string>();

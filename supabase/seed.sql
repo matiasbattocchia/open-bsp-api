@@ -61,14 +61,16 @@ insert into billing.plans (id, min_tier, price, billing_cycle, is_default) value
 -- no rows for conversations (metered only, no limits or charges) nor for
 -- connections (only Free's tier limits them)
 -- Pro's extra messages are $1 per 10,000.
--- AI credits: $1 once, granted on Free; Pro grants none.
+-- AI credits: $1 once, granted when the organization is created, on its first
+-- plan (Free). Pro's is that same dollar: moving to it grants nothing.
 insert into billing.plans_products (plan_id, product_id, interval, included, unit_price) values
   ('free', 'messages',   'cycle',    5000,   null),
   ('free', 'storage',    'lifetime', 1,      null),
   ('free', 'ai_credits', 'lifetime', 1.00,   null),
 
   ('pro',  'messages',   'cycle',    100000, 0.0001),
-  ('pro',  'storage',    'lifetime', 10,     0.10);
+  ('pro',  'storage',    'lifetime', 10,     0.10),
+  ('pro',  'ai_credits', 'lifetime', 1.00,   null);
 
 -- Costs (provider-specific pricing structures)
 -- Google: https://ai.google.dev/gemini-api/docs/pricing
@@ -347,28 +349,28 @@ where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c';
 
 -- Contacts Addresses (for Mountain Peaks)
 insert into public.contacts_addresses (organization_id, organization_address, service, address, extra) values
-  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '541133525394', '{"name": "Dolphin"}'),
-  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '541133525395', '{"name": "Wolf"}'),
-  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '541133525396', '{"name": "Fox"}'),
-  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '541133525397', '{"name": "Bee", "synced": {"name": "Bee", "action": "add"}}'),
-  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '541133525398', '{"name": "Polar Bear", "synced": {"name": "Polar Bear", "action": "add"}}'),
-  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '541133525399', '{"name": "Ocelot"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '5491133525394', '{"name": "Dolphin"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '5491133525395', '{"name": "Wolf"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '5491133525396', '{"name": "Fox"}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '5491133525397', '{"name": "Bee", "synced": {"name": "Bee", "action": "add"}}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '5491133525398', '{"name": "Polar Bear", "synced": {"name": "Polar Bear", "action": "add"}}'),
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '5491133525399', '{"name": "Ocelot"}'),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '541133525400', '{"name": "Axolotl 1"}'),
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'whatsapp', '541133525401', '{"name": "Axolotl 2"}')
 ;
 
 -- Conversations & Messages (for Mountain Peaks)
 insert into public.conversations (id, organization_id, organization_address, address, service, name) values
-  ('e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525394', 'whatsapp', 'Map trade'),
-  ('f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525395', 'whatsapp', 'Emerald exchange')
+  ('e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '5491133525394', 'whatsapp', 'Map trade'),
+  ('f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '5491133525395', 'whatsapp', 'Emerald exchange')
 ;
 
 insert into public.messages (id, conversation_id, organization_id, organization_address, conversation_address, sender_address, service, agent_id, content, status, timestamp) values
-  ('a7b8c9d0-e1f2-3a4b-5c6d-7e8f9a0b1c2d', 'e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525394', '541133525394', 'whatsapp', null,
+  ('a7b8c9d0-e1f2-3a4b-5c6d-7e8f9a0b1c2d', 'e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '5491133525394', '5491133525394', 'whatsapp', null,
    '{"kind": "text", "text": "Do you have any ocean explorer maps?", "type": "text", "version": "1"}', '{"delivered": "2024-01-01T09:00:00Z"}', now() - interval '10 minutes'),
-  ('b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e', 'e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525394', null, 'whatsapp', 'b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e',
+  ('b8c9d0e1-f2a3-4b5c-6d7e-8f9a0b1c2d3e', 'e5f6a7b8-c9d0-1e2f-3a4b-5c6d7e8f9a0b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '5491133525394', null, 'whatsapp', 'b2c3d4e5-f6a7-8b9c-0d1e-2f3a4b5c6d7e',
    '{"kind": "text", "text": "Yes, for 13 emeralds and a compass.", "type": "text", "version": "1"}', '{"sent": "2024-01-01T09:01:00Z", "delivered": "2024-01-01T09:01:05Z"}', now() - interval '5 minutes'),
-  ('c9d0e1f2-a3b4-5c6d-7e8f-9a0b1c2d3e4f', 'f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525395', '541133525395', 'whatsapp', null,
+  ('c9d0e1f2-a3b4-5c6d-7e8f-9a0b1c2d3e4f', 'f6a7b8c9-d0e1-2f3a-4b5c-6d7e8f9a0b1c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '5491133525395', '5491133525395', 'whatsapp', null,
    '{"kind": "text", "text": "I have 32 rotten flesh to trade.", "type": "text", "version": "1"}', '{"delivered": "2024-01-01T14:00:00Z"}', now() - interval '1 minute')
 ;
 
@@ -425,9 +427,9 @@ insert into public.contacts_addresses (organization_id, organization_address, se
 -- A publication addresses itself (the database sets it to its id); its post
 -- is its external_id, which comments and shares name.
 insert into public.conversations (id, organization_id, organization_address, address, service, type, external_id) values
-  ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525396', 'whatsapp', 'direct', null),
-  ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525399', 'whatsapp', 'direct', null),
-  ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '541133525397', 'whatsapp', 'direct', null),
+  ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '5491133525396', 'whatsapp', 'direct', null),
+  ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '5491133525399', 'whatsapp', 'direct', null),
+  ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', '5491133525397', 'whatsapp', 'direct', null),
   ('d2e3f4a5-b6c7-4e8f-9a0b-1c2d3e4f5a6b', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '', 'instagram', 'publication', '18040000000000001'),
   ('d3e4f5a6-b7c8-4f9a-8b1c-2d3e4f5a6b7c', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '7210000000000001', 'instagram', 'direct', null),
   ('d4e5f6a7-b8c9-4a0b-9c2d-3e4f5a6b7c8d', '3a182d8d-d6d8-44bd-b021-029915476b8c', '17841400000000001', '7210000000000002', 'instagram', 'direct', null),
@@ -446,16 +448,8 @@ declare
   _sent jsonb := '{"sent": "2026-12-01T10:00:00Z"}';
 begin
   -- WhatsApp (Ocelot): a template and a tap on its quick reply, and an
-  -- answer in markdown, as the webhook converts WhatsApp's formatting. The
-  -- first has only its values, as one sent before its template was read: the
-  -- UI fills it in from new_arrivals (below).
+  -- answer in markdown, as the webhook converts WhatsApp's formatting.
   insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
-    ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', null, _goat, 'wamid.seed.ocelot.00',
-     '{"version": "1", "type": "data", "kind": "template",
-       "data": {"name": "new_arrivals", "language": {"code": "en"}, "components": [
-         {"type": "header", "parameters": [{"type": "image", "image": {"link": "https://minecraft.wiki/images/Emerald_JE3_BE3.png"}}]},
-         {"type": "body", "parameters": [{"type": "text", "parameter_name": "name", "text": "Ocelot"}]}]}}',
-     _read, now() - interval '200 minutes'),
     ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', null, _goat, 'wamid.seed.ocelot.01',
      '{"version": "1", "type": "data", "kind": "template",
        "data": {"name": "trade_ready", "language": {"code": "en"}, "components": [
@@ -466,11 +460,11 @@ begin
        "footer": "Jaspers Market",
        "buttons": [{"type": "quick_reply", "title": "I''ll come"}, {"type": "quick_reply", "title": "Another day"}]}',
      _read, now() - interval '180 minutes'),
-    ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '541133525399', null, 'wamid.seed.ocelot.02',
+    ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '5491133525399', null, 'wamid.seed.ocelot.02',
      '{"version": "1", "type": "data", "kind": "button", "re_message_id": "wamid.seed.ocelot.01",
        "data": {"text": "Another day", "payload": "another_day"}}',
      '{}', now() - interval '170 minutes'),
-    ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '541133525399', null, 'wamid.seed.ocelot.03',
+    ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '5491133525399', null, 'wamid.seed.ocelot.03',
      '{"version": "1", "type": "text", "kind": "text", "text": "Friday works better, **after sunset**."}',
      '{}', now() - interval '165 minutes')
   ;
@@ -491,7 +485,7 @@ begin
              {"id": "fri-16", "title": "Friday 16:00", "description": "With the Toolsmith"}]},
            {"title": "Next week", "rows": [{"id": "mon-09", "title": "Monday 9:00"}]}]}}}',
      _read, now() - interval '169 minutes'),
-    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '541133525396', null, 'wamid.seed.fox.04',
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '5491133525396', null, 'wamid.seed.fox.04',
      '{"version": "1", "type": "data", "kind": "interactive", "re_message_id": "wamid.seed.fox.03",
        "data": {"type": "list_reply", "list_reply": {"id": "thu-10", "title": "Thursday 10:00", "description": "With the Armorer"}}}',
      '{}', now() - interval '160 minutes'),
@@ -504,7 +498,7 @@ begin
            {"type": "reply", "reply": {"id": "confirm", "title": "Confirm"}},
            {"type": "reply", "reply": {"id": "change", "title": "Change day"}}]}}}',
      _read, now() - interval '159 minutes'),
-    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '541133525396', null, 'wamid.seed.fox.06',
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '5491133525396', null, 'wamid.seed.fox.06',
      '{"version": "1", "type": "data", "kind": "interactive", "re_message_id": "wamid.seed.fox.05",
        "data": {"type": "button_reply", "button_reply": {"id": "confirm", "title": "Confirm"}}}',
      '{}', now() - interval '150 minutes'),
@@ -518,7 +512,7 @@ begin
          "body": {"text": "Where should I send the map of your village?"},
          "action": {"name": "send_location"}}}',
      _read, now() - interval '148 minutes'),
-    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '541133525396', null, 'wamid.seed.fox.09',
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '5491133525396', null, 'wamid.seed.fox.09',
      '{"version": "1", "type": "data", "kind": "location", "re_message_id": "wamid.seed.fox.08",
        "data": {"latitude": -34.6037, "longitude": -58.3816, "name": "Fox Den", "address": "Spruce taiga, by the river"}}',
      '{}', now() - interval '130 minutes'),
@@ -530,7 +524,7 @@ begin
          "footer": {"text": "Jaspers Market"},
          "action": {"name": "cta_url", "parameters": {"display_text": "Open the guide", "url": "https://minecraft.wiki/w/Trading"}}}}',
      _read, now() - interval '129 minutes'),
-    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '541133525396', null, 'wamid.seed.fox.11',
+    ('d1e2f3a4-b5c6-4d7e-8f9a-0b1c2d3e4f5a', '5491133525396', null, 'wamid.seed.fox.11',
      '{"version": "1", "type": "data", "kind": "reaction", "re_message_id": "wamid.seed.fox.10",
        "data": {"action": "added", "name": "❤️", "unicode": "❤️"}}',
      '{}', now() - interval '110 minutes'),
@@ -554,7 +548,7 @@ begin
            {"type": "reply", "reply": {"id": "move", "title": "Reschedule"}},
            {"type": "reply", "reply": {"id": "no", "title": "Cancel"}}]}}}',
      _read, now() - interval '480 minutes'),
-    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', '541133525397', null, 'wamid.seed.bee.02',
+    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', '5491133525397', null, 'wamid.seed.bee.02',
      '{"version": "1", "type": "data", "kind": "interactive", "re_message_id": "wamid.seed.bee.01",
        "data": {"type": "button_reply", "button_reply": {"id": "move", "title": "Reschedule"}}}',
      '{}', now() - interval '470 minutes'),
@@ -570,7 +564,7 @@ begin
              {"id": "m11", "title": "11:30", "description": "Dr. Gómez"}]},
            {"title": "Tuesday", "rows": [{"id": "t10", "title": "10:00"}]}]}}}',
      _read, now() - interval '469 minutes'),
-    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', '541133525397', null, 'wamid.seed.bee.04',
+    ('d8a9b0c1-d2e3-4f4a-9b6c-7d8e9f0a1b2c', '5491133525397', null, 'wamid.seed.bee.04',
      '{"version": "1", "type": "data", "kind": "interactive", "re_message_id": "wamid.seed.bee.03",
        "data": {"type": "list_reply", "list_reply": {"id": "m11", "title": "11:30", "description": "Dr. Gómez"}}}',
      '{}', now() - interval '460 minutes'),
@@ -1141,7 +1135,8 @@ insert into public.whatsapp_templates (organization_id, waba_id, name, language,
    '[{"type": "BODY", "text": "Hi {{name}}! Emeralds are *two for one* this week at Jaspers Market.",
       "example": {"body_text_named_params": [{"param_name": "name", "example": "Ocelot"}]}},
      {"type": "FOOTER", "text": "Jaspers Market"}]'),
-  -- Its picture is given each time it is sent; the one here is its sample.
+  -- Its picture and its link's end are given each time it is sent; the ones
+  -- here are its samples.
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '309222208943804', 'new_arrivals', 'en', '1290000000000002', 'APPROVED', 'MARKETING',
    '[{"type": "HEADER", "format": "IMAGE",
       "example": {"header_handle": ["https://minecraft.wiki/images/Emerald_JE3_BE3.png"]}},
@@ -1150,7 +1145,7 @@ insert into public.whatsapp_templates (organization_id, waba_id, name, language,
      {"type": "FOOTER", "text": "Jaspers Market"},
      {"type": "BUTTONS", "buttons": [
        {"type": "QUICK_REPLY", "text": "Save me one"},
-       {"type": "URL", "text": "See them all", "url": "https://minecraft.wiki/w/Trading"},
+       {"type": "URL", "text": "See it", "url": "https://minecraft.wiki/w/{{1}}", "example": ["https://minecraft.wiki/w/Emerald"]},
        {"type": "PHONE_NUMBER", "text": "Call us", "phone_number": "+541133525000"}]}]')
 ;
 

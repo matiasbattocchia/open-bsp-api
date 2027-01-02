@@ -461,7 +461,7 @@ Partner**.
 | Conversations (Contacts) | Unlimited        | Unlimited                                    |
 | Connections (Accounts)   | 3                | Unlimited                                    |
 | Agents (Seats)           | Unlimited        | Unlimited                                    |
-| AI Credits               | $1.00 (one-time) | —                                            |
+| AI Credits               | $1.00 (one-time) | $1.00 (one-time)                             |
 
 Prices are before tax. For higher limits or a special feature,
 [get in touch](#community).

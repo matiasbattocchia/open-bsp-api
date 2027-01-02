@@ -86,13 +86,14 @@ type ButtonsComponent = {
 };
 
 export type TemplateDataButton =
-  // A url may end in a variable ({{1}}), whose example is the whole link.
+  // A url may end in a variable ({{1}}), whose example is what goes there or
+  // the whole link.
   | { type: "URL"; text: string; url: string; example?: [string] }
   | { type: "PHONE_NUMBER"; text: string; phone_number: string }
+  | { type: "COPY_CODE"; text: string; example?: [string] }
   | {
     type:
       | "QUICK_REPLY"
-      | "COPY_CODE"
       | "FLOW"
       | "OTP"
       | "CATALOG"
@@ -166,10 +167,18 @@ type TemplateButton =
       }[];
     }
     | {
+      // What its link's variable takes: the end of the url, percent-encoded.
       sub_type: "url";
       parameters: {
-        type: "url";
+        type: "text";
         text: string;
+      }[];
+    }
+    | {
+      sub_type: "copy_code";
+      parameters: {
+        type: "coupon_code";
+        coupon_code: string; // 20 characters at most
       }[];
     }
   );

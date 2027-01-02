@@ -980,35 +980,18 @@ function artifacts(content: Content): string {
     .join("");
 }
 
-/**
- * A template as the contact saw it: header, body, footer and buttons. One sent
- * before templates were filled in at insert shows its name and values.
- */
+/** A template as the contact saw it: header, body, footer and buttons. */
 function template(content: Content, data: Record<string, unknown>): string {
-  if (content.text) {
-    const header = typeof content.header === "string"
-      ? `*${content.header}*`
-      : content.header && `(${content.header.type})`;
-    const buttons = content.buttons?.map((b) => `[${b.title}]`).join(" ");
-    return [
-      `(template ${data.name})`,
-      header,
-      content.text,
-      content.footer && `_${content.footer}_`,
-      buttons,
-    ].filter(Boolean).join("\n");
-  }
-
-  const components = (data.components ?? []) as {
-    parameters?: { type: string; text?: string }[];
-  }[];
-  const values = components
-    .flatMap((c) => c.parameters ?? [])
-    .map((p) => p.text)
-    .filter(Boolean);
-  return `(template ${data.name}${
-    values.length ? `: ${values.join(" | ")}` : ""
-  })`;
+  const header = typeof content.header === "string"
+    ? `*${content.header}*`
+    : content.header && `(${content.header.type})`;
+  return [
+    `(template ${data.name})`,
+    header,
+    content.text,
+    content.footer && `_${content.footer}_`,
+    content.buttons?.map((b) => `[${b.title}]`).join(" "),
+  ].filter(Boolean).join("\n");
 }
 
 export function formatMessageContent(content: Content | null): string {

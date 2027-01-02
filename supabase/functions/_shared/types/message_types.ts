@@ -323,7 +323,11 @@ export type OutgoingInteractivePart = DataPart<
 type TemplatePart = DataPart<"template", Template> & {
   header?: string | { type: "image" | "video" | "document" | "location" };
   footer?: string;
-  buttons?: { type: string; title: string }[]; // quick_reply, url, phone_number...
+  buttons?: {
+    type: string; // quick_reply, url, phone_number...
+    title: string;
+    url?: string; // a link's, whole
+  }[];
 };
 
 /**

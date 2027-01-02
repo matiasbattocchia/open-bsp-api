@@ -107,35 +107,36 @@ begin
 end;
 $$;
 
+-- The value given for a template button's link, whose url ends in a variable:
+-- `_index` is the button's place among the template's, from 0. Null without
+-- one.
+create function public.template_link_value(_components jsonb, _index bigint)
+returns text
+language sql
+immutable
+set search_path to ''
+as $$
+  select nullif(c #>> '{parameters,0,text}', '')
+  from jsonb_array_elements(_components) c
+  where c->>'type' = 'button'
+    and lower(c->>'sub_type') = 'url'
+    and c->>'index' = _index::text
+  limit 1
+$$;
+
 -- A template part's text with its variables filled by the values given for
--- that part (see template_text_problem: values that do not fit raise).
-create function public.fill_template_text(
-  _template text,
-  _part text,
-  _text text,
-  _values jsonb
-) returns text
+-- that part, which fit it (see template_text_problem).
+create function public.fill_template_text(_text text, _values jsonb)
+returns text
 language plpgsql
 immutable
 set search_path to ''
 as $$
 declare
-  _problem text[] := public.template_text_problem(_template, _part, _text, _values);
   _names text[];
   _name text;
   _filled text := _text;
 begin
-  if _problem[2] is not null then
-    raise exception using
-      errcode = 'check_violation',
-      message = _problem[1],
-      hint = _problem[2];
-  elsif _problem is not null then
-    raise exception using
-      errcode = 'check_violation',
-      message = _problem[1];
-  end if;
-
   if _text is null then
     return null;
   end if;
