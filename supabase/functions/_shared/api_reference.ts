@@ -388,8 +388,8 @@ Template routes take a JSON body \`{"organization_id": "<uuid>", "organization_a
 | Path | Method | Description |
 |------|--------|-------------|
 | /functions/v1/whatsapp-management/templates | PUT | List templates from Meta, refreshing \`whatsapp_templates\`; with \`template: {"id": "..."}\`, fetch that one. To read them, GET \`whatsapp_templates\` |
-| /functions/v1/whatsapp-management/templates | POST | Create a template |
-| /functions/v1/whatsapp-management/templates | PATCH | Edit a template. \`components\` replaces them all: one left out (a picture, the buttons) is deleted from it. A header's sample goes back as the link it was read with |
+| /functions/v1/whatsapp-management/templates | POST | Create a template: \`{"name", "language", "category", "parameter_format": "NAMED", "components": [...]}\`, as Meta takes it. A picture, video or document header, a carousel card's too, needs a sample for Meta's review: \`{"type": "HEADER", "format": "IMAGE", "example": {"header_handle": ["<stored file's uri>"]}}\`, which is uploaded to Meta |
+| /functions/v1/whatsapp-management/templates | PATCH | Edit a template. \`components\` replaces them all: one left out (a picture, the buttons) is deleted from it. A header's sample goes back as the link it was read with, or as another stored file's uri |
 | /functions/v1/whatsapp-management/templates | DELETE | Delete a template |
 
 ### WhatsApp Web

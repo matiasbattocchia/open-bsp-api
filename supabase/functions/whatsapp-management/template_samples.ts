@@ -1,5 +1,7 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
 import type { ContentfulStatusCode } from "jsr:@hono/hono/utils/http-status";
+import { downloadFromStorage } from "../_shared/media.ts";
 import type { TemplateData } from "../_shared/supabase.ts";
 
 const API_VERSION = "v24.0";
@@ -22,28 +24,49 @@ async function refuse(message: string, response: Response): Promise<never> {
 }
 
 /**
- * Uploads a sample again and returns its handle.
- * https://developers.facebook.com/docs/graph-api/guides/upload
+ * The file a sample names: one in storage, which `client` says whether the
+ * caller may read, or Meta's. Undefined for anything else, a handle among it.
  */
-async function uploadSample(
-  link: string,
-  access_token: string,
-  app_ids: string[],
-): Promise<string> {
-  const sample = await fetch(link, { redirect: "error" });
-  if (!sample.ok) {
-    await sample.body?.cancel();
+async function sampleFile(
+  sample: string,
+  client: SupabaseClient,
+): Promise<Blob | undefined> {
+  if (sample.startsWith("internal://media/")) {
+    return await downloadFromStorage(client, sample).catch((cause) => {
+      throw new HTTPException(400, {
+        message: "Could not read the template's sample file from storage",
+        cause,
+      });
+    });
+  }
+
+  if (!isMetaLink(sample)) return;
+
+  const response = await fetch(sample, { redirect: "error" });
+  if (!response.ok) {
+    await response.body?.cancel();
     throw new HTTPException(502, {
       message:
         "Could not read the template's sample file: list the templates again for a fresh link",
     });
   }
+  return await response.blob();
+}
 
-  const file = await sample.arrayBuffer();
+/**
+ * Uploads a sample to Meta and returns its handle.
+ * https://developers.facebook.com/docs/graph-api/guides/upload
+ */
+async function uploadSample(
+  file: Blob,
+  file_name: string,
+  access_token: string,
+  app_ids: string[],
+): Promise<string> {
   const query = new URLSearchParams({
-    file_name: new URL(link).pathname.split("/").at(-1)!,
-    file_length: String(file.byteLength),
-    file_type: sample.headers.get("content-type")?.split(";")[0] ?? "",
+    file_name,
+    file_length: String(file.size),
+    file_type: file.type.split(";")[0],
   });
   const headers = { Authorization: `OAuth ${access_token}` };
 
@@ -71,7 +94,11 @@ async function uploadSample(
   const { id } = await session.json();
   const uploaded = await fetch(
     `https://graph.facebook.com/${API_VERSION}/${id}`,
-    { method: "POST", headers: { ...headers, file_offset: "0" }, body: file },
+    {
+      method: "POST",
+      headers: { ...headers, file_offset: "0" },
+      body: await file.arrayBuffer(),
+    },
   );
   if (!uploaded.ok) {
     return refuse("Could not upload the template's sample file", uploaded);
@@ -81,14 +108,15 @@ async function uploadSample(
 }
 
 /**
- * A template's components as Meta takes them in an edit. It answers the
- * sample of a picture, video or document header as a link, and takes it only
- * as the handle of an upload, so each link is uploaded again. An edit
- * replaces every component: a header left out for want of a handle would be
- * deleted from the template.
+ * A template's components as Meta takes them. It takes the sample of a
+ * picture, video or document header only as the handle of an upload, so the
+ * file that is given in its place is uploaded: a stored one, or the link Meta
+ * answered for the sample it has. An edit replaces every component: a header
+ * left out for want of a handle would be deleted from the template.
  */
 export async function withSampleHandles(
   components: Components,
+  client: SupabaseClient,
   access_token: string,
   app_ids = (Deno.env.get("META_APP_ID") ?? "").split("|").filter(Boolean),
 ): Promise<Components> {
@@ -100,6 +128,7 @@ export async function withSampleHandles(
           ...card,
           components: await withSampleHandles(
             card.components,
+            client,
             access_token,
             app_ids,
           ),
@@ -112,15 +141,15 @@ export async function withSampleHandles(
     }
 
     const sample = component.example?.header_handle?.[0];
-    if (!sample || !isMetaLink(sample)) return component;
+    const file = sample && await sampleFile(sample, client);
+    if (!file) return component;
 
-    return {
-      ...component,
-      example: {
-        header_handle: [await uploadSample(sample, access_token, app_ids)] as [
-          string,
-        ],
-      },
-    };
+    const handle = await uploadSample(
+      file,
+      new URL(sample).pathname.split("/").at(-1)!,
+      access_token,
+      app_ids,
+    );
+    return { ...component, example: { header_handle: [handle] as [string] } };
   }));
 }

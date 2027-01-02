@@ -53,8 +53,8 @@ type HeaderComponent =
     format: "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION" | "PRODUCT";
     text?: undefined;
     example?: {
-      // The sample Meta reviews: written as the handle of an upload, read as
-      // a link.
+      // The sample Meta reviews: written as a stored file's uri
+      // (internal://media/…) or the handle of an upload, read as a link.
       header_handle?: [string];
       header_text?: undefined;
       header_text_named_params?: undefined;

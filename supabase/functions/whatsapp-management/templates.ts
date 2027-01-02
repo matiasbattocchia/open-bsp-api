@@ -178,7 +178,7 @@ export async function createTemplate(
     language,
     // Meta reads {{first_name}} as a variable only in a NAMED template.
     ...(parameter_format && { parameter_format }),
-    components,
+    components: await withSampleHandles(components, client, access_token),
   };
 
   const response = await fetch(
@@ -221,7 +221,11 @@ export async function editTemplate(
 
   const filteredTemplate = {
     category: template.category,
-    components: await withSampleHandles(template.components, access_token),
+    components: await withSampleHandles(
+      template.components,
+      client,
+      access_token,
+    ),
   };
 
   const response = await fetch(

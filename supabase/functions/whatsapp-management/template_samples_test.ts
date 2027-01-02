@@ -1,12 +1,31 @@
-// A template's sample files on their way back to Meta in an edit. Meta is
+// A template's sample files on their way to Meta. Meta and the storage are
 // answers of the test's.
 import { deepStrictEqual, rejects, strictEqual } from "node:assert/strict";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import type { TemplateData } from "../_shared/supabase.ts";
 import { withSampleHandles } from "./template_samples.ts";
 
 type Components = TemplateData["components"];
 
 const LINK = "https://scontent.whatsapp.net/v/t61.29466-34/97_n.jpg?oh=1&oe=67";
+const STORED = "internal://media/organizations/org/attachments/a1b2.png";
+
+/** A storage that holds STORED alone. */
+const storage = {
+  storage: {
+    from: (bucket: string) => ({
+      download: (key: string) =>
+        Promise.resolve(
+          `internal://${bucket}${key}` === STORED
+            ? { data: new Blob([new Uint8Array(5)], { type: "image/png" }) }
+            : { error: new Error("Object not found") },
+        ),
+    }),
+  },
+} as unknown as SupabaseClient;
+
+const handles = (components: Components, app_ids = ["app"]) =>
+  withSampleHandles(components, storage, "token", app_ids);
 
 const body = { type: "BODY" as const, text: "Hi {{name}}!" };
 const buttons = {
@@ -59,38 +78,53 @@ async function asked<T>(
   }
 }
 
-Deno.test("a sample that is Meta's link is uploaded again, and the rest stays", async () => {
+/** An upload as Meta is asked for it: opened, then sent. */
+const upload = (query: string, bytes: number) => [
+  {
+    url: `https://graph.facebook.com/v24.0/app/uploads?${query}`,
+    authorization: "OAuth token",
+    bytes: 0,
+  },
+  {
+    url: "https://graph.facebook.com/v24.0/upload:session",
+    authorization: "OAuth token",
+    bytes,
+  },
+];
+
+Deno.test("a stored sample is uploaded, and the rest stays", async () => {
   const { result, requests } = await asked(() =>
-    withSampleHandles([header(LINK), body, buttons], "token", ["app"])
+    handles([header(STORED), body, buttons])
   );
 
   deepStrictEqual(result, [header("4:handle"), body, buttons]);
+  deepStrictEqual(
+    requests,
+    upload("file_name=a1b2.png&file_length=5&file_type=image%2Fpng", 5),
+  );
+});
+
+Deno.test("a sample that is Meta's link is uploaded again", async () => {
+  const { result, requests } = await asked(() => handles([header(LINK), body]));
+
+  deepStrictEqual(result, [header("4:handle"), body]);
   deepStrictEqual(requests, [
     { url: LINK, authorization: null, bytes: 0 },
-    {
-      url:
-        "https://graph.facebook.com/v24.0/app/uploads?file_name=97_n.jpg&file_length=7&file_type=image%2Fjpeg",
-      authorization: "OAuth token",
-      bytes: 0,
-    },
-    {
-      url: "https://graph.facebook.com/v24.0/upload:session",
-      authorization: "OAuth token",
-      bytes: 7,
-    },
+    ...upload("file_name=97_n.jpg&file_length=7&file_type=image%2Fjpeg", 7),
   ]);
 });
 
 Deno.test("so is each card's of a carousel", async () => {
-  const carousel = (sample: string): Components => [body, {
+  const carousel = (...samples: string[]): Components => [body, {
     type: "CAROUSEL",
-    cards: [{ components: [header(sample), body] }, { components: [body] }],
+    cards: [
+      ...samples.map((sample) => ({ components: [header(sample), body] })),
+      { components: [body] },
+    ],
   }];
-  const { result } = await asked(() =>
-    withSampleHandles(carousel(LINK), "token", ["app"])
-  );
+  const { result } = await asked(() => handles(carousel(LINK, STORED)));
 
-  deepStrictEqual(result, carousel("4:handle"));
+  deepStrictEqual(result, carousel("4:handle", "4:handle"));
 });
 
 Deno.test("a handle, or a link that is not Meta's, goes as it is", async () => {
@@ -102,9 +136,7 @@ Deno.test("a handle, or a link that is not Meta's, goes as it is", async () => {
       "http://scontent.whatsapp.net/a.jpg",
     ]
   ) {
-    const { result, requests } = await asked(() =>
-      withSampleHandles([header(sample)], "token", ["app"])
-    );
+    const { result, requests } = await asked(() => handles([header(sample)]));
     deepStrictEqual(result, [header(sample)]);
     strictEqual(requests.length, 0);
   }
@@ -112,7 +144,7 @@ Deno.test("a handle, or a link that is not Meta's, goes as it is", async () => {
 
 Deno.test("with several apps, the upload is opened in the token's", async () => {
   const { result } = await asked(
-    () => withSampleHandles([header(LINK)], "token", ["other", "app"]),
+    () => handles([header(LINK)], ["other", "app"]),
     (url) =>
       url.includes("/other/uploads")
         ? Response.json({ error: { code: 190 } }, { status: 400 })
@@ -121,10 +153,10 @@ Deno.test("with several apps, the upload is opened in the token's", async () => 
   deepStrictEqual(result, [header("4:handle")]);
 });
 
-Deno.test("a sample that can't be uploaded refuses the edit", async () => {
+Deno.test("a sample that can't be read or uploaded refuses the template", async () => {
   await rejects(
     asked(
-      () => withSampleHandles([header(LINK)], "token", ["app"]),
+      () => handles([header(LINK)]),
       (url) =>
         url.includes("/uploads?")
           ? Response.json({ error: { code: 100 } }, { status: 400 })
@@ -134,10 +166,17 @@ Deno.test("a sample that can't be uploaded refuses the edit", async () => {
   );
   await rejects(
     asked(
-      () => withSampleHandles([header(LINK)], "token", ["app"]),
+      () => handles([header(LINK)]),
       (url) =>
         url === LINK ? new Response("expired", { status: 403 }) : undefined,
     ),
     { status: 502 },
+  );
+  await rejects(
+    asked(() => handles([header(STORED.replace("a1b2", "gone"))])),
+    {
+      status: 400,
+      message: "Could not read the template's sample file from storage",
+    },
   );
 });
