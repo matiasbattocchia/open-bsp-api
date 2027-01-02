@@ -515,7 +515,7 @@ don't belong to).
 <p>
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/self-host-still.webp">
-  <img src="readme/self-host.webp" alt="Bernardo in front of a house of their own, which is a server" width="100%">
+  <img src="readme/self-host.webp" alt="Bernardo in front of a house of their own, a server with a bird singing on its garden roof" width="100%">
 </picture>
 </p>
 
