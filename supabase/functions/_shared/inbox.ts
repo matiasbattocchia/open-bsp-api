@@ -71,6 +71,7 @@ type Content = {
   header?: string | { type: string };
   footer?: string;
   buttons?: { title: string }[];
+  cards?: Content[]; // a carousel's, each with a header, a text and buttons
 };
 
 type Row = {
@@ -980,17 +981,23 @@ function artifacts(content: Content): string {
     .join("");
 }
 
-/** A template as the contact saw it: header, body, footer and buttons. */
-function template(content: Content, data: Record<string, unknown>): string {
+/**
+ * A template as the contact saw it, under `title`: header, body, footer and
+ * buttons, and then a carousel's cards, each the same way.
+ */
+function template(content: Content, title: string): string {
   const header = typeof content.header === "string"
     ? `*${content.header}*`
     : content.header && `(${content.header.type})`;
   return [
-    `(template ${data.name})`,
+    title,
     header,
     content.text,
     content.footer && `_${content.footer}_`,
     content.buttons?.map((b) => `[${b.title}]`).join(" "),
+    ...(content.cards ?? []).map((card, i) =>
+      template(card, `(card ${i + 1})`)
+    ),
   ].filter(Boolean).join("\n");
 }
 
@@ -1067,7 +1074,7 @@ function formatPart(content: Content): string {
             ((data.selected ?? []) as string[]).join(", ") || "withdrawn"
           })`;
         case "template":
-          return template(content, data);
+          return template(content, `(template ${data.name})`);
         default:
           return content.text ?? `(${content.kind})`;
       }

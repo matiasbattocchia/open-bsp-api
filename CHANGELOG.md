@@ -27,9 +27,9 @@
   `extra` (`synced.name`, else `name`). `contacts` webhooks are gone.
 - A WhatsApp template message is refused at insert (400) when the account has no
   such approved template, a value it takes is missing (a variable's, its
-  header's file, a link's end), or it is marketing and the contact stopped the
-  account's marketing messages; its `text` is the rendered body, beside
-  `header`, `footer` and `buttons`.
+  header's file, a link's end, a carousel's card), or it is marketing and the
+  contact stopped the account's marketing messages; its `text` is the rendered
+  body, beside `header`, `footer`, `buttons` and `cards`.
 - The connector webhook reads a chat's lines about itself from `rooms`
   (`{address, name?, view?}`); `groups` is no longer read.
 - `webhooks.table_name` is deprecated and will be removed: a webhook lists its

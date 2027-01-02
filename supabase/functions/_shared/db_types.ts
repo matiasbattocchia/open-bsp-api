@@ -2280,8 +2280,16 @@ export type Database = {
         Args: { extra: Json; service: Database["public"]["Enums"]["service"] }
         Returns: number
       }
+      fill_template_cards: {
+        Args: { _cards: Json; _given: Json }
+        Returns: Json
+      }
+      fill_template_parts: {
+        Args: { _given: Json; _parts: Json }
+        Returns: Json
+      }
       fill_template_text: {
-        Args: { _part: string; _template: string; _text: string; _values: Json }
+        Args: { _text: string; _values: Json }
         Returns: string
       }
       fill_whatsapp_template: {
@@ -2403,6 +2411,18 @@ export type Database = {
           organization_address: string
           organization_id: string
         }
+        Returns: string[]
+      }
+      template_cards_problem: {
+        Args: { _cards: Json; _given: Json; _template: string }
+        Returns: string[]
+      }
+      template_link_value: {
+        Args: { _components: Json; _index: number }
+        Returns: string
+      }
+      template_parts_problem: {
+        Args: { _given: Json; _parts: Json; _template: string }
         Returns: string[]
       }
       template_text_problem: {

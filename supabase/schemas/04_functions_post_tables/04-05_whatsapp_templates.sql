@@ -68,9 +68,9 @@ as $$
 $$;
 
 -- What is wrong with a template message's values for the template, as
--- [message, hint], or null when they fit: one for each variable of its texts
--- (see template_text_problem), its header's file, and the end of each link
--- that is left open. Meta refuses a message without them.
+-- [message, hint], or null when they fit: its own parts' (see
+-- template_parts_problem), then its carousel's cards' (see
+-- template_cards_problem). Meta refuses a message without them.
 create function public.whatsapp_template_problem(
   _template public.whatsapp_templates,
   _content jsonb
@@ -86,71 +86,28 @@ as $$
     when jsonb_typeof(g.components) <> 'array' then
       array['The template''s data.components is not a list', null]
     else coalesce(
-      public.template_text_problem(
-        _template.name, 'header',
-        (select c->>'text' from jsonb_array_elements(_template.components) c
-         where c->>'type' = 'HEADER'
-           and coalesce(c->>'format', 'TEXT') = 'TEXT'
-         limit 1),
-        (select c->'parameters' from jsonb_array_elements(g.components) c
-         where c->>'type' = 'header' limit 1)
+      public.template_parts_problem(
+        _template.name, _template.components, g.components
       ),
       (
-        select array[
-          format('The template %s needs the %s of its header', _template.name, h.kind),
-          format(
-            '{"type": "header", "parameters": [{"type": "%1$s", "%1$s": {"link": "..."}}]}',
-            h.kind
-          )
-        ]
-        from (
-          select lower(c->>'format') as kind
-          from jsonb_array_elements(_template.components) c
-          where c->>'type' = 'HEADER'
-            and c->>'format' in ('IMAGE', 'VIDEO', 'DOCUMENT')
-          limit 1
-        ) h
-        where not jsonb_path_exists(
-          g.components,
-          '$[*] ? (@.type == "header").parameters[*] ? (@.type == $kind)',
-          jsonb_build_object('kind', h.kind)
+        select public.template_cards_problem(
+          _template.name,
+          c->'cards',
+          (select v->'cards' from jsonb_array_elements(g.components) v
+           where v->>'type' = 'carousel' limit 1)
         )
-      ),
-      public.template_text_problem(
-        _template.name, 'body',
-        (select c->>'text' from jsonb_array_elements(_template.components) c
-         where c->>'type' = 'BODY' limit 1),
-        (select c->'parameters' from jsonb_array_elements(g.components) c
-         where c->>'type' = 'body' limit 1)
-      ),
-      (
-        select array[
-          format(
-            'The template %s needs the end of the link of its button "%s"',
-            _template.name, b.button->>'text'
-          ),
-          format(
-            '{"type": "button", "sub_type": "url", "index": "%s", "parameters": [{"type": "text", "text": "..."}]}',
-            b.place - 1
-          )
-        ]
-        from jsonb_array_elements(_template.components) c,
-          jsonb_array_elements(c->'buttons') with ordinality b(button, place)
-        where c->>'type' = 'BUTTONS'
-          and b.button->>'url' like '%{{%'
-          and public.template_link_value(g.components, b.place - 1) is null
-        order by b.place
-        limit 1
+        from jsonb_array_elements(_template.components) c
+        where c->>'type' = 'CAROUSEL' limit 1
       )
     )
   end
   from given g
 $$;
 
--- A template message's content filled from the template: its body into
--- `text`, beside its header (a text, or {"type": "image"} and the like for
--- media), footer and buttons, a link's with its whole url. Values that don't
--- fit the template raise (see whatsapp_template_problem).
+-- A template message's content filled from the template: `text`, `header`,
+-- `footer` and `buttons` (see fill_template_parts) and a carousel's `cards`,
+-- each with its own. Values that don't fit the template raise (see
+-- whatsapp_template_problem).
 create function public.fill_whatsapp_template(
   _template public.whatsapp_templates,
   _content jsonb
@@ -162,8 +119,6 @@ as $$
 declare
   _problem text[] := public.whatsapp_template_problem(_template, _content);
   _components jsonb := coalesce(_content #> '{data,components}', '[]'::jsonb);
-  _header jsonb;
-  _part jsonb;
 begin
   if _problem[2] is not null then
     raise exception using
@@ -176,51 +131,14 @@ begin
       message = _problem[1];
   end if;
 
-  _part := (
-    select c from jsonb_array_elements(_template.components) c
-    where c->>'type' = 'HEADER' limit 1
-  );
-
-  if coalesce(_part->>'format', 'TEXT') = 'TEXT' then
-    _header := to_jsonb(public.fill_template_text(
-      _part->>'text',
-      (select c->'parameters' from jsonb_array_elements(_components) c
-       where c->>'type' = 'header' limit 1)
-    ));
-  else
-    _header := jsonb_build_object('type', lower(_part->>'format'));
-  end if;
-
-  return (_content - 'text' - 'header' - 'footer' - 'buttons')
+  return (_content - 'text' - 'header' - 'footer' - 'buttons' - 'cards')
+    || public.fill_template_parts(_template.components, _components)
     || jsonb_strip_nulls(jsonb_build_object(
-      'header', _header,
-      'text', public.fill_template_text(
-        (select c->>'text' from jsonb_array_elements(_template.components) c
-         where c->>'type' = 'BODY' limit 1),
-        (select c->'parameters' from jsonb_array_elements(_components) c
-         where c->>'type' = 'body' limit 1)
-      ),
-      'footer', (
-        select c->>'text' from jsonb_array_elements(_template.components) c
-        where c->>'type' = 'FOOTER' limit 1
-      ),
-      'buttons', (
-        select jsonb_agg(
-          jsonb_build_object(
-            'type', lower(b.button->>'type'),
-            'title', b.button->>'text',
-            'url', case
-              when b.button->>'url' like '%{{%' then
-                split_part(b.button->>'url', '{{', 1)
-                  || public.template_link_value(_components, b.place - 1)
-              else b.button->>'url'
-            end
-          )
-          order by b.place
-        )
-        from jsonb_array_elements(_template.components) c,
-          jsonb_array_elements(c->'buttons') with ordinality b(button, place)
-        where c->>'type' = 'BUTTONS'
+      'cards', public.fill_template_cards(
+        (select c->'cards' from jsonb_array_elements(_template.components) c
+         where c->>'type' = 'CAROUSEL' limit 1),
+        (select c->'cards' from jsonb_array_elements(_components) c
+         where c->>'type' = 'carousel' limit 1)
       )
     ));
 end;
@@ -232,9 +150,9 @@ $$;
 -- whatsapp_template_problem) and, if it is marketing, go to a contact who has
 -- not stopped marketing messages. Its body goes into the content's text,
 -- beside its header (a text, or {"type": "image"} and the like for media),
--- footer and buttons, for whoever shows or reads the message later: templates
--- change, and a reply makes sense next to what was asked. `data` stays as
--- written; it is what Meta receives.
+-- footer, buttons and cards, for whoever shows or reads the message later:
+-- templates change, and a reply makes sense next to what was asked. `data`
+-- stays as written; it is what Meta receives.
 --
 -- An account whose templates were never read has no copy to check against:
 -- its messages go as written, and Meta judges them.

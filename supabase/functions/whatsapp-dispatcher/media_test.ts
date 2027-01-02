@@ -175,6 +175,41 @@ test("a template's file goes up, and a link or a text stays as it is", async () 
   }
 });
 
+test("the file of each of a carousel's cards goes up", async () => {
+  const carousel = (header: Json) => ({
+    name: "sale",
+    language: { code: "en" },
+    components: [
+      { type: "body", parameters: [{ type: "text", text: "Ana" }] },
+      {
+        type: "carousel",
+        cards: [0, 1].map((card_index) => ({
+          card_index,
+          components: [
+            { type: "header", parameters: [header] },
+            {
+              type: "button",
+              sub_type: "url",
+              index: "0",
+              parameters: [{ type: "text", text: `sale/${card_index}` }],
+            },
+          ],
+        })),
+      },
+    ],
+  });
+
+  deepStrictEqual(
+    await sent((link) => ({
+      version: "1",
+      type: "data",
+      kind: "template",
+      data: carousel({ type: "image", image: { link } }),
+    })),
+    carousel({ type: "image", image: { id: "media.1" } }),
+  );
+});
+
 test("a file too large for WhatsApp says so", async () => {
   deepStrictEqual(
     await sent((link) => ({

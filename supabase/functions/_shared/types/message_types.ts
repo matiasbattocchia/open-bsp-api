@@ -318,11 +318,18 @@ export type OutgoingInteractivePart = DataPart<
  * A WhatsApp template. `data` is what Meta receives; the rest is the template
  * as the contact sees it, filled in at insert from the account's copy of its
  * templates (public.whatsapp_templates): the body in `text`, beside the
- * header (a text, or the kind of media), footer and buttons.
+ * header (a text, or the kind of media), footer and buttons. A carousel's
+ * `cards` go under them, in order, each with its own.
  */
-type TemplatePart = DataPart<"template", Template> & {
-  header?: string | { type: "image" | "video" | "document" | "location" };
+type TemplatePart = DataPart<"template", Template> & TemplateShown & {
   footer?: string;
+  cards?: (TemplateShown & { text?: string })[];
+};
+
+type TemplateShown = {
+  header?: string | {
+    type: "image" | "video" | "document" | "location" | "product";
+  };
   buttons?: {
     type: string; // quick_reply, url, phone_number...
     title: string;

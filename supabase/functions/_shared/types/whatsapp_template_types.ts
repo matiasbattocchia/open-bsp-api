@@ -183,8 +183,19 @@ type TemplateButton =
     }
   );
 
+type TemplateComponent = TemplateHeader | TemplateBody | TemplateButton;
+
+/** What each card of a carousel takes: one for each of the template's. */
+type TemplateCarousel = {
+  type: "carousel";
+  cards: {
+    card_index: number; // its place, from 0
+    components: TemplateComponent[];
+  }[];
+};
+
 export type Template = {
-  components?: (TemplateHeader | TemplateBody | TemplateButton)[];
+  components?: (TemplateComponent | TemplateCarousel)[];
   language: {
     code: string; // es, es_AR, etc
     policy: "deterministic";

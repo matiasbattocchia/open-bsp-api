@@ -271,8 +271,9 @@ function headerMedia(header: { type: string }) {
 
 /**
  * Uploads what a message sends from storage: a file, or the one in the header
- * of an interactive message or a template, which then name it by its media id.
- * An external URL (http/https) is sent as a `link` instead, untouched.
+ * of an interactive message, a template or a template's card, which then name
+ * it by its media id. An external URL (http/https) is sent as a `link`
+ * instead, untouched.
  */
 async function uploadMediaItem({
   message,
@@ -307,7 +308,13 @@ async function uploadMediaItem({
       headers.push(content.data.header);
     }
   } else if (content.type === "data" && content.kind === "template") {
-    for (const component of content.data.components ?? []) {
+    const components = (content.data.components ?? []).flatMap((component) =>
+      component.type === "carousel"
+        ? component.cards.flatMap((card) => card.components ?? [])
+        : component
+    );
+
+    for (const component of components) {
       if (component.type === "header") {
         headers.push(...(component.parameters ?? []));
       }

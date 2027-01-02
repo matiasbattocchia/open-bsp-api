@@ -1146,7 +1146,26 @@ insert into public.whatsapp_templates (organization_id, waba_id, name, language,
      {"type": "BUTTONS", "buttons": [
        {"type": "QUICK_REPLY", "text": "Save me one"},
        {"type": "URL", "text": "See it", "url": "https://minecraft.wiki/w/{{1}}", "example": ["https://minecraft.wiki/w/Emerald"]},
-       {"type": "PHONE_NUMBER", "text": "Call us", "phone_number": "+541133525000"}]}]')
+       {"type": "PHONE_NUMBER", "text": "Call us", "phone_number": "+541133525000"}]}]'),
+  -- A carousel: each card's picture is given too, each time it is sent.
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '309222208943804', 'market_week', 'en', '1290000000000003', 'APPROVED', 'MARKETING',
+   '[{"type": "BODY", "text": "Hi {{name}}! This week at *Jaspers Market*:",
+      "example": {"body_text_named_params": [{"param_name": "name", "example": "Ocelot"}]}},
+     {"type": "CAROUSEL", "cards": [
+       {"components": [
+         {"type": "HEADER", "format": "IMAGE",
+          "example": {"header_handle": ["https://minecraft.wiki/images/Emerald_JE3_BE3.png"]}},
+         {"type": "BODY", "text": "Emeralds, two for one"},
+         {"type": "BUTTONS", "buttons": [
+           {"type": "QUICK_REPLY", "text": "Save me one"},
+           {"type": "URL", "text": "See it", "url": "https://minecraft.wiki/w/{{1}}", "example": ["https://minecraft.wiki/w/Emerald"]}]}]},
+       {"components": [
+         {"type": "HEADER", "format": "IMAGE",
+          "example": {"header_handle": ["https://minecraft.wiki/images/Diamond_Sword_JE3_BE3.png"]}},
+         {"type": "BODY", "text": "Diamond swords, Sharpness V"},
+         {"type": "BUTTONS", "buttons": [
+           {"type": "QUICK_REPLY", "text": "Save me one"},
+           {"type": "URL", "text": "See it", "url": "https://minecraft.wiki/w/{{1}}", "example": ["https://minecraft.wiki/w/Diamond_Sword"]}]}]}]}]')
 ;
 
 -- Parrot, by the name WhatsApp gave with the answer.
