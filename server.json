@@ -1,0 +1,27 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.matiasbattocchia/openbsp",
+  "title": "OpenBSP",
+  "description": "Answer WhatsApp and Instagram messages, publish posts and reach the whole OpenBSP API",
+  "version": "2.0.0",
+  "websiteUrl": "https://openbsp.dev",
+  "repository": {
+    "url": "https://github.com/matiasbattocchia/open-bsp-api",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://openbsp.dev/bernardo.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "960x960"
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://api.openbsp.dev/mcp"
+    }
+  ]
+}

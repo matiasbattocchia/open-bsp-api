@@ -1,8 +1,8 @@
 <p>
-<picture>
+<a href="https://openbsp.dev"><picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="readme/banner-still.webp">
   <img src="readme/banner.webp" alt="Bernardo, a hermit crab with a server for a shell, waves from a beach at sunset" width="100%">
-</picture>
+</picture></a>
 </p>
 
 <h1 align="center">OpenBSP API</h1>
@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://openbsp.dev"><img src="https://img.shields.io/badge/website-openbsp.dev-f8d338.svg?labelColor=2a1230" alt="Website: openbsp.dev"></a>&nbsp;
   <a href="https://unlicense.org/"><img src="https://img.shields.io/badge/license-Unlicense-c26a3d.svg?labelColor=2a1230" alt="License: Unlicense"></a>&nbsp;
   <a href="https://github.com/matiasbattocchia/open-bsp-api/stargazers"><img src="https://img.shields.io/github/stars/matiasbattocchia/open-bsp-api?style=flat&color=f8d338&labelColor=2a1230" alt="GitHub Stars"></a>&nbsp;
   <a href="https://github.com/matiasbattocchia/open-bsp-api/commits/main"><img src="https://img.shields.io/github/last-commit/matiasbattocchia/open-bsp-api?color=c26a3d&labelColor=2a1230" alt="Last Commit"></a>&nbsp;
