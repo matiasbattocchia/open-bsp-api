@@ -1132,7 +1132,12 @@ insert into public.whatsapp_templates (organization_id, waba_id, name, language,
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '309222208943804', 'emerald_sale', 'en', '1290000000000001', 'APPROVED', 'MARKETING',
    '[{"type": "BODY", "text": "Hi {{name}}! Emeralds are *two for one* this week at Jaspers Market.",
       "example": {"body_text_named_params": [{"param_name": "name", "example": "Ocelot"}]}},
-     {"type": "FOOTER", "text": "Jaspers Market"}]')
+     {"type": "FOOTER", "text": "Jaspers Market"}]'),
+  -- Its picture is given each time it is sent.
+  ('3a182d8d-d6d8-44bd-b021-029915476b8c', '309222208943804', 'new_arrivals', 'en', '1290000000000002', 'APPROVED', 'MARKETING',
+   '[{"type": "HEADER", "format": "IMAGE"},
+     {"type": "BODY", "text": "Hi {{name}}! Look what just arrived at Jaspers Market.",
+      "example": {"body_text_named_params": [{"param_name": "name", "example": "Ocelot"}]}}]')
 ;
 
 -- Parrot, by the name WhatsApp gave with the answer.

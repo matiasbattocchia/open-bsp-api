@@ -716,9 +716,9 @@ async function dispatch(
       const metaCode = metaError?.code;
       const isRetryable = metaCode != null &&
         RETRYABLE_META_CODES.has(metaCode);
-      const errorDetail: Json = isWhatsAppError
-        ? error.cause as Json
-        : errorMessage;
+      // Meta's own words, or ours when it wasn't asked (a file too large).
+      const errorDetail = (isWhatsAppError && error.cause as Json) ||
+        errorMessage;
 
       if (isRetryable) {
         // Transient: record the error for user visibility but keep retryable (no "failed" key).

@@ -25,8 +25,11 @@ async function dispatcher() {
   return handler;
 }
 
-/** The message WhatsApp gets of a content, whose stored files are `stored`. */
-async function sent(content: (stored: string) => Json) {
+/**
+ * The message WhatsApp gets of a content, whose stored files are `stored` and
+ * hold so many bytes; or the errors it is left with.
+ */
+async function sent(content: (stored: string) => Json, bytes = 6) {
   const client = createUnsecureClient();
   const organization_address = `5550${Math.floor(Math.random() * 1e8)}`;
   const { data: { id: organization_id } } = await client
@@ -69,7 +72,7 @@ async function sent(content: (stored: string) => Json) {
     globalThis.fetch = async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
       if (url.includes("/storage/v1/object/")) {
-        return new Response("a file", {
+        return new Response(new Uint8Array(bytes), {
           headers: { "content-type": "image/jpeg" },
         });
       }
@@ -93,7 +96,15 @@ async function sent(content: (stored: string) => Json) {
     );
     await response.body?.cancel();
 
-    return payload && payload[payload.type];
+    if (payload) return payload[payload.type];
+
+    const { data: { status } } = await client
+      .from("messages")
+      .select("status")
+      .eq("id", record.id)
+      .single()
+      .throwOnError();
+    return (status as { errors?: Json }).errors;
   } finally {
     globalThis.fetch = fetch;
     // An organization with a connected account is not deleted.
@@ -164,7 +175,19 @@ test("a template's file goes up, and a link or a text stays as it is", async () 
   }
 });
 
-test("so does an interactive message's", async () => {
+test("a file too large for WhatsApp says so", async () => {
+  deepStrictEqual(
+    await sent((link) => ({
+      version: "1",
+      type: "data",
+      kind: "template",
+      data: template({ type: "image", image: { link } }),
+    }), 6_000_000),
+    ["File too large for WhatsApp: 6.0 MB (limit: 5.0 MB for image)"],
+  );
+});
+
+test("an interactive message's file goes up too", async () => {
   const buttons = (header: Json) => ({
     type: "button",
     header,

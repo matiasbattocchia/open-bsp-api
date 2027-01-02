@@ -36,15 +36,23 @@ export type TemplateData = {
   quality_score?: { score: string; date?: number };
 };
 
-type HeaderComponent = {
-  type: "HEADER";
-  text: string;
-  format: "TEXT"; // TODO: other formats such as image - cabra 2024/09/12
-  example?: {
-    header_text?: [string]; // numbered variables ({{1}})
-    header_text_named_params?: NamedExample[]; // named ones ({{first_name}})
+type HeaderComponent =
+  | {
+    type: "HEADER";
+    format: "TEXT";
+    text: string;
+    example?: {
+      header_text?: [string]; // numbered variables ({{1}})
+      header_text_named_params?: NamedExample[]; // named ones ({{first_name}})
+    };
+  }
+  // What it shows is given each time the template is sent.
+  | {
+    type: "HEADER";
+    format: "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION";
+    text?: undefined;
+    example?: undefined;
   };
-};
 
 type NamedExample = {
   param_name: string;
