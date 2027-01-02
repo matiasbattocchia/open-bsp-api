@@ -18,10 +18,7 @@ import { downloadFromStorage } from "../_shared/media.ts";
 import { commitDispatchedMessage, refuseSend } from "../_shared/dispatch.ts";
 import { Json } from "../_shared/db_types.ts";
 import type { OrganizationAddressIssue } from "../_shared/types/extra_types.ts";
-import type {
-  InteractiveHeader,
-  InteractiveMediaRef,
-} from "../_shared/types/whatsapp_endpoint_types.ts";
+import type { InteractiveMediaRef } from "../_shared/types/whatsapp_endpoint_types.ts";
 import { markdownToWhatsApp } from "../_shared/markdown.ts";
 import { syncTemplates } from "../_shared/whatsapp_templates.ts";
 import { clearDeadToken } from "../_shared/connections.ts";
@@ -260,24 +257,22 @@ async function uploadToWhatsApp({
   return mediaMetadata.id;
 }
 
-/** The file an interactive message's media header shows. */
-function headerMedia(
-  header: Exclude<InteractiveHeader, { type: "text" }>,
-): InteractiveMediaRef {
+/** The file a header shows, an interactive message's or a template's. */
+function headerMedia(header: { type: string }) {
   switch (header.type) {
     case "image":
-      return header.image;
     case "video":
-      return header.video;
     case "document":
-      return header.document;
+      return (header as Record<string, unknown>)[header.type] as
+        | InteractiveMediaRef
+        | undefined;
   }
 }
 
 /**
- * Uploads what a message sends from storage: a file, or an interactive
- * message's media header, which then name it by its media id. An external
- * URL (http/https) is sent as a `link` instead, untouched.
+ * Uploads what a message sends from storage: a file, or the one in the header
+ * of an interactive message or a template, which then name it by its media id.
+ * An external URL (http/https) is sent as a `link` instead, untouched.
  */
 async function uploadMediaItem({
   message,
@@ -305,22 +300,34 @@ async function uploadMediaItem({
     return message;
   }
 
+  const headers: { type: string }[] = [];
+
   if (content.type === "data" && content.kind === "interactive") {
-    const header = "header" in content.data ? content.data.header : undefined;
-
-    if (header && header.type !== "text") {
-      const media = headerMedia(header);
-
-      if ("link" in media && !isExternalUri(media.link)) {
-        const id = await uploadToWhatsApp({
-          client,
-          uri: media.link,
-          kind: header.type,
-          access_token,
-          phone_number_id,
-        });
-        Object.assign(header, { [header.type]: { id } });
+    if ("header" in content.data && content.data.header) {
+      headers.push(content.data.header);
+    }
+  } else if (content.type === "data" && content.kind === "template") {
+    for (const component of content.data.components ?? []) {
+      if (component.type === "header") {
+        headers.push(...(component.parameters ?? []));
       }
+    }
+  }
+
+  for (const header of headers) {
+    const media = headerMedia(header);
+
+    if (media && "link" in media && !isExternalUri(media.link)) {
+      // A document keeps its filename.
+      const { link: uri, ...rest } = media;
+      const id = await uploadToWhatsApp({
+        client,
+        uri,
+        kind: header.type,
+        access_token,
+        phone_number_id,
+      });
+      Object.assign(header, { [header.type]: { ...rest, id } });
     }
   }
 
