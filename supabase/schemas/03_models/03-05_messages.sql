@@ -134,6 +134,15 @@ create index messages_org_updated_at_idx
 on public.messages
 using btree (organization_id, updated_at, id);
 
+-- An organization's messages by when they were said, newest first, whatever
+-- else the read asks of them: the last one of an account, the latest files
+-- (`organization_id=eq.…&organization_address=eq.…&order=timestamp.desc`).
+-- messages_timestamp_idx has the order too, but through every organization's
+-- messages: a read whose few rows are old times out.
+create index messages_org_timestamp_idx
+on public.messages
+using btree (organization_id, timestamp desc);
+
 create index messages_org_conv_timestamp_idx
 on public.messages
 using btree (organization_id, conversation_id, timestamp desc);
