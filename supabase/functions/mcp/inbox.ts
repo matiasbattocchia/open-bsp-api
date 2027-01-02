@@ -6,6 +6,8 @@ import {
   createLookup,
   createPost,
   FIRST_LOOK_BACK_MS,
+  isConversationId,
+  noConversation,
   postFileFromUrl,
   readConversation,
   type Reader,
@@ -21,17 +23,19 @@ import { standingNotices, tellNotices } from "./notices.ts";
 
 /** The conversation, if the caller may see it. */
 async function conversation(caller: Caller, orgId: string, id: string) {
-  const { data: conv } = await caller.supabase
-    .from("conversations")
-    .select(
-      "id, organization_id, service, organization_address, address, name, type",
-    )
-    .eq("organization_id", orgId)
-    .eq("id", id)
-    .maybeSingle()
-    .throwOnError();
+  const { data: conv } = isConversationId(id)
+    ? await caller.supabase
+      .from("conversations")
+      .select(
+        "id, organization_id, service, organization_address, address, name, type",
+      )
+      .eq("organization_id", orgId)
+      .eq("id", id)
+      .maybeSingle()
+      .throwOnError()
+    : { data: null };
 
-  if (!conv) throw new Error(`Conversation ${id} not found`);
+  if (!conv) throw new Error(noConversation(id));
   return conv;
 }
 
@@ -102,8 +106,16 @@ export async function reply(
   if (!args.text) throw new Error("text is required");
 
   // The conversation says where the message goes: its service, the account
-  // that holds it, and the peer.
-  const conv = await conversation(caller, orgId, args.conversation_id);
+  // that holds it, and the peer. An organization's AI agent comes with a key,
+  // and may be looking for the very chat it is in.
+  const conv = await conversation(caller, orgId, args.conversation_id)
+    .catch((error: Error) => {
+      if (caller.kind === "key") {
+        error.message +=
+          " An AI agent doesn't need this tool to answer whoever just wrote to it: what it answers goes to them.";
+      }
+      throw error;
+    });
 
   // Filed where it goes: an answer to a comment with the comment, in its
   // post's publication.

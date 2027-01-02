@@ -613,6 +613,18 @@ export type ReplyContent = {
   re_message_id?: string;
 };
 
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+/** Whether a conversation_id is an id at all; a query with another one fails. */
+export const isConversationId = (id: string) => UUID.test(id);
+
+/** What a tool says of a conversation_id that names no conversation. */
+export function noConversation(id: string): string {
+  return `There is no conversation ${id}. conversation_id is the id of a conversation, as inbox gives it on each line and query as conversations.id${
+    isConversationId(id) ? "" : ", not a phone number, a username or a name"
+  }.`;
+}
+
 /** A reply, and the conversation it is filed in. */
 export type Reply = {
   content: ReplyContent;

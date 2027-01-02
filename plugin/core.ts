@@ -13,6 +13,8 @@ import {
   type CreatedPost,
   createLookup,
   createPost,
+  isConversationId,
+  noConversation,
   POST_EXTENSIONS,
   type PostFile,
   postFileFromUrl,
@@ -55,17 +57,19 @@ export async function sendReply(
 
   // The conversation says where the message goes: its service, the account
   // that holds it, and the peer.
-  const { data: conv } = await supabase
-    .from("conversations")
-    .select(
-      "id, organization_id, service, organization_address, address, name, type",
-    )
-    .eq("organization_id", org.orgId)
-    .eq("id", conversationId)
-    .maybeSingle()
-    .throwOnError();
+  const { data: conv } = isConversationId(conversationId)
+    ? await supabase
+      .from("conversations")
+      .select(
+        "id, organization_id, service, organization_address, address, name, type",
+      )
+      .eq("organization_id", org.orgId)
+      .eq("id", conversationId)
+      .maybeSingle()
+      .throwOnError()
+    : { data: null };
 
-  if (!conv) throw new Error(`Conversation ${conversationId} not found`);
+  if (!conv) throw new Error(noConversation(conversationId));
 
   // Filed where it goes: an answer to a comment with the comment, in its
   // post's publication.

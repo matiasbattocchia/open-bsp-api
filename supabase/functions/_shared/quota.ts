@@ -122,16 +122,21 @@ export function describeQuota(
     }.`
     : null;
 
-  const lines = [
-    summary,
-    effect,
-    ...(renewal ? [renewal] : []),
-    "A higher plan raises the limit.",
-  ];
+  // AI credits come once, and no plan brings more of them.
+  const solution = alert.product_id === "ai_credits"
+    ? {
+      line:
+        "Add your AI provider's API key to each agent and it goes on answering, on any plan.",
+      action: { label: "See agents", url: `${appUrl}/agents` },
+    }
+    : {
+      line: "A higher plan raises the limit.",
+      action: { label: "See plans", url: `${appUrl}/settings/plans` },
+    };
 
   return {
     subject,
-    lines,
-    action: { label: "See plans", url: `${appUrl}/settings/plans` },
+    lines: [summary, effect, ...(renewal ? [renewal] : []), solution.line],
+    action: solution.action,
   };
 }

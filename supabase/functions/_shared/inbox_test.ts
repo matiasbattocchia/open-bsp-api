@@ -5,7 +5,14 @@
 //   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=<its key> \
 //     deno test --allow-env --allow-net _shared/inbox_test.ts
 import { deepStrictEqual } from "node:assert/strict";
-import { readConversation, readInbox, readReach, unsendable } from "./inbox.ts";
+import {
+  isConversationId,
+  noConversation,
+  readConversation,
+  readInbox,
+  readReach,
+  unsendable,
+} from "./inbox.ts";
 import {
   createUnsecureClient,
   type Json,
@@ -121,6 +128,26 @@ test("a row with nothing in it is no message of the chat", async () => {
       },
     );
   }
+});
+
+Deno.test("a conversation_id that isn't one is told what one is", () => {
+  const where =
+    "conversation_id is the id of a conversation, as inbox gives it on each line and query as conversations.id";
+  const unknown = "0f9c9f6e-3b0a-4b7e-9d43-0a4f0f1f2a3b";
+
+  deepStrictEqual(
+    [unknown, "5491155550101"].map((id) => [
+      isConversationId(id),
+      noConversation(id),
+    ]),
+    [
+      [true, `There is no conversation ${unknown}. ${where}.`],
+      [
+        false,
+        `There is no conversation 5491155550101. ${where}, not a phone number, a username or a name.`,
+      ],
+    ],
+  );
 });
 
 Deno.test("a group that takes only its admins' messages takes no reply", async () => {
