@@ -28,6 +28,7 @@ export type TemplateData = {
     | HeaderComponent
     | FooterComponent
     | ButtonsComponent
+    | CarouselComponent
   )[];
   sub_category: "CUSTOM";
   // Named variables ({{first_name}}) or numbered ({{1}}), set at creation.
@@ -51,7 +52,13 @@ type HeaderComponent =
     type: "HEADER";
     format: "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION";
     text?: undefined;
-    example?: undefined;
+    example?: {
+      // The sample Meta reviews: written as the handle of an upload, read as
+      // a link.
+      header_handle?: [string];
+      header_text?: undefined;
+      header_text_named_params?: undefined;
+    };
   };
 
 type NamedExample = {
@@ -75,12 +82,31 @@ type FooterComponent = {
 
 type ButtonsComponent = {
   type: "BUTTONS";
-  buttons: QuickReply[]; // TODO: call to action buttons - cabra 2024/09/12
+  buttons: TemplateDataButton[];
 };
 
-type QuickReply = {
-  type: "QUICK_REPLY";
-  text: string;
+export type TemplateDataButton =
+  // A url may end in a variable ({{1}}), whose example is the whole link.
+  | { type: "URL"; text: string; url: string; example?: [string] }
+  | { type: "PHONE_NUMBER"; text: string; phone_number: string }
+  | {
+    type:
+      | "QUICK_REPLY"
+      | "COPY_CODE"
+      | "FLOW"
+      | "OTP"
+      | "CATALOG"
+      | "MPM"
+      | "SPM"
+      | "ORDER_DETAILS"
+      | "VOICE_CALL";
+    text: string;
+  };
+
+/** Cards side by side under the body, each with its own header and buttons. */
+type CarouselComponent = {
+  type: "CAROUSEL";
+  cards: { components: TemplateData["components"] }[];
 };
 
 // Template message, used to send a template message

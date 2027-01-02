@@ -1,0 +1,126 @@
+import { HTTPException } from "jsr:@hono/hono/http-exception";
+import type { ContentfulStatusCode } from "jsr:@hono/hono/utils/http-status";
+import type { TemplateData } from "../_shared/supabase.ts";
+
+const API_VERSION = "v24.0";
+
+type Components = TemplateData["components"];
+
+/** A sample as Meta answers it: a link to its own servers. */
+function isMetaLink(sample: string) {
+  if (!URL.canParse(sample)) return false;
+  const { protocol, hostname } = new URL(sample);
+  return protocol === "https:" &&
+    /(^|\.)(whatsapp\.net|fbcdn\.net)$/.test(hostname);
+}
+
+async function refuse(message: string, response: Response): Promise<never> {
+  throw new HTTPException(response.status as ContentfulStatusCode, {
+    message,
+    cause: await response.json().catch(() => ({})),
+  });
+}
+
+/**
+ * Uploads a sample again and returns its handle.
+ * https://developers.facebook.com/docs/graph-api/guides/upload
+ */
+async function uploadSample(
+  link: string,
+  access_token: string,
+  app_ids: string[],
+): Promise<string> {
+  const sample = await fetch(link, { redirect: "error" });
+  if (!sample.ok) {
+    await sample.body?.cancel();
+    throw new HTTPException(502, {
+      message:
+        "Could not read the template's sample file: list the templates again for a fresh link",
+    });
+  }
+
+  const file = await sample.arrayBuffer();
+  const query = new URLSearchParams({
+    file_name: new URL(link).pathname.split("/").at(-1)!,
+    file_length: String(file.byteLength),
+    file_type: sample.headers.get("content-type")?.split(";")[0] ?? "",
+  });
+  const headers = { Authorization: `OAuth ${access_token}` };
+
+  // An account doesn't say which of our apps its token is from: Meta opens
+  // the upload for that one alone.
+  let session: Response | undefined;
+  for (const app_id of app_ids) {
+    await session?.body?.cancel();
+    session = await fetch(
+      `https://graph.facebook.com/${API_VERSION}/${app_id}/uploads?${query}`,
+      { method: "POST", headers },
+    );
+    if (session.ok) break;
+  }
+
+  if (!session) {
+    throw new HTTPException(500, {
+      message: "META_APP_ID environment variable not set",
+    });
+  }
+  if (!session.ok) {
+    return refuse("Could not upload the template's sample file", session);
+  }
+
+  const { id } = await session.json();
+  const uploaded = await fetch(
+    `https://graph.facebook.com/${API_VERSION}/${id}`,
+    { method: "POST", headers: { ...headers, file_offset: "0" }, body: file },
+  );
+  if (!uploaded.ok) {
+    return refuse("Could not upload the template's sample file", uploaded);
+  }
+
+  return (await uploaded.json()).h;
+}
+
+/**
+ * A template's components as Meta takes them in an edit. It answers the
+ * sample of a picture, video or document header as a link, and takes it only
+ * as the handle of an upload, so each link is uploaded again. An edit
+ * replaces every component: a header left out for want of a handle would be
+ * deleted from the template.
+ */
+export async function withSampleHandles(
+  components: Components,
+  access_token: string,
+  app_ids = (Deno.env.get("META_APP_ID") ?? "").split("|").filter(Boolean),
+): Promise<Components> {
+  return await Promise.all(components.map(async (component) => {
+    if (component.type === "CAROUSEL") {
+      return {
+        ...component,
+        cards: await Promise.all(component.cards.map(async (card) => ({
+          ...card,
+          components: await withSampleHandles(
+            card.components,
+            access_token,
+            app_ids,
+          ),
+        }))),
+      };
+    }
+
+    if (component.type !== "HEADER" || component.format === "TEXT") {
+      return component;
+    }
+
+    const sample = component.example?.header_handle?.[0];
+    if (!sample || !isMetaLink(sample)) return component;
+
+    return {
+      ...component,
+      example: {
+        header_handle: [await uploadSample(sample, access_token, app_ids)] as [
+          string,
+        ],
+      },
+    };
+  }));
+}

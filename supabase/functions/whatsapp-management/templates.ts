@@ -9,6 +9,7 @@ import {
   saveTemplates,
   syncTemplates,
 } from "../_shared/whatsapp_templates.ts";
+import { withSampleHandles } from "./template_samples.ts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import * as log from "../_shared/logger.ts";
 import { HTTPException } from "jsr:@hono/hono/http-exception";
@@ -218,8 +219,10 @@ export async function editTemplate(
     organization_address,
   );
 
-  const { category, components } = template;
-  const filteredTemplate = { category, components };
+  const filteredTemplate = {
+    category: template.category,
+    components: await withSampleHandles(template.components, access_token),
+  };
 
   const response = await fetch(
     `https://graph.facebook.com/${API_VERSION}/${template.id}`,

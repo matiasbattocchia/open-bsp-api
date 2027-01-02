@@ -446,8 +446,16 @@ declare
   _sent jsonb := '{"sent": "2026-12-01T10:00:00Z"}';
 begin
   -- WhatsApp (Ocelot): a template and a tap on its quick reply, and an
-  -- answer in markdown, as the webhook converts WhatsApp's formatting.
+  -- answer in markdown, as the webhook converts WhatsApp's formatting. The
+  -- first has only its values, as one sent before its template was read: the
+  -- UI fills it in from new_arrivals (below).
   insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+    ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', null, _goat, 'wamid.seed.ocelot.00',
+     '{"version": "1", "type": "data", "kind": "template",
+       "data": {"name": "new_arrivals", "language": {"code": "en"}, "components": [
+         {"type": "header", "parameters": [{"type": "image", "image": {"link": "https://minecraft.wiki/images/Emerald_JE3_BE3.png"}}]},
+         {"type": "body", "parameters": [{"type": "text", "parameter_name": "name", "text": "Ocelot"}]}]}}',
+     _read, now() - interval '200 minutes'),
     ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', null, _goat, 'wamid.seed.ocelot.01',
      '{"version": "1", "type": "data", "kind": "template",
        "data": {"name": "trade_ready", "language": {"code": "en"}, "components": [
@@ -1133,11 +1141,17 @@ insert into public.whatsapp_templates (organization_id, waba_id, name, language,
    '[{"type": "BODY", "text": "Hi {{name}}! Emeralds are *two for one* this week at Jaspers Market.",
       "example": {"body_text_named_params": [{"param_name": "name", "example": "Ocelot"}]}},
      {"type": "FOOTER", "text": "Jaspers Market"}]'),
-  -- Its picture is given each time it is sent.
+  -- Its picture is given each time it is sent; the one here is its sample.
   ('3a182d8d-d6d8-44bd-b021-029915476b8c', '309222208943804', 'new_arrivals', 'en', '1290000000000002', 'APPROVED', 'MARKETING',
-   '[{"type": "HEADER", "format": "IMAGE"},
-     {"type": "BODY", "text": "Hi {{name}}! Look what just arrived at Jaspers Market.",
-      "example": {"body_text_named_params": [{"param_name": "name", "example": "Ocelot"}]}}]')
+   '[{"type": "HEADER", "format": "IMAGE",
+      "example": {"header_handle": ["https://minecraft.wiki/images/Emerald_JE3_BE3.png"]}},
+     {"type": "BODY", "text": "Hi {{name}}! Look what just arrived at *Jaspers Market*.",
+      "example": {"body_text_named_params": [{"param_name": "name", "example": "Ocelot"}]}},
+     {"type": "FOOTER", "text": "Jaspers Market"},
+     {"type": "BUTTONS", "buttons": [
+       {"type": "QUICK_REPLY", "text": "Save me one"},
+       {"type": "URL", "text": "See them all", "url": "https://minecraft.wiki/w/Trading"},
+       {"type": "PHONE_NUMBER", "text": "Call us", "phone_number": "+541133525000"}]}]')
 ;
 
 -- Parrot, by the name WhatsApp gave with the answer.

@@ -389,7 +389,7 @@ Template routes take a JSON body \`{"organization_id": "<uuid>", "organization_a
 |------|--------|-------------|
 | /functions/v1/whatsapp-management/templates | PUT | List templates from Meta, refreshing \`whatsapp_templates\`; with \`template: {"id": "..."}\`, fetch that one. To read them, GET \`whatsapp_templates\` |
 | /functions/v1/whatsapp-management/templates | POST | Create a template |
-| /functions/v1/whatsapp-management/templates | PATCH | Edit a template |
+| /functions/v1/whatsapp-management/templates | PATCH | Edit a template. \`components\` replaces them all: one left out (a picture, the buttons) is deleted from it. A header's sample goes back as the link it was read with |
 | /functions/v1/whatsapp-management/templates | DELETE | Delete a template |
 
 ### WhatsApp Web
