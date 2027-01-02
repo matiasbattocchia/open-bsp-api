@@ -50,7 +50,7 @@ type HeaderComponent =
   // What it shows is given each time the template is sent.
   | {
     type: "HEADER";
-    format: "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION";
+    format: "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION" | "PRODUCT";
     text?: undefined;
     example?: {
       // The sample Meta reviews: written as the handle of an upload, read as

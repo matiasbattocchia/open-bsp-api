@@ -1281,6 +1281,33 @@ insert into public.messages (organization_id, service, organization_address, con
    jsonb_build_object('pending', now()), now() + interval '3 days')
 ;
 
+-- Ocelot's carousel, already sent, and a tap on a card of it.
+insert into public.messages (conversation_id, sender_address, agent_id, external_id, content, status, timestamp) values
+  ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', null,
+   (select id from public.agents where organization_id = '3a182d8d-d6d8-44bd-b021-029915476b8c' and name = 'Goat'),
+   'wamid.seed.ocelot.04',
+   public.fill_whatsapp_template(
+     public.whatsapp_template_of('3a182d8d-d6d8-44bd-b021-029915476b8c', '318232498042593', 'market_week', 'en'),
+   '{"version": "1", "type": "data", "kind": "template", "data": {"name": "market_week", "language": {"code": "en", "policy": "deterministic"},
+     "components": [
+       {"type": "body", "parameters": [{"type": "text", "parameter_name": "name", "text": "Ocelot"}]},
+       {"type": "carousel", "cards": [
+         {"card_index": 0, "components": [
+           {"type": "header", "parameters": [{"type": "image", "image": {"link": "https://minecraft.wiki/images/Emerald_JE3_BE3.png"}}]},
+           {"type": "button", "sub_type": "quick_reply", "index": "0", "parameters": [{"type": "payload", "payload": "save_me_one_1"}]},
+           {"type": "button", "sub_type": "url", "index": "1", "parameters": [{"type": "text", "text": "Emerald"}]}]},
+         {"card_index": 1, "components": [
+           {"type": "header", "parameters": [{"type": "image", "image": {"link": "https://minecraft.wiki/images/Diamond_Sword_JE3_BE3.png"}}]},
+           {"type": "button", "sub_type": "quick_reply", "index": "0", "parameters": [{"type": "payload", "payload": "save_me_one_2"}]},
+           {"type": "button", "sub_type": "url", "index": "1", "parameters": [{"type": "text", "text": "Diamond_Sword"}]}]}]}]}}'),
+   '{"sent": "2026-12-01T10:00:00Z", "delivered": "2026-12-01T10:00:01Z", "read": "2026-12-01T10:00:02Z"}',
+   now() - interval '160 minutes'),
+  ('d7f8a9b0-c1d2-4e3f-8a5b-6c7d8e9f0a1b', '5491133525399', null, 'wamid.seed.ocelot.05',
+   '{"version": "1", "type": "data", "kind": "button", "re_message_id": "wamid.seed.ocelot.04",
+     "data": {"text": "Save me one", "payload": "save_me_one_2"}}',
+   '{}', now() - interval '155 minutes')
+;
+
 -- ============================================================================
 -- BILLING USAGE DATA (for Mountain Peaks stats view)
 -- The initialize_subscription trigger already created the subscription and
