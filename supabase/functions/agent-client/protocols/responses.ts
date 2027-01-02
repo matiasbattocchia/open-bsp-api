@@ -11,7 +11,7 @@ import { isToolTrace } from "../../_shared/supabase.ts";
 import {
   type AgentProtocolHandler,
   type AgentRowWithExtra,
-  ANSWER_TIMEOUT_MS,
+  answerTimeout,
   contextHeaders,
   failedTurnNote,
   inContext,
@@ -466,7 +466,7 @@ export class ResponsesHandler
       maxRetries: 2,
       defaultHeaders: contextHeaders(this.context),
     });
-    const signal = AbortSignal.timeout(ANSWER_TIMEOUT_MS);
+    const signal = AbortSignal.timeout(answerTimeout(agent));
 
     let response: ResponsesResponse;
 

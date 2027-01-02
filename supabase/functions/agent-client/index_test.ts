@@ -171,6 +171,7 @@ type Options = {
   extra?: ConversationExtra;
   returns?: Json[];
   pace?: (number | "busy")[];
+  others?: number;
 };
 
 /** An MCP server with one tool, `ledger`, which returns that. */
@@ -211,7 +212,9 @@ const toolServer = (content: Json[]) =>
  * `issues` is what the agent's row said of it every time. `extra` is what the
  * chat's row holds. With `returns`, the model first calls a tool that returns
  * that, and then sends the file it was told of. `pace` is how many
- * milliseconds it takes each time, or that it is too busy to answer.
+ * milliseconds it takes each time, or that it is too busy to answer. `others`
+ * is how many of the agent's answers elsewhere have failed in a row by the time
+ * it says anything.
  */
 async function run(
   lines: Line[],
@@ -230,6 +233,7 @@ async function run(
     extra,
     returns,
     pace = [],
+    others,
   }: Options = {},
 ) {
   const client = createUnsecureClient();
@@ -353,6 +357,13 @@ async function run(
     { hostname: "127.0.0.1", port: 0, onListen() {} },
     async (request) => {
       asked.push(await request.text());
+      if (others) {
+        await client
+          .from("agents")
+          .update({ issue: { failures: others, error: "No answer" } })
+          .eq("id", chat.agent)
+          .throwOnError();
+      }
       const message = refusals[asked.length - 1];
       if (message) {
         return Response.json({ error: { message } }, { status: 401 });
@@ -949,6 +960,15 @@ test("its provider's failures are counted until it answers", async () => {
       protocol,
     );
   }
+});
+
+test("failures elsewhere while it was waiting are counted too", async () => {
+  const { issues } = await run(
+    [["contact", 0]],
+    { refusals: ["No credits"], others: 2 },
+  );
+
+  deepStrictEqual(issues, [{ failures: 3, error: "401 No credits" }, null]);
 });
 
 test("a slow model gets one long wait, and a busy one is asked again", async () => {

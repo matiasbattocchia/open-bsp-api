@@ -60,12 +60,30 @@ export interface RequestContext {
   last_step?: boolean;
 }
 
+const RESPONSE_DELAY_SECS = 3;
+
+/** How long an agent waits for more messages before it reads the chat. */
+export function responseDelay(agent: AgentRowWithExtra | undefined): number {
+  return (agent?.extra?.response_delay_seconds ?? RESPONSE_DELAY_SECS) * 1000;
+}
+
+// The function is only sure to live for 200 seconds after it takes a message;
+// the rest is for what it does besides waiting.
+const LIFETIME_MS = 190 * 1000;
+const ANSWER_TIMEOUT_MS = 150 * 1000;
+const MIN_ANSWER_TIMEOUT_MS = 30 * 1000;
+
 /**
- * How long a model has for one answer, all the tries included: a slow one
- * that is asked again starts over. The function is only sure to live for 200
- * seconds after it takes a message.
+ * How long an agent's model has for one answer, all the tries included: a slow
+ * one that is asked again starts over. Less after a long delay of the agent's
+ * own, which is time of the function's too.
  */
-export const ANSWER_TIMEOUT_MS = 150 * 1000;
+export function answerTimeout(agent: AgentRowWithExtra): number {
+  return Math.max(
+    MIN_ANSWER_TIMEOUT_MS,
+    Math.min(ANSWER_TIMEOUT_MS, LIFETIME_MS - responseDelay(agent)),
+  );
+}
 
 /** What the agent is told on the last step. */
 export const LAST_STEP =

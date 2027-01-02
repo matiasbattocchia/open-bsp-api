@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import * as log from "../_shared/logger.ts";
 import { inBackground } from "../_shared/background.ts";
 import {
+  type AgentIssue,
   type AgentVault,
   type AIAgentExtra,
   contactName,
@@ -35,6 +36,7 @@ import {
   type AgentRowWithExtra,
   type ContactInfo,
   type ResponseContext,
+  responseDelay,
   sanitizeLabel,
   UnreadableAnswer,
 } from "./protocols/base.ts";
@@ -94,7 +96,6 @@ const TEAM_CHAT_SERVICES = new Set<Database["public"]["Enums"]["service"]>([
 
 const MESSAGES_TIME_LIMIT = 7 * 24 * 60 * 60 * 1000; // 7 days
 const MESSAGES_QUANTITY_LIMIT = 50;
-const RESPONSE_DELAY_SECS = 3; // 3 seconds
 const MEDIA_PREPROCESSING_TIMEOUT = 30 * 1000; // 30 seconds
 const MEDIA_PREPROCESSING_POLLING_INTERVAL = 5 * 1000; // 5 seconds
 const REPEATS_TIME_LIMIT = 10 * 60 * 1000; // 10 minutes
@@ -187,26 +188,42 @@ const withoutQueries = (error: string) =>
  * Keeps how an agent does with its AI provider (agents.issue): how many
  * answers in a row failed, with the last one's error, and nothing once one is
  * in. Only of an agent on its own key, whose organization is the one to fix it.
+ *
+ * Counted on what the row says now: the agent answers several chats at once,
+ * and others may have failed, or been answered, while this one waited.
  */
 async function keepIssue(
   client: SupabaseClient<Database>,
   agent: AgentRowWithExtra,
   error?: Error,
 ) {
-  const failures = agent.issue?.failures ?? 0;
-
-  if (error ? !agent.decrypted_vault?.api_key : !failures) return;
+  if (!agent.decrypted_vault?.api_key) return;
 
   try {
+    if (!error) {
+      await client
+        .from("agents")
+        .update({ issue: null })
+        .eq("id", agent.id)
+        .not("issue", "is", null)
+        .throwOnError();
+      return;
+    }
+
+    const { data: { issue } } = await client
+      .from("agents")
+      .select("issue")
+      .eq("id", agent.id)
+      .single()
+      .throwOnError();
+
     await client
       .from("agents")
       .update({
-        issue: error
-          ? {
-            failures: failures + 1,
-            error: withoutQueries(error.message).slice(0, ISSUE_MAX_LENGTH),
-          }
-          : null,
+        issue: {
+          failures: ((issue as AgentIssue | null)?.failures ?? 0) + 1,
+          error: withoutQueries(error.message).slice(0, ISSUE_MAX_LENGTH),
+        },
       })
       .eq("id", agent.id)
       .throwOnError();
@@ -525,8 +542,7 @@ async function answer(incoming: MessageRow): Promise<void> {
 
   // WAIT FOR A NEWER MESSAGE
 
-  const delay = (agent?.extra?.response_delay_seconds ?? RESPONSE_DELAY_SECS) *
-    1000;
+  const delay = responseDelay(agent);
 
   if (delay > 0) {
     log.info(`Waiting ${delay}ms before processing the message...`);
